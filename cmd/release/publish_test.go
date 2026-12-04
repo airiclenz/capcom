@@ -620,6 +620,120 @@ func TestPublishTagStepFailures(t *testing.T) {
 	}
 }
 
+// TestPublishTagWaitRidesOutProbeErrors pins the tag wait's tolerance of a failing look at
+// origin after the push: fewer than three failures in a row are polled through, the third fails
+// the step naming the error.
+func TestPublishTagWaitRidesOutProbeErrors(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		failedPolls int
+		wantError   string
+		wantPauses  int
+	}{
+		"one failure, then the tag": {
+			failedPolls: 1,
+			wantPauses:  1,
+		},
+		"two failures, then the tag": {
+			failedPolls: 2,
+			wantPauses:  2,
+		},
+		"three failures in a row": {
+			failedPolls: 3,
+			wantError:   "list origin's tags: RemoteHasTag: connection reset by peer",
+			wantPauses:  2,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := newPublishFake()
+			fake.tagAppearsAfter = 0
+			fake.repo.publish.failTagPolls = tc.failedPolls
+
+			result := runTestPublish(t, fake, false)
+
+			if tc.wantError == "" {
+				if result.err != nil {
+					t.Fatalf("publish failed: %v\n%s", result.err, result.output)
+				}
+			} else {
+				if result.err == nil || !strings.Contains(result.err.Error(), tc.wantError) {
+					t.Fatalf("publish error = %v, want one naming %q", result.err, tc.wantError)
+				}
+				if index := lineIndex(commandLines(result.commands), "repo CloneAt"); index >= 0 {
+					t.Errorf("the release step ran after the tag step failed")
+				}
+			}
+			if result.pauses != tc.wantPauses {
+				t.Errorf("paused %d times, want %d", result.pauses, tc.wantPauses)
+			}
+		})
+	}
+}
+
+// TestWaitForTagWithAFailingProbe pins how a wait whose every look at origin fails ends: at once
+// on a cancelled context, and at the timeout, before a third failure, with the probe error named.
+func TestWaitForTagWithAFailingProbe(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		isCancelled bool
+		tagTimeout  time.Duration
+		wantError   string
+		wantPauses  int
+	}{
+		"cancelled context": {
+			isCancelled: true,
+			tagTimeout:  testTagTimeout,
+			wantError:   "wait for tag v0.24.11: context canceled",
+			wantPauses:  0,
+		},
+		"timeout under three polls": {
+			tagTimeout: testPollPause,
+			wantError: "origin had no tag v0.24.11 after 10s (the last failed look: " +
+				"RemoteHasTag: cannot run)",
+			wantPauses: 1,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.isCancelled {
+				cancel()
+			}
+			pauses := 0
+			run := &publishRun{
+				repo:    memRepo{failing: methodRemoteHasTag},
+				version: mustVersion(t, publishVersion),
+				options: publishOptions{
+					tagTimeout:   tc.tagTimeout,
+					pollInterval: testPollPause,
+					sleep: func(context.Context, time.Duration) error {
+						pauses++
+						return nil
+					},
+				},
+			}
+
+			err := waitForTag(ctx, run)
+
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("waitForTag error = %v, want one naming %q", err, tc.wantError)
+			}
+			if tc.isCancelled && !errors.Is(err, context.Canceled) {
+				t.Errorf("waitForTag error = %v, want it to wrap %v", err, context.Canceled)
+			}
+			if pauses != tc.wantPauses {
+				t.Errorf("paused %d times, want %d", pauses, tc.wantPauses)
+			}
+		})
+	}
+}
+
 // TestPublishPartialReleaseUploadsOnlyTheMissingAssets pins the resume of a half-uploaded
 // release: the rebuilt sums are checked against its SHA256SUMS when it has one, and only the
 // assets it lacks are uploaded — never a create, never an asset it already carries.

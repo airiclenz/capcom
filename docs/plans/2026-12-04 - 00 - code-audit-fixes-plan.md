@@ -68,7 +68,9 @@ showing the default `<src>/dist` and an explicit `--out` resolving to it still b
 - `go vet ./cmd/release/`
 **Commit:** `fix(release): refuse a dist output directory inside the source tree`
 
-## 2. Keep polling for the tag through a transient probe error
+## 2. Keep polling for the tag through a transient probe error — ✅ DONE (2026-12-04)
+
+NOTES (2026-12-04): the threshold is a named constant `maxTagProbeFailures = 3` in cmd/release/tag.go; the cancelled-context return wraps the context's error as `wait for tag <version>: <ctx err>`, the same text the sleep path already uses. The hook is `memPublish.failTagPolls` with `failTagPoll()`; the new cases sit in two sibling tests, `TestPublishTagWaitRidesOutProbeErrors` (one, two and three failures through runTestPublish) and `TestWaitForTagWithAFailingProbe` (direct `waitForTag`: cancelled context, `tagTimeout` of one poll interval), not in `TestPublishTagStepFailures`.
 
 **What:**
 **Goal:** the publish tag wait survives fewer than three consecutive `RemoteHasTag` errors, fails on the

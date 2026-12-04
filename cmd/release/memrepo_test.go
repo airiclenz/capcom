@@ -108,6 +108,9 @@ type memPublish struct {
 	// headAfterGate, when set, is the commit Resolve answers for HEAD after its first answer: a
 	// commit made in the checkout after the gate resolved HEAD.
 	headAfterGate string
+	// failTagPolls is how many RemoteHasTag polls after the push fail, counted down one per
+	// failed poll: an origin briefly out of reach while the workflow runs.
+	failTagPolls int
 
 	mu       sync.Mutex
 	isPushed bool
@@ -268,6 +271,9 @@ func (r memRepo) LatestRelease(context.Context) (githubRelease, bool, error) {
 // tags the workflow has made by this poll.
 func (r memRepo) RemoteHasTag(_ context.Context, tag string) (bool, error) {
 	if err := r.failure(methodRemoteHasTag); err != nil {
+		return false, err
+	}
+	if err := r.publish.failTagPoll(); err != nil {
 		return false, err
 	}
 	if _, hasTag := r.remoteTags[tag]; hasTag {
@@ -574,6 +580,21 @@ func (p *memPublish) resolveHead(head string) string {
 		return p.headAfterGate
 	}
 	return head
+}
+
+// failTagPoll fails one RemoteHasTag poll after the push while failTagPolls has polls left to
+// fail; before the push, or on a nil memPublish, it fails none.
+func (p *memPublish) failTagPoll() error {
+	if p == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.isPushed || p.failTagPolls == 0 {
+		return nil
+	}
+	p.failTagPolls--
+	return fmt.Errorf("%s: connection reset by peer", methodRemoteHasTag)
 }
 
 // pollTag is one look at origin for tag after the push: it counts the poll and asks the

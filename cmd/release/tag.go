@@ -69,18 +69,39 @@ func convergeTag(ctx context.Context, run *publishRun) error {
 	return verifyTag(ctx, run)
 }
 
-// waitForTag polls origin for the version's tag until it appears or the timeout passes.
+// maxTagProbeFailures is how many RemoteHasTag errors in a row fail the tag wait: one or two are
+// a network blip the wait rides out, a third is an origin it cannot read.
+const maxTagProbeFailures = 3
+
+// waitForTag polls origin for the version's tag until it appears or the timeout passes. A probe
+// error counts as no tag yet until maxTagProbeFailures of them come in a row; a cancelled context
+// ends the wait at once. The timeout error names the last probe error when one occurred.
 func waitForTag(ctx context.Context, run *publishRun) error {
 	tag := run.version.String()
+	var lastErr error
+	failures := 0
 	for waited := time.Duration(0); ; waited += run.options.pollInterval {
 		hasTag, err := run.repo.RemoteHasTag(ctx, tag)
-		if err != nil {
-			return fmt.Errorf("list %s's tags: %w", remoteName, err)
-		}
-		if hasTag {
+		switch {
+		case err != nil:
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return fmt.Errorf("wait for tag %s: %w", run.version, ctxErr)
+			}
+			lastErr = err
+			failures++
+			if failures >= maxTagProbeFailures {
+				return fmt.Errorf("list %s's tags: %w", remoteName, err)
+			}
+		case hasTag:
 			return nil
+		default:
+			failures = 0
 		}
 		if waited >= run.options.tagTimeout {
+			if lastErr != nil {
+				return fmt.Errorf("%s had no tag %s after %s (the last failed look: %w): check the tag-on-version-bump workflow's run for the push, then run publish again",
+					remoteName, run.version, run.options.tagTimeout, lastErr)
+			}
 			return fmt.Errorf("%s had no tag %s after %s: check the tag-on-version-bump workflow's run for the push, then run publish again",
 				remoteName, run.version, run.options.tagTimeout)
 		}
