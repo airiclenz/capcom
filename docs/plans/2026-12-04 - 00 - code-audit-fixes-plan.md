@@ -198,7 +198,7 @@ successful write has the expected mode (off Windows, or the mode Stat reported b
 - `go vet ./cmd/agenteval/`
 **Commit:** `fix(agenteval): replace the report file only once it is fully written`
 
-## 6. Test runAgent's ledger creation failure and its environment wiring
+## 6. Test runAgent's ledger creation failure and its environment wiring — ✅ DONE (2026-12-04)
 
 **What:** test only. (a) `runAgent` with a workspace whose `root` is a missing directory returns an
 error containing `create the process group ledger` and never starts the agent (a marker file the agent

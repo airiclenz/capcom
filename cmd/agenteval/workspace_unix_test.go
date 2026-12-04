@@ -116,6 +116,66 @@ func TestRunAgent_AnAgentThatCannotStartIsAnError(t *testing.T) {
 	}
 }
 
+func TestRunAgent_ALedgerThatCannotBeCreatedIsAnErrorAndStartsNoAgent(t *testing.T) {
+	dir := t.TempDir()
+	transcript, err := os.Create(filepath.Join(dir, "transcript.log"))
+	if err != nil {
+		t.Fatalf("create the transcript: %v", err)
+	}
+	defer transcript.Close()
+	// A missing root, not a read-only one, so the ledger cannot be created even as root.
+	seeded := workspace{root: filepath.Join(dir, "missing"), repo: dir, binDir: dir}
+	marker := filepath.Join(dir, "started")
+
+	_, err = seeded.runAgent(
+		context.Background(), []string{"sh", "-c", `touch "$0"`, marker}, "", "", "", transcript, time.Minute,
+	)
+
+	if err == nil || !strings.Contains(err.Error(), "create the process group ledger") {
+		t.Errorf("runAgent error = %v, want one saying it could not create the process group ledger", err)
+	}
+	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+		t.Errorf("stat %s = %v, want it absent: the agent must not start without a ledger", marker, statErr)
+	}
+}
+
+func TestRunAgent_HandsTheAgentTheShimFirstOnPathAndTheLedger(t *testing.T) {
+	dir := t.TempDir()
+	transcriptPath := filepath.Join(dir, "transcript.log")
+	transcript, err := os.Create(transcriptPath)
+	if err != nil {
+		t.Fatalf("create the transcript: %v", err)
+	}
+	defer transcript.Close()
+	binDir := filepath.Join(dir, "bin")
+	seeded := workspace{root: dir, repo: dir, binDir: binDir}
+	script := `printf 'path=%s\nledger=%s\n' "$PATH" "$` + processGroupsVariable + `"`
+
+	_, err = seeded.runAgent(
+		context.Background(), []string{"sh", "-c", script}, "", "", "", transcript, time.Minute,
+	)
+
+	if err != nil {
+		t.Fatalf("runAgent error = %v, want nil", err)
+	}
+	text, err := os.ReadFile(transcriptPath)
+	if err != nil {
+		t.Fatalf("read the transcript: %v", err)
+	}
+	printed := map[string]string{}
+	for _, line := range strings.Split(string(text), "\n") {
+		if name, value, ok := strings.Cut(line, "="); ok {
+			printed[name] = value
+		}
+	}
+	if first, _, _ := strings.Cut(printed["path"], string(os.PathListSeparator)); first != binDir {
+		t.Errorf("first PATH entry = %q, want the workspace bin directory %q", first, binDir)
+	}
+	if want := filepath.Join(dir, workspaceProcessGroupsFile); printed["ledger"] != want {
+		t.Errorf("%s = %q, want the ledger %q", processGroupsVariable, printed["ledger"], want)
+	}
+}
+
 func TestRunAgent_KillsTheShellGroupsTheLedgerLists(t *testing.T) {
 	if _, err := exec.LookPath("perl"); err != nil {
 		t.Fatalf("perl starts the child in a process group of its own: %v", err)
