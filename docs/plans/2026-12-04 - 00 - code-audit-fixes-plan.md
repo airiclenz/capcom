@@ -238,7 +238,7 @@ cmd/agenteval/main.go — exitRunFailed; cmd/agenteval/main_test.go — TestMain
 - `GOMEMLIMIT=2GiB go test -count=1 ./cmd/agenteval/`
 **Commit:** `test(agenteval): cover the seed helper's exits and installShim`
 
-## 8. Test that a corrupt issue file fails the task and is named
+## 8. Test that a corrupt issue file fails the task and is named — ✅ DONE (2026-12-04)
 
 **What:** test only. A `scenarios_test.go` case runs `file-with-dep` with its correct script, then
 writes `.capcom/issues/bad.md` with broken frontmatter into the workspace before judging; assert the

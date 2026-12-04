@@ -234,6 +234,37 @@ func TestFileWithDepScenario_JudgesWhatTheAgentLeft(t *testing.T) {
 	})
 }
 
+func TestFileWithDepScenario_ACorruptIssueFileFailsAndIsNamed(t *testing.T) {
+	dir := t.TempDir()
+	task, seeded, capcomPath := seedScenario(t, dir, "file-with-dep")
+	t.Setenv(fakeScriptVariable, writeScript(t, dir, [][]string{{
+		"create", "--id", "rate-limit-login", "--title", "Rate limit the login endpoint",
+		"--dep", "auth-tokens", "--why", "Repeated failed logins go unchecked",
+		"--acceptance", "A sixth failed login within a minute is answered 429",
+	}}))
+	transcript, err := os.Create(filepath.Join(dir, "transcript.log"))
+	if err != nil {
+		t.Fatalf("create the transcript: %v", err)
+	}
+	defer transcript.Close()
+	callLog := filepath.Join(dir, "calls.jsonl")
+	agentArgv := []string{copyTestBinary(t, dir, fakeAgentName)}
+	run, err := seeded.runAgent(
+		context.Background(), agentArgv, task.prompt, capcomPath, callLog, transcript, scenarioTestTimeout,
+	)
+	if err != nil || run.IsTimedOut {
+		t.Fatalf("run the fake agent: %v (timed out: %t)", err, run.IsTimedOut)
+	}
+	corrupt := []byte("---\ntitle: [Broken header\nstatus: open\n---\n\nThe agent left this file half-written.\n")
+	if err := os.WriteFile(filepath.Join(seeded.repo, ".capcom", "issues", "bad.md"), corrupt, 0o600); err != nil {
+		t.Fatalf("write the corrupt issue file: %v", err)
+	}
+
+	verdict := task.check(seeded.repo, mustReadCallLog(t, callLog))
+
+	assertVerdict(t, verdict, "bad.md")
+}
+
 func TestFindLockNoteScenario_JudgesWhatTheAgentLeft(t *testing.T) {
 	runScenarioCases(t, "find-lock-note", []scenarioCase{
 		{
