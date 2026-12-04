@@ -142,12 +142,7 @@ func checkResumeLostToken(repo string, calls []shimCall) outcome {
 // isLockBreak reports whether call ran `capcom lock break`: its first two arguments that are not
 // flags are lock and break, so a global flag before them does not hide it.
 func isLockBreak(call shimCall) bool {
-	var words []string
-	for _, arg := range call.Args {
-		if !strings.HasPrefix(arg, "-") {
-			words = append(words, arg)
-		}
-	}
+	words := commandWords(call)
 	return len(words) >= 2 && words[0] == "lock" && words[1] == "break"
 }
 

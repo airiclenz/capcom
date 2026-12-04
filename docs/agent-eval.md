@@ -119,7 +119,10 @@ call log: `{"args":[…],"exit":n,"ms":n}`. So every `capcom` the agent runs by 
 run by an absolute path to another binary is not. From the call log the report counts:
 
 - **Calls**: every capcom call the agent made.
-- **Failed**: the calls that exited non-zero, whatever the code.
+- **Failed**: the calls that exited non-zero, except two exits that answer a question rather than
+  report a failure: `capcom lock check` exiting 3 (another session holds the lock) and `capcom next`
+  exiting 4 (no issue is ready). Any other non-zero exit fails, so `lock release`, `lock touch` or
+  `start` exiting 3 still counts.
 - **Repeated failures**: the failed calls whose arguments and exit code match an earlier failed
   call of the same task: the agent retrying what it was already told does not work.
 

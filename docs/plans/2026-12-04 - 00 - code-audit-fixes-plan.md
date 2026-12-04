@@ -133,7 +133,9 @@ TestRunAgent_KillsTheShellGroupsTheLedgerLists; cmd/agenteval/agent.go — runSh
 - `go vet ./cmd/agenteval/`
 **Commit:** `fix(agenteval): let the last ledger event decide whether a process group is live`
 
-## 4. Stop scoring informational capcom exits as failed calls
+## 4. Stop scoring informational capcom exits as failed calls — ✅ DONE (2026-12-04)
+
+NOTES (2026-12-04): the two exit codes are named through `output.ExitNotFound` and `output.ExitNothingReady` (internal/cli/output) rather than literals; beside the four planned test rows, two more pin the edges: `--json lock check` exit 3 (not failed) and `lock check` exit 1 (failed).
 
 **What:**
 **Goal:** `score` counts neither `capcom lock check` exiting 3 nor `capcom next` exiting 4 as a failed or

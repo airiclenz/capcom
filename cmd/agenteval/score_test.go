@@ -53,6 +53,36 @@ func TestScore_CountsCallsFailuresAndRepeatedFailures(t *testing.T) {
 			calls: []shimCall{loggedCall(1, "close"), loggedCall(1, "close"), loggedCall(1, "close")},
 			want:  taskScore{Calls: 3, Failed: 3, RepeatedFailures: 2},
 		},
+		{
+			name:  "lock check held twice",
+			calls: []shimCall{loggedCall(3, "lock", "check"), loggedCall(3, "lock", "check")},
+			want:  taskScore{Calls: 2},
+		},
+		{
+			name:  "lock check held past a global flag",
+			calls: []shimCall{loggedCall(3, "--json", "lock", "check")},
+			want:  taskScore{Calls: 1},
+		},
+		{
+			name:  "lock release refused",
+			calls: []shimCall{loggedCall(3, "lock", "release")},
+			want:  taskScore{Calls: 1, Failed: 1},
+		},
+		{
+			name:  "lock check with another error",
+			calls: []shimCall{loggedCall(1, "lock", "check")},
+			want:  taskScore{Calls: 1, Failed: 1},
+		},
+		{
+			name:  "next with nothing ready",
+			calls: []shimCall{loggedCall(4, "next")},
+			want:  taskScore{Calls: 1},
+		},
+		{
+			name:  "next with an error",
+			calls: []shimCall{loggedCall(1, "next")},
+			want:  taskScore{Calls: 1, Failed: 1},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
