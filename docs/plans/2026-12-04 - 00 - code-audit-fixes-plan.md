@@ -104,7 +104,9 @@ probe → the timeout error names the probe error.
 - `go vet ./cmd/release/`
 **Commit:** `fix(release): keep polling for the tag through a transient probe error`
 
-## 3. Let the last ledger event decide whether a process group is live
+## 3. Let the last ledger event decide whether a process group is live — ✅ DONE (2026-12-04)
+
+NOTES (2026-12-04): liveGroups now applies its skips (non-number, pgid <= 1, own group) per line before tracking state, so a `-<pgid>` line for a skipped pgid is ignored too; docs/agent-eval.md, agent.go, workspace.go and agent_other.go state no ledger rule and needed no change.
 
 **What:**
 **Goal:** the agent sweep treats a pgid as live exactly when its last ledger event is a start line: a

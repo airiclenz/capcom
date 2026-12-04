@@ -164,6 +164,20 @@ func TestProcessGroupLedger_LiveGroupsSkipsWhatTheSweepMustNotKill(t *testing.T)
 			}, "\n"),
 			want: []int{live},
 		},
+		{
+			name:     "a group started again after it ended",
+			contents: strconv.Itoa(live) + "\n-" + strconv.Itoa(live) + "\n" + strconv.Itoa(live) + "\n",
+			want:     []int{live},
+		},
+		{
+			name:     "a group listed twice, then ended",
+			contents: strconv.Itoa(ended) + "\n" + strconv.Itoa(ended) + "\n-" + strconv.Itoa(ended) + "\n",
+		},
+		{
+			name:     "a group listed twice",
+			contents: strconv.Itoa(live) + "\n" + strconv.Itoa(live) + "\n",
+			want:     []int{live},
+		},
 		{name: "a ledger the agent never wrote", isMissing: true},
 	}
 	for _, test := range tests {
