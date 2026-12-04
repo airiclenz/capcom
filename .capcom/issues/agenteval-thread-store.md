@@ -1,9 +1,11 @@
 ---
 title: agenteval re-opens the store for every load during judging
-status: open
+status: dropped
 type: task
 priority: 3
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:07:51Z
+reason: "Declined (triage 2026-12-04): at most ~2 extra store.Open calls per task after minutes-long agent runs; threading a store through check would turn an agent-broken store from a failed verdict into a run-aborting error."
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md) — flagged as a candidate

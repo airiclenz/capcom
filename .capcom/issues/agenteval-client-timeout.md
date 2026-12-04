@@ -1,9 +1,11 @@
 ---
 title: agenteval agent HTTP client has no timeout
-status: open
+status: dropped
 type: bug
 priority: 2
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:07:51Z
+reason: "Declined (triage 2026-12-04): the request carries cmd.Context(), so SIGINT/SIGTERM aborts a stalled POST, and under agenteval run the task --timeout SIGTERMs and sweeps the agent group; a fixed Client.Timeout would fail slow local models that work today."
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md):

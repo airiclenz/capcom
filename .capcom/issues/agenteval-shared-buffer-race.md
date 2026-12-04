@@ -1,9 +1,11 @@
 ---
 title: agenteval stdout and stderr share one unsynchronised buffer
-status: open
+status: dropped
 type: bug
 priority: 0
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:07:50Z
+reason: "Not a bug (triage 2026-12-04, HEAD 61220d8): os/exec gives a child one pipe and one copy goroutine when Stdout and Stderr are the same comparable writer (exec.go Stdout doc, childStderr), and awaitGoroutines waits for it before output.String(); a -race probe of 20x4000 interleaved lines found no race and no loss. Splitting the buffer would lose the documented combined-output interleaving."
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md, the only High finding):

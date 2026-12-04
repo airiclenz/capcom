@@ -3,6 +3,7 @@ title: agenteval judge sinks a whole task on one unparseable file
 status: open
 type: bug
 priority: 2
+plan: 2026-12-04 - 00 - code-audit-fixes-plan
 created: 2026-12-04T15:16:57Z
 ---
 

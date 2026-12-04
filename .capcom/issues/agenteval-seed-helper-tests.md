@@ -3,6 +3,7 @@ title: agenteval seed-helper mode and installShim have no direct tests
 status: open
 type: task
 priority: 2
+plan: 2026-12-04 - 00 - code-audit-fixes-plan
 created: 2026-12-04T15:16:57Z
 ---
 

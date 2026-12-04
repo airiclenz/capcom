@@ -1,9 +1,11 @@
 ---
 title: agenteval shape check fails an indented heading
-status: open
+status: dropped
 type: bug
 priority: 2
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:07:50Z
+reason: "Not a bug (triage 2026-12-04, HEAD 61220d8): capcom's own issue.Sections/headingLevel only count a '#' in column 0, so an indented heading is not an Acceptance section to capcom either; the filed TrimSpace fix would make the judge looser than capcom and accept a 4-space code-block line."
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md):

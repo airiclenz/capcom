@@ -1,9 +1,11 @@
 ---
 title: release publish converges a tag step before honouring its own refusal
-status: open
+status: dropped
 type: bug
 priority: 1
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:07:50Z
+reason: "Not a bug (triage 2026-12-04, HEAD 61220d8): runPublish prints the step table and returns 'refusing to publish ..., nothing was changed' on any refusal, unknown probes included, before run.converge (since a101b473); TestPublishRefusesBeforeChangingAnything covers it."
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md):

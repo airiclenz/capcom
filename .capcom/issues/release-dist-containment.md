@@ -3,6 +3,7 @@ title: release dist --out containment guard misses a subdirectory target
 status: open
 type: bug
 priority: 1
+plan: 2026-12-04 - 00 - code-audit-fixes-plan
 created: 2026-12-04T15:16:57Z
 ---
 

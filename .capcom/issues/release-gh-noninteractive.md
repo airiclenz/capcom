@@ -1,9 +1,11 @@
 ---
 title: release gh() probes can prompt interactively
-status: open
+status: dropped
 type: bug
 priority: 1
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:07:50Z
+reason: "Not a bug (triage 2026-12-04, HEAD 61220d8): execRunner leaves stdin nil (/dev/null) and captures stdout, so gh sees no terminal; unauthenticated gh api / gh pr list exit 4 with 'please run: gh auth login' and never prompt (checked with gh 2.46.0, also under a pty)."
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md):
