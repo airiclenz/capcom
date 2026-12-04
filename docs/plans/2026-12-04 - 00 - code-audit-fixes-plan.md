@@ -42,7 +42,9 @@ to the shipped `capcom` binary.
 - 7: guard folded (writer decision: Acceptance runs the whole package)
 - 8: guard folded (own `TestFileWithDepScenario_*` func, not a `scenarioCase` row; whole-package Acceptance)
 
-## 1. Refuse a dist output directory inside the source tree
+## 1. Refuse a dist output directory inside the source tree — ✅ DONE (2026-12-04)
+
+NOTES (2026-12-04): the two-direction check sits in a new helper `overlapsSourceTree(outDir, sourceDir)` beside `isWithin` in cmd/release/dist.go, called from `runDist`; `isWithin` itself is unchanged.
 
 **What:**
 **Goal:** `release dist` refuses an `--out` that equals, contains or lies inside the source tree, except

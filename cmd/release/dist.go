@@ -136,8 +136,9 @@ func runDist(ctx context.Context, commands runner, progress io.Writer, options d
 	if err != nil {
 		return fmt.Errorf("resolve --out: %w", err)
 	}
-	if isWithin(sourceDir, outDir) {
-		return fmt.Errorf("--out %s holds the source tree %s and would be emptied", outDir, sourceDir)
+	if overlapsSourceTree(outDir, sourceDir) {
+		return fmt.Errorf("--out %s overlaps the source tree %s and would be emptied: use %s or a directory outside the tree",
+			outDir, sourceDir, filepath.Join(sourceDir, defaultOutDir))
 	}
 
 	bareVersion, err := readBareVersion(sourceDir)
@@ -174,6 +175,16 @@ func runDist(ctx context.Context, commands runner, progress io.Writer, options d
 	}
 	_, _ = fmt.Fprintf(progress, "dist OK -> %s (%d archives + %s)\n", outDir, len(archiveNames), checksumsFile)
 	return nil
+}
+
+// overlapsSourceTree reports whether emptying outDir would delete part of sourceDir: outDir is
+// the tree, holds it, or lies inside it. The default <src>/dist is the one directory inside the
+// tree dist may empty. Both paths are absolute and cleaned, so any spelling of <src>/dist matches.
+func overlapsSourceTree(outDir, sourceDir string) bool {
+	if isWithin(sourceDir, outDir) {
+		return true
+	}
+	return isWithin(outDir, sourceDir) && outDir != filepath.Join(sourceDir, defaultOutDir)
 }
 
 // isWithin reports whether path is directory or lies inside it.

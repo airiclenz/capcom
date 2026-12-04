@@ -372,19 +372,56 @@ func TestDistDefaultsToAnEmptiedDistDirectory(t *testing.T) {
 }
 
 // TestDistRefusesAnOutputThatHoldsTheSource pins the guard on the one destructive step: an --out
-// that is the source tree, or contains it, would be emptied with the tree inside it.
+// that is the source tree, contains it, or lies inside it would be emptied with part of the tree.
+// The default <src>/dist, however spelled, is the one directory inside the tree dist may empty.
 func TestDistRefusesAnOutputThatHoldsTheSource(t *testing.T) {
 	t.Parallel()
 	sourceDir := testSourceTree(t)
+	kept := []string{filepath.Join(sourceDir, "VERSION")}
+	for _, inside := range []string{"docs", ".git"} {
+		keptFile := filepath.Join(sourceDir, inside, "kept.md")
+		if err := os.MkdirAll(filepath.Dir(keptFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(keptFile, []byte("kept\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		kept = append(kept, keptFile)
+	}
 
-	for _, outDir := range []string{sourceDir, filepath.Dir(sourceDir)} {
+	refused := []string{
+		sourceDir,
+		filepath.Dir(sourceDir),
+		filepath.Join(sourceDir, "docs"),
+		filepath.Join(sourceDir, ".git"),
+	}
+	for _, outDir := range refused {
 		_, err := execute(t, fakeToolchain(), "dist", "--src", sourceDir, "--out", outDir)
 
 		if code := exitCodeFor(err); err == nil || code != exitRunFailed {
 			t.Errorf("dist --out %s: err = %v (exit %d), want a run failure", outDir, err, code)
 		}
-		if _, statErr := os.Stat(filepath.Join(sourceDir, "VERSION")); statErr != nil {
-			t.Fatalf("the source tree was emptied: %v", statErr)
+		for _, keptFile := range kept {
+			if _, statErr := os.Stat(keptFile); statErr != nil {
+				t.Fatalf("dist --out %s deleted part of the source tree: %v", outDir, statErr)
+			}
+		}
+	}
+
+	distDir := filepath.Join(sourceDir, "dist")
+	accepted := [][]string{
+		{"dist", "--src", sourceDir},
+		{"dist", "--src", sourceDir, "--out", distDir},
+		{"dist", "--src", sourceDir, "--out", distDir + string(filepath.Separator)},
+		{"dist", "--src", sourceDir, "--out", filepath.Join(sourceDir, "docs") + string(filepath.Separator) + ".." + string(filepath.Separator) + "dist"},
+	}
+	for _, args := range accepted {
+		if output, err := execute(t, fakeToolchain(), args...); err != nil {
+			t.Errorf("%v failed: %v\n%s", args, err, output)
+			continue
+		}
+		if listed := listDir(t, distDir); len(listed) != len(distTargets)+1 {
+			t.Errorf("%v: dist/ holds %v, want the six archives and SHA256SUMS", args, listed)
 		}
 	}
 }
