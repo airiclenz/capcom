@@ -1,10 +1,12 @@
 ---
 title: agenteval judge sinks a whole task on one unparseable file
-status: open
+status: done
 type: bug
 priority: 2
 plan: 2026-12-04 - 00 - code-audit-fixes-plan
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:36:28Z
+reason: "Resolved by plan 2026-12-04 - 00 - code-audit-fixes-plan item 8 (0e53e35): a corrupt bad.md beside a correct result fails the check with a verdict naming it"
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md):

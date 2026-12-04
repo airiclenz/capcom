@@ -1,10 +1,12 @@
 ---
 title: agenteval scores every non-zero capcom exit as a failed call
-status: open
+status: done
 type: bug
 priority: 2
 plan: 2026-12-04 - 00 - code-audit-fixes-plan
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:36:27Z
+reason: "Resolved by plan 2026-12-04 - 00 - code-audit-fixes-plan item 4 (0e53e35): score no longer counts lock check exit 3 or next exit 4 as failed"
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md; independently verified):

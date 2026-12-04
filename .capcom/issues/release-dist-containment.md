@@ -1,10 +1,12 @@
 ---
 title: release dist --out containment guard misses a subdirectory target
-status: open
+status: done
 type: bug
 priority: 1
 plan: 2026-12-04 - 00 - code-audit-fixes-plan
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:36:27Z
+reason: "Resolved by plan 2026-12-04 - 00 - code-audit-fixes-plan item 1 (0e53e35): dist refuses an --out inside the source tree in both directions, default dist exempt"
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md):

@@ -1,10 +1,12 @@
 ---
 title: release tag wait aborts on the first transient probe error
-status: open
+status: done
 type: bug
 priority: 2
 plan: 2026-12-04 - 00 - code-audit-fixes-plan
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:36:27Z
+reason: "Resolved by plan 2026-12-04 - 00 - code-audit-fixes-plan item 2 (0e53e35): tag wait rides out up to two probe errors, fails on the third naming it"
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md):

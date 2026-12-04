@@ -1,10 +1,12 @@
 ---
 title: agenteval seed-helper mode and installShim have no direct tests
-status: open
+status: done
 type: task
 priority: 2
 plan: 2026-12-04 - 00 - code-audit-fixes-plan
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:36:28Z
+reason: "Resolved by plan 2026-12-04 - 00 - code-audit-fixes-plan item 7 (0e53e35): runSeedHelper exits tested directly (child exit passes through per its contract; signal gives 1) and installShim"
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md):

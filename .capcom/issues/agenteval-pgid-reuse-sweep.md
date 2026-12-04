@@ -1,10 +1,12 @@
 ---
 title: agenteval live-groups ledger collapses pgid history to one boolean
-status: open
+status: done
 type: bug
 priority: 2
 plan: 2026-12-04 - 00 - code-audit-fixes-plan
 created: 2026-12-04T15:16:57Z
+closed: 2026-12-04T16:36:27Z
+reason: "Resolved by plan 2026-12-04 - 00 - code-audit-fixes-plan item 3 (0e53e35): liveGroups walks the ledger in order; a reused pgid's live group is swept"
 ---
 
 From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md):
