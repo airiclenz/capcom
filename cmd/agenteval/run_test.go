@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -284,4 +285,129 @@ func TestRun_BelowTheThresholdExits3AfterWritingTheReport(t *testing.T) {
 	if row := reportRow(t, string(report), "next-claim-close"); row[1] != resultFailed {
 		t.Errorf("next-claim-close row = %q, want a fail", row)
 	}
+}
+
+// writeReportFile writes content to path with mode, the report an earlier run left.
+func writeReportFile(t *testing.T, path, content string, mode fs.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// assertOnlyFile fails t unless dir holds exactly one entry, named name.
+func assertOnlyFile(t *testing.T, dir, name string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if !slices.Equal(names, []string{name}) {
+		t.Errorf("directory holds %q, want only %q", names, name)
+	}
+}
+
+func TestWriteReport_AFailedRenderLeavesTheEarlierReport(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "eval.md")
+	const earlier = "# the earlier report\n"
+	writeReportFile(t, path, earlier, runFileMode)
+	renderFailure := errors.New("disk full")
+	render := func(w io.Writer) error {
+		if _, err := io.WriteString(w, "# a partial rep"); err != nil {
+			return err
+		}
+		return renderFailure
+	}
+
+	err := writeReport(path, render)
+
+	if !errors.Is(err, renderFailure) {
+		t.Errorf("writeReport() error = %v, want %v", err, renderFailure)
+	}
+	if err != nil && !strings.Contains(err.Error(), "write "+path+":") {
+		t.Errorf("writeReport() error = %q, want it to name %s", err, path)
+	}
+	got, readErr := os.ReadFile(path)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(got) != earlier {
+		t.Errorf("report = %q, want the earlier %q", got, earlier)
+	}
+	assertOnlyFile(t, dir, "eval.md")
+}
+
+func TestWriteReport_AMissingDirectoryNamesTheReport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing", "eval.md")
+
+	err := writeReport(path, func(w io.Writer) error { return renderReport(w, reportRun, nil) })
+
+	if err == nil || !strings.Contains(err.Error(), "write "+path+":") {
+		t.Errorf("writeReport() error = %v, want it to name %s", err, path)
+	}
+}
+
+func TestWriteReport_ANewReportIsTheRenderedReportWithTheRunFileMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "eval.md")
+	var want bytes.Buffer
+	if err := renderReport(&want, reportRun, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	err := writeReport(path, func(w io.Writer) error { return renderReport(w, reportRun, nil) })
+
+	if err != nil {
+		t.Fatalf("writeReport() error = %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want.Bytes()) {
+		t.Errorf("report = %q, want %q", got, want.Bytes())
+	}
+	assertOnlyFile(t, dir, "eval.md")
+	if runtime.GOOS == "windows" {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != runFileMode {
+		t.Errorf("report mode = %v, want %v", info.Mode().Perm(), fs.FileMode(runFileMode))
+	}
+}
+
+func TestWriteReport_AnEarlierReportKeepsItsMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "eval.md")
+	writeReportFile(t, path, "# the earlier report\n", 0o600)
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = writeReport(path, func(w io.Writer) error { return renderReport(w, reportRun, nil) })
+
+	if err != nil {
+		t.Fatalf("writeReport() error = %v", err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Mode().Perm() != before.Mode().Perm() {
+		t.Errorf("report mode = %v, want the earlier %v", after.Mode().Perm(), before.Mode().Perm())
+	}
+	assertOnlyFile(t, dir, "eval.md")
 }

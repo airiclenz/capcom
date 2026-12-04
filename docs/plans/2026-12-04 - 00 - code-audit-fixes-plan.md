@@ -166,7 +166,10 @@ Failed 1.
 - `grep -n 'lock check' docs/agent-eval.md` and `grep -n 'next' docs/agent-eval.md` each hit the Failed bullet
 **Commit:** `fix(agenteval): stop scoring informational capcom exits as failed calls`
 
-## 5. Replace the report file only once it is fully written
+## 5. Replace the report file only once it is fully written — ✅ DONE (2026-12-04)
+
+NOTES (2026-12-04): the seam is a parameter: `writeReport(path, render func(io.Writer) error)`, with `runRun` passing a closure over `renderReport`; the temp-write-chmod-rename steps sit in a new helper `replaceFile`, and `existingFileMode` picks the mode (the earlier report's, else `runFileMode`). Every failure is wrapped once as `write <path>: %w`.
+NOTES (2026-12-04): beside the planned tests, `TestWriteReport_AMissingDirectoryNamesTheReport` pins that a non-render failure names the `--out` path, and `TestWriteReport_AnEarlierReportKeepsItsMode` compares against the mode Stat reported before the write (runs on every OS); the new-report mode check is skipped on Windows.
 
 **What:**
 **Goal:** a failed report write leaves the previous report byte-identical and no temporary file beside

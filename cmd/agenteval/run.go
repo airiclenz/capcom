@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,7 +171,8 @@ func runRun(ctx context.Context, stdout, stderr io.Writer, options runOptions) e
 	}
 
 	info := runInfo{Date: time.Now(), CapcomVersion: version, AgentArgv: options.agentArgv}
-	if err := writeReport(outPath, info, results); err != nil {
+	render := func(w io.Writer) error { return renderReport(w, info, results) }
+	if err := writeReport(outPath, render); err != nil {
 		return err
 	}
 	passed := countPassed(results)
@@ -293,16 +295,55 @@ func resolveExecutable(program string) (string, error) {
 	return filepath.Abs(found)
 }
 
-// writeReport renders the report of a run into the file at path, replacing any earlier one.
-func writeReport(path string, info runInfo, results []taskResult) error {
-	file, err := os.Create(path)
+// writeReport writes the report render produces into the file at path, replacing any earlier one
+// only once the whole report is written: when anything fails, an earlier report is left as it was
+// and no temporary file stays beside it. An earlier report keeps its mode; a new one gets
+// runFileMode.
+func writeReport(path string, render func(io.Writer) error) error {
+	if err := replaceFile(path, render); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
+}
+
+// replaceFile writes a temporary file in path's directory through write, gives it the mode of the
+// file at path (runFileMode when there is none) and renames it over path, removing the temporary
+// file when any step fails.
+func replaceFile(path string, write func(io.Writer) error) error {
+	mode, err := existingFileMode(path)
 	if err != nil {
 		return err
 	}
-	if err := renderReport(file, info, results); err != nil {
-		return errors.Join(fmt.Errorf("write %s: %w", path, err), file.Close())
+	file, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
 	}
-	return file.Close()
+	tempPath := file.Name()
+	if err := write(file); err != nil {
+		return errors.Join(err, file.Close(), os.Remove(tempPath))
+	}
+	if err := file.Close(); err != nil {
+		return errors.Join(err, os.Remove(tempPath))
+	}
+	if err := os.Chmod(tempPath, mode); err != nil {
+		return errors.Join(err, os.Remove(tempPath))
+	}
+	if err := os.Rename(tempPath, path); err != nil {
+		return errors.Join(err, os.Remove(tempPath))
+	}
+	return nil
+}
+
+// existingFileMode reports the permissions of the file at path, or runFileMode when there is none.
+func existingFileMode(path string) (fs.FileMode, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return runFileMode, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return info.Mode().Perm(), nil
 }
 
 // countPassed reports how many of results passed.
