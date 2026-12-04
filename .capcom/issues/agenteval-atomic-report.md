@@ -1,0 +1,17 @@
+---
+title: agenteval truncates the report file before rendering it
+status: open
+type: bug
+priority: 2
+created: 2026-12-04T15:16:57Z
+---
+
+From the 2026-12-04 code audit (docs/reviews/code-audit-2026-12-04.md):
+`writeReport` in `cmd/agenteval/run.go` (around lines 298-306) calls `os.Create` first, and a
+`renderReport` or `io.WriteString` failure (full disk, ENOSPC mid-write) returns without
+restoring the previous content. `--out eval.md` over an existing report on a full volume
+destroys the last run's report and leaves a partial or empty file.
+
+## Acceptance
+- The report is rendered to a temp file in the same directory and `os.Rename`d into place.
+- A test injects a render failure and asserts a pre-existing report is untouched.
