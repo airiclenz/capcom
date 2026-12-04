@@ -217,7 +217,9 @@ cmd/agenteval/shim.go — processGroupsVariable; cmd/agenteval/agent_unix.go —
 - `GOMEMLIMIT=2GiB go test -count=1 ./cmd/agenteval/`
 **Commit:** `test(agenteval): cover runAgent's ledger failure and environment wiring`
 
-## 7. Test the seed helper and installShim directly
+## 7. Test the seed helper and installShim directly — ✅ DONE (2026-12-04)
+
+NOTES (2026-12-04): the exit-5 and success children use the package's own shellArgv (sh -c on Unix, cmd /C on Windows, picked by build tags) rather than a runtime.GOOS switch in the test; the Unix-only signal case is gated by runtime.GOOS as written.
 
 **What:** test only, in a new `cmd/agenteval/seed_helper_test.go`. A table over `runSeedHelper`:
 helper argument only → 1 and stderr naming "no capcom build named"; a missing build path → 1 and stderr
