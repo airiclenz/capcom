@@ -41,6 +41,9 @@ How the scan works:
 - It never fetches. A remote-tracking branch is as fresh as your last `git fetch`.
 - It skips branches whose tip is older than `elsewhere.days` in `.capcom/config.yaml` (30 by
   default); `0` turns the scan off. See [Config](../reference/file-format.md#config).
+- It never reads a branch's copy of a modified Issue file larger than 1 MiB, the size capcom reads
+  a node file up to: that change is left out of the report, with a warning in its place,
+  `branch <branch>: <path>: file is larger than 1 MiB`.
 
 Pass `--no-elsewhere` to `capcom ready` to leave the report out. In `--json` the entries are a
 top-level `"elsewhere"` array beside `"data"`, each with `id`, `branch`, `change`, `path` and, for a
