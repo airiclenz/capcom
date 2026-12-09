@@ -1,10 +1,12 @@
 ---
 title: Keep closed issues in .capcom/issues-closed/, moved automatically on close and reopen
-status: open
+status: done
 type: feature
 priority: 2
 plan: 2026-12-09 - 00 - closed-issues-dir-plan
 created: 2026-12-09T13:16:38Z
+closed: 2026-12-09T17:20:58Z
+reason: Resolved by plan 2026-12-09 - 00 - closed-issues-dir-plan (archived a8f406e); update --status still refuses to cross the closed boundary, per the plan's ratified design
 ---
 
 Every Issue, open or closed, lives under `.capcom/issues/`. Once hundreds are closed, browsing
