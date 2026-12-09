@@ -18,18 +18,21 @@ repository altogether, both in your user config directory: the per-user config o
 .capcom/
   config.yaml        repository settings (optional keys, see Config)
   issues/            the Issue tree
+  issues-closed/     the closed Issues, from store format 7 (see Closed issues)
   knowledge/         the Knowledge tree
 ```
 
 ## The tree
 
 The directory tree is the hierarchy (ADR 0001). The same rules hold in `issues/` and
-`knowledge/`:
+`knowledge/`, and in `issues-closed/`, which from store format 7 holds the Issue tree together with
+`issues/` (see Closed issues):
 
 - A node is the markdown file `<id>.md`. Its id is the file name without `.md`; the id is never
   written inside the file.
 - A node's children live in the sibling directory `<id>/`, next to `<id>.md`. A directory without
-  the node file of the same name is an error.
+  the node file of the same name is an error, unless the Issue tree keeps that node file at the
+  mirrored path in its other root (see Closed issues).
 - Names starting with a dot are ignored, and so are files that do not end in `.md`.
 - An entry that is neither a regular file nor a directory (a symlink, a named pipe, a device) is
   never read: it is left out with a `not a regular file` warning, whatever its name. A node file
@@ -57,6 +60,54 @@ This repository's own Knowledge tree goes one level deeper. The Note
 child of `decisions`. A child id that repeats
 its parent's id, as `adr-0001-rejected` does, is a naming habit, not a rule: it keeps ids unique
 across the tree and tells a reader where the Note belongs, but capcom never requires it.
+
+### Closed issues
+
+From store format 7 the Issue tree is stored across two roots: `.capcom/issues/` holds every open
+issue (Status category `todo`, `doing` or `waiting`) and every standing one, and
+`.capcom/issues-closed/` holds every closed one (category `done` or `dropped`), each at the path it
+would have under `.capcom/issues/`. The hierarchy is the union of the two roots: an issue's id and
+Parent come from its path relative to its root, so a closed child sits in
+`issues-closed/<parent>/` while its open Parent stays at `issues/<parent>.md`, and a children
+directory needs its node file at the mirrored path in either root. Each issue moves alone; its
+children stay where they are.
+
+```text
+.capcom/issues/
+  login-flow.md
+  login-flow/
+    session-refresh-bug.md
+.capcom/issues-closed/
+  login-flow/
+    login-timeout-race.md
+  release-checklist.md
+```
+
+capcom moves the file when an issue crosses into or out of the closed categories: `capcom close`,
+`capcom finish`, a `close` operation of `capcom apply` and a close in `capcom ui` move it to
+`.capcom/issues-closed/`, and `capcom reopen` moves it back. Each move rewrites the Note refs that
+name the issue's file, as `capcom mv` does, and the `path` the command reports names the new
+location. `capcom update --status` still refuses a status across the closed boundary. A standing
+issue, and one whose status `config.yaml` does not declare, stays where it is. The first move
+creates `.capcom/issues-closed/`; `capcom init` never does, and a missing root reads as empty. A
+directory a move leaves empty is removed, the root itself excepted.
+
+A hand edit of an issue's status leaves its file in the wrong root. `capcom check` moves every such
+issue to the root it belongs in before it checks, rewriting the Note refs that name its file, and
+prints `moved: <id> -> <path>` for each, the path being the file after the move. Moves alone exit 0;
+in `--json` each move is one of the envelope's warnings, and `data` stays the list of problems. A
+file whose root cannot be told stays where it is: one that does not parse, one whose status the
+config does not declare, one below a directory without its node file, and one whose id another
+file has. The same id in both roots, which a merge can leave behind, is a `duplicate id` problem
+like any other, both files left out, and check never resolves it: keep one file, carry over what
+the other adds, and delete the other.
+
+A store at format 6 or below keeps every issue under `.capcom/issues/`, closed ones included, and
+never reads `.capcom/issues-closed/`. `capcom upgrade` raising it to format 7 moves every closed
+issue to `.capcom/issues-closed/`, rewriting the Note refs that name its file and printing a
+`moved:` line for each, and adds the merge driver line for the new root to `.gitattributes` when
+that file hands `.capcom/issues/` to the driver (see The Log merge driver). `capcom init` creates
+stores at format 7.
 
 ### Ids
 
@@ -385,13 +436,18 @@ as plain text.
 
 To turn the driver on:
 
-1. Run `capcom init --merge-driver`. It adds this line to the `.gitattributes` at the working tree
-   root, creating the file when missing; an existing file keeps its bytes and its line endings, and
-   a re-run adds nothing:
+1. Run `capcom init --merge-driver`. It adds these lines, one for each Issue root (see Closed
+   issues), to the `.gitattributes` at the working tree root, creating the file when missing; an
+   existing file keeps its bytes and its line endings, and a re-run adds only a line the file
+   lacks:
 
    ```
    .capcom/issues/**/*.md merge=capcom-log
+   .capcom/issues-closed/**/*.md merge=capcom-log
    ```
+
+   `capcom upgrade` raising a store to format 7 adds the second line to a `.gitattributes` that
+   holds the first.
 
 2. Run the two commands it prints. capcom never writes `.git/config`, and git does not version its
    config, so every clone runs them once:
@@ -421,7 +477,8 @@ Save it as `.git/hooks/post-merge`, or in the directory `core.hooksPath` names w
 and make it executable. git does not version hooks, so every clone installs it once; capcom
 installs no hooks itself. The hook cannot undo the merge: fix what it reports in a new commit.
 git does not run it when the merge stops on a conflict, or for `git pull --rebase`; run
-`capcom check` yourself then, as in step 3 above.
+`capcom check` yourself then, as in step 3 above. From store format 7 the check also moves an issue
+the merge left in the wrong root (see Closed issues): commit the moves it prints.
 
 ## Note files
 
@@ -632,7 +689,8 @@ elsewhere:
   stay errors, and each new key in an issue, a Note or this file comes with a new format. Format 2 adds
   the `related` key to issue files; format 3 adds the Note keys `retired` and `superseded-by`;
   format 4 adds the `agents.guides` key to `config.yaml`; format 5 adds the `standing` key to
-  issue files; format 6 adds the `agents.file` key to `config.yaml`.
+  issue files; format 6 adds the `agents.file` key to `config.yaml`; format 7 keeps closed issues
+  under `.capcom/issues-closed/` (see Closed issues).
   `capcom init` writes `format: 7` into a store it creates; into an existing store without
   `config.yaml` it writes the same file with the `format:` line left as the commented
   `# format: 1`, so the store stays at format 1. A key line needs its format whatever it holds,

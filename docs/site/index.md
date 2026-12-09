@@ -46,7 +46,7 @@ output, in the [quick start](getting-started/quickstart.md).
 
 | Concept | What it is | Read more |
 | --- | --- | --- |
-| Issue | One markdown file under `.capcom/issues/`, with a YAML header for status, priority, labels and dependencies. Its id is a readable slug you choose. | [Issues](concepts/issues.md) |
+| Issue | One markdown file under `.capcom/issues/`, with a YAML header for status, priority, labels and dependencies; closing it moves the file to the same path under `.capcom/issues-closed/`. Its id is a readable slug you choose. | [Issues](concepts/issues.md) |
 | Parent | The directory tree is the hierarchy: a child Issue is a file in its Parent's directory. | [Issues](concepts/issues.md) |
 | Dependency | An Issue that must close before another one is ready. `capcom ready` lists only the Issues with nothing open in their way. | [Dependencies](concepts/dependencies.md) |
 | Branches | Issues travel with the branch they were changed on; capcom warns about unmerged changes on other branches. | [Branches and merging](concepts/branches-and-merging.md) |

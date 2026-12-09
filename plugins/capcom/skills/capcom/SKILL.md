@@ -62,7 +62,9 @@ When `capcom start --help` fails, the binary predates these two commands: claim 
 
 A standing Issue only groups its children: never claim or close it. Every command except
 `capcom ui` takes `--json`, and `capcom <cmd> --help` lists its flags. After editing a file under
-`.capcom/` by hand, run `capcom check`.
+`.capcom/` by hand, run `capcom check`. In a store at format 7 a Closed Issue sits at the path it
+would have under `.capcom/issues/`, but under `.capcom/issues-closed/`: close and reopen move the
+file, and `capcom check` moves one a hand edit of its status left in the wrong directory.
 
 ## 4. Tree lock
 

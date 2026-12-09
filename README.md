@@ -48,7 +48,8 @@ line naming the command that fixes them, so an agent recovers without guessing.
 
 - **Issues as markdown files.** One file per issue under `.capcom/issues/`, with a short YAML
   header for status, priority, labels and dependencies. Readable ids you choose
-  (`login-timeout-race`). Folders make the hierarchy.
+  (`login-timeout-race`). Folders make the hierarchy. Closing an issue moves its file to the same
+  path under `.capcom/issues-closed/`, so `.capcom/issues/` holds only the open work.
 - **Ready-work queue.** `capcom ready` lists the open, unblocked issues, most urgent first.
 - **Dependencies and links.** Make an issue wait for another, or just link related issues.
   `capcom dep graph` draws the dependencies as a Mermaid flowchart.

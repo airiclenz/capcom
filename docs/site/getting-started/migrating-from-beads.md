@@ -30,7 +30,11 @@ The file formats are in the [File format](../reference/file-format.md) reference
    issue's alias. A dotted beads id (`apogee-kk0.4`) is refused as an id, since a slug has no dots,
    so it survives only as the alias.
 4. **Write the files.** One file per issue, following the field mapping below, each placed in its
-   parent's directory. Use the id table for every dependency and every parent.
+   parent's directory under `.capcom/issues/`. Use the id table for every dependency and every
+   parent. Closed issues belong at the same path under `.capcom/issues-closed/`; you need not put
+   them there, since step 5's `capcom check` moves each one it finds under `.capcom/issues/` and
+   prints a `moved:` line for it (see
+   [Closed issues](../reference/file-format.md#closed-issues)).
 5. **Check until clean.** Run `capcom check` and fix every `path:line` problem it lists; repeat
    until it lists none and exits 0. A `conflict` problem is a git conflict marker left in the file
    by a merge; resolve it as [Merge conflicts in the Log](../reference/file-format.md#merge-conflicts-in-the-log)

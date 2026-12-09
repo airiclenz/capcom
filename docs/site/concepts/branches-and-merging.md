@@ -31,6 +31,9 @@ Here the branch `fix-login` has claimed `login-error-copy` and filed a new Issue
 neither of which `main` has yet. The first line is a warning not to start work someone else has
 already taken. Each entry says whether the branch `added`, modified or `removed` the Issue file
 since it split from the current branch; for a modified file, it gives the Status on that branch.
+An Issue file the branch moved between `.capcom/issues/` and `.capcom/issues-closed/`, as close and
+reopen do from store format 7, is one modified file at its new path, and no change at all when the
+move left its content as it was, as `capcom upgrade` moves a Closed Issue.
 
 How the scan works:
 
@@ -71,11 +74,16 @@ git uses the capcom-log merge driver only once it is configured; run:
 (Plain `capcom init` also prints a snippet for Claude Code hooks after this; see
 [Agent setup](../agents/agent-setup.md).)
 
-The line it adds to `.gitattributes` is:
+The lines it adds to `.gitattributes`, one for each directory that holds Issue files, are:
 
 ```text
 .capcom/issues/**/*.md merge=capcom-log
+.capcom/issues-closed/**/*.md merge=capcom-log
 ```
+
+`.capcom/issues-closed/` holds the Closed Issues from store format 7 (see
+[Closed](issues.md#closed)). `capcom upgrade` raising a store to format 7 adds the second line to a
+`.gitattributes` that holds the first.
 
 Commit `.gitattributes`. git does not version its own config, so every clone runs the two
 `git config` commands once; capcom never writes `.git/config` itself. A clone without them merges
@@ -114,8 +122,12 @@ $ capcom check
 .capcom/issues/write-docs.md:6: dependency "ghost-issue" names no issue by id or by an alias only one issue has
 ```
 
-It also reports any git conflict marker left in an Issue or Note file. Run it after every merge and
-after any hand edit. To make that automatic, install a git `post-merge` hook that runs it:
+It also reports any git conflict marker left in an Issue or Note file. From store format 7 it first
+moves any Issue the merge left in the wrong directory, a Closed one under `.capcom/issues/` or an
+open one under `.capcom/issues-closed/`, printing `moved: <id> -> <path>` for each; commit the
+moves. An Issue in both directories is a `duplicate id` problem it leaves for you to resolve. Run it
+after every merge and after any hand edit. To make that automatic, install a git `post-merge` hook
+that runs it:
 
 ```sh
 #!/bin/sh

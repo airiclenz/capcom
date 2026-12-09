@@ -5,7 +5,8 @@ sidebar: { order: 1 }
 ---
 
 An **Issue** is one unit of tracked work or one known defect in the repository. Each Issue is a
-markdown file under `.capcom/issues/`: a YAML header with its title, status, type, priority,
+markdown file under `.capcom/issues/`, or under `.capcom/issues-closed/` once it is
+[Closed](#closed): a YAML header with its title, status, type, priority,
 labels and dependencies, then a free markdown body. The file is the Issue; there is no database
 behind it. capcom keeps a SQLite index under the git directory to answer queries quickly, but the
 index is a cache it rebuilds from the files whenever they change.
@@ -28,6 +29,11 @@ live in the directory `<id>/` beside it:
     session-refresh.md
   write-docs.md
 ```
+
+A Closed Issue sits at the same path under `.capcom/issues-closed/` instead (store format 7), so
+the Tree is the union of the two directories: closing `login-copy` moves it to
+`.capcom/issues-closed/login-flow/login-copy.md`, and it stays a child of `login-flow`. See
+[Closed](#closed).
 
 Create a child with `--parent`, and move an Issue anywhere in the Tree with `capcom mv`:
 
@@ -226,6 +232,24 @@ next: session-refresh  Refresh the session token
 
 Close as dropped with `--status dropped`. `capcom reopen <id> --reason <text>` moves a Closed Issue
 back to `todo` and appends the reason to its Log.
+
+A Closed Issue's file lives in `.capcom/issues-closed/`, at the path it would have under
+`.capcom/issues/`, so the open work is what you see in `.capcom/issues/`. Closing moves the file
+there and reopening moves it back, each Issue alone: its children stay where they are, and the Note
+refs that name its file are rewritten as `capcom mv` rewrites them. The `path` a close or a reopen
+reports in `--json` names the file where it now is. A [Standing Parent](#standing-parent) is never
+Closed, so it never moves. `capcom update --status` refuses a status across the closed boundary:
+close and reopen are the commands that cross it.
+
+After a hand edit of an Issue's status, `capcom check` moves the file to the directory it belongs in
+and prints `moved: <id> -> <path>` for it; the move alone is no problem. An Issue whose id is in
+both directories, which a merge can leave behind, is a `duplicate id` problem that check leaves for
+you: keep one file, carry over what the other adds, and delete the other.
+
+This holds from store format 7, the format `capcom init` creates. A store at format 6 or below keeps
+every Issue under `.capcom/issues/`; `capcom upgrade` raises it to format 7 and moves every Closed
+Issue as it does. See
+[Closed issues](../reference/file-format.md#closed-issues) in the file format reference.
 
 ## Log
 

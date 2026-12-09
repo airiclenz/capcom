@@ -413,7 +413,11 @@ item 8's). Depends on items 4 and 8.
 - `go vet -tags stress ./internal/cli/`
 **Commit:** `test(cli): keep the format-7 fixture's closed issue in issues-closed`
 
-## 13. Document the closed-issues root
+## 13. Document the closed-issues root — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): CONTRIBUTING.md left unchanged: its only hit links this repository's own `.capcom/issues/`, which stays at format 5 with every issue there, and the regression guard forbids a link to an issues-closed path in this repo.
+NOTES (2026-12-09): branches-and-merging.md also says, in its Elsewhere section, that a move between the two roots is one modified file (or none when unchanged), as item 10 made it; same listed file, found by the grep rule.
+NOTES (2026-12-09): the store-layout Knowledge Note (outside this item's grep scope) still describes `.capcom/issues/` alone; worth a refresh alongside item 14's ADR work.
 
 **What:**
 **Goal:** the user docs describe `.capcom/issues-closed/`, the mirrored tree, the moves, check's healing

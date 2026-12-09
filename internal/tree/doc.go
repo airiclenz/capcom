@@ -1,9 +1,9 @@
-// Package tree loads one store tree (`.capcom/issues/`, `.capcom/knowledge/`) as a Tree of nodes
-// and writes node files back atomically. The directory tree is the hierarchy (ADR 0001): a node is
-// the markdown file `<id>.md`, and its children live in the sibling directory `<id>/`. A tree may
-// be stored across several roots, each node file at the path it would have in any of them: the
-// hierarchy is their union, and a node's children directory is the one at the mirrored path in
-// every root.
+// Package tree loads one store tree (`.capcom/issues/` with `.capcom/issues-closed/`, or
+// `.capcom/knowledge/`) as a Tree of nodes and writes node files back atomically. The directory
+// tree is the hierarchy (ADR 0001): a node is the markdown file `<id>.md`, and its children live in
+// the sibling directory `<id>/`. A tree may be stored across several roots, each node file at the
+// path it would have in any of them: the hierarchy is their union, and a node's children directory
+// is the one at the mirrored path in every root.
 // Ids are chosen kebab slugs, unique across the whole tree together with every node's Aliases
 // (ADR 0002). The package is generic over the node kind; reading a node's Aliases out of its file
 // is left to the caller through an AliasFunc, or a ContentFunc that also says whether it parses and

@@ -140,10 +140,12 @@ first-task  closed
 now ready: write-docs
 ```
 
-Closing names the Issues it made ready. The Issue file now holds the whole story:
+Closing names the Issues it made ready, and moves the Issue file from `.capcom/issues/` to the
+same path under `.capcom/issues-closed/`, so `.capcom/issues/` holds only the open work. The file
+now holds the whole story:
 
 ```console
-$ cat .capcom/issues/first-task.md
+$ cat .capcom/issues-closed/first-task.md
 ---
 title: Try capcom
 status: done
