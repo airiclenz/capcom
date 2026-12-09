@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,12 +14,13 @@ import (
 // and two free issues.
 func newDepStore(t *testing.T) string {
 	t.Helper()
-	return newIssueStore(t, map[string]string{
+	root := newIssueStore(t, map[string]string{
 		"build-pipeline.md": readIssue("Build pipeline", "open", "deps: [apogee-kk0.4]\n", ""),
 		"db-schema.md":      readIssue("Schema", "open", "aliases: [apogee-kk0.4]\n", ""),
 		"login-flow.md":     readIssue("Login flow", "open", "", ""),
-		"release-notes.md":  readIssue("Release notes", "done", "", ""),
 	})
+	writeClosedIssueFiles(t, root, map[string]string{"release-notes.md": readIssue("Release notes", "done", "", "")})
+	return root
 }
 
 func TestDepAdd_ThroughAlias_StoresTheCanonicalID(t *testing.T) {
@@ -473,6 +476,9 @@ func TestDepAdd_EdgeAlreadyInAHandWrittenCycle_ExitsOKAndWritesNothing(t *testin
 	files := map[string]string{
 		"login-flow.md":    readIssue("Login flow", "open", "deps: [release-notes]\n", ""),
 		"release-notes.md": readIssue("Release notes", "open", "deps: [login-flow]\n", ""),
+	}
+	if err := os.Remove(filepath.Join(root, ".capcom", "issues-closed", "release-notes.md")); err != nil {
+		t.Fatalf("Remove: %v", err)
 	}
 	writeIssueFiles(t, root, files)
 

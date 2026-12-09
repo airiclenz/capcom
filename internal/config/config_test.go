@@ -62,9 +62,9 @@ func TestParse_DefaultFile_DeclaresCurrentFormat(t *testing.T) {
 
 	config, err := Parse(testPath, []byte(DefaultFile))
 
-	formatLine := fmt.Sprintf("\nformat: %d\n", NewStoreFormat)
-	if err != nil || config.Format != NewStoreFormat || !strings.Contains(DefaultFile, formatLine) {
-		t.Errorf("Parse(DefaultFile) = format %d, %v; want a real format: %d line", config.Format, err, NewStoreFormat)
+	formatLine := fmt.Sprintf("\nformat: %d\n", FormatVersion)
+	if err != nil || config.Format != FormatVersion || !strings.Contains(DefaultFile, formatLine) {
+		t.Errorf("Parse(DefaultFile) = format %d, %v; want a real format: %d line", config.Format, err, FormatVersion)
 	}
 }
 
@@ -186,7 +186,7 @@ func TestKeylessFile_Parse_DefaultsAtFormatOne(t *testing.T) {
 func TestRaiseFormat_KeylessFile_BecomesDefaultFile(t *testing.T) {
 	t.Parallel()
 
-	raised, isChanged, err := RaiseFormat(testPath, []byte(KeylessFile), NewStoreFormat)
+	raised, isChanged, err := RaiseFormat(testPath, []byte(KeylessFile), FormatVersion)
 
 	if err != nil || !isChanged || string(raised) != DefaultFile {
 		t.Errorf("RaiseFormat = %v, %v,\n%s\nwant DefaultFile", isChanged, err, raised)

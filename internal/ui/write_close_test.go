@@ -12,10 +12,13 @@ import (
 	"github.com/airiclenz/capcom/internal/ops"
 )
 
-// The files of readyFiles' issues the close, reopen and log tests write.
+// The files of readyFiles' issues the close, reopen and log tests write, and where a close moves
+// alpha and beta.
 const (
-	betaPath     = "issues/beta.md"
-	finishedPath = "issues/finished.md"
+	betaPath        = "issues/beta.md"
+	finishedPath    = "issues/finished.md"
+	closedAlphaPath = "issues-closed/alpha.md"
+	closedBetaPath  = "issues-closed/beta.md"
 )
 
 // closedLine matches the closed time in an issue's frontmatter, which a close stamps with the
@@ -65,12 +68,12 @@ func TestWriteClose_C_ClosesAsCloseDoes(t *testing.T) {
 		path       string
 		wantNotice string
 	}{
-		{name: "no issue made ready", id: "alpha", path: alphaPath, wantNotice: "closed alpha · "},
+		{name: "no issue made ready", id: "alpha", path: closedAlphaPath, wantNotice: "closed alpha · "},
 		{
 			name:       "names the newly ready issue",
 			moves:      []tea.KeyPressMsg{runeKey('j')},
 			id:         "beta",
-			path:       betaPath,
+			path:       closedBetaPath,
 			wantNotice: "closed beta; now ready: gamma · ",
 		},
 	}

@@ -492,14 +492,18 @@ func assertDocumentedCommands(t *testing.T, workers []*mixedWorker) {
 }
 
 // assertStoreHoldsWrites fails the test unless the store at dir passes check, holds every Issue
-// its workers created and every Log entry they wrote, and lists the same Issues before and after
-// a reindex. It returns that listing.
+// its workers created, in .capcom/issues-closed/ once closed, and every Log entry they wrote, and
+// lists the same Issues before and after a reindex. It returns that listing.
 func assertStoreHoldsWrites(t *testing.T, binary, dir string, workers []*mixedWorker) string {
 	t.Helper()
 	mustRunBinary(t, binary, dir, "check")
 	for _, worker := range workers {
 		for _, id := range worker.issues {
-			data, err := os.ReadFile(filepath.Join(dir, ".capcom", "issues", id+".md"))
+			issueRoot := "issues-closed"
+			if slices.Contains(worker.open, id) {
+				issueRoot = "issues"
+			}
+			data, err := os.ReadFile(filepath.Join(dir, ".capcom", issueRoot, id+".md"))
 			if err != nil {
 				t.Errorf("%s worker %d created %s, but its file cannot be read: %v", worker.tag, worker.n, id, err)
 				continue
@@ -659,7 +663,8 @@ func assertOwnHolders(t *testing.T, tag string, workers []*mixedWorker, poller *
 }
 
 // assertIndexMatchesFiles fails the test unless listing, a list --all --json of the worktree at
-// dir, names exactly the Issue files under its .capcom/issues, each one tagged tag.
+// dir, names exactly the Issue files under its .capcom/issues and .capcom/issues-closed, a missing
+// one holding none, each one tagged tag.
 func assertIndexMatchesFiles(t *testing.T, dir, tag, listing string) {
 	t.Helper()
 	var envelope struct {
@@ -674,14 +679,16 @@ func assertIndexMatchesFiles(t *testing.T, dir, tag, listing string) {
 	for _, issue := range envelope.Data {
 		listed = append(listed, issue.ID)
 	}
-	entries, err := os.ReadDir(filepath.Join(dir, ".capcom", "issues"))
-	if err != nil {
-		t.Fatalf("%s: read the Issue files: %v", tag, err)
-	}
 	var files []string
-	for _, entry := range entries {
-		if id, found := strings.CutSuffix(entry.Name(), ".md"); found && !entry.IsDir() {
-			files = append(files, id)
+	for _, issueRoot := range []string{"issues", "issues-closed"} {
+		entries, err := os.ReadDir(filepath.Join(dir, ".capcom", issueRoot))
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatalf("%s: read the Issue files: %v", tag, err)
+		}
+		for _, entry := range entries {
+			if id, found := strings.CutSuffix(entry.Name(), ".md"); found && !entry.IsDir() {
+				files = append(files, id)
+			}
 		}
 	}
 	slices.Sort(listed)

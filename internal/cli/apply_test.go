@@ -17,12 +17,13 @@ const applyFile = "batch.yaml"
 // open and shipped done.
 func newApplyStore(t *testing.T) string {
 	t.Helper()
-	return newIssueStore(t, map[string]string{
+	root := newIssueStore(t, map[string]string{
 		"blocker.md": readIssue("Blocker", "open", "", "\nThe blocker.\n"),
 		"waiting.md": readIssue("Waiting", "open", "deps: [blocker]\n", "\nThe waiting one.\n"),
 		"other.md":   readIssue("Other", "open", "", "\nThe other.\n"),
-		"shipped.md": readIssue("Shipped", "done", "", "\nShipped.\n"),
 	})
+	writeClosedIssueFiles(t, root, map[string]string{"shipped.md": readIssue("Shipped", "done", "", "\nShipped.\n")})
+	return root
 }
 
 // writeApplyFile writes content as root's apply file.

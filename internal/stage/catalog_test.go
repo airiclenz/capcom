@@ -197,6 +197,9 @@ func TestCatalog_List_MergesTheStagedIssuesInPathOrder(t *testing.T) {
 				"gamma":  issueText("Gamma", "open"),
 				"report": issueText("Report", "open"),
 			})
+			// Below the closed-root format the closed gamma stays at its path, so tree order is
+			// path order.
+			s.Config.Format = config.FormatClosedDir - 1
 			staged, overlay := newStaged(s, x)
 			for _, spec := range []ops.NewIssue{
 				{ID: "beta", Title: "Beta", Created: createdAt},

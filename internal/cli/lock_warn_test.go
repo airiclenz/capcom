@@ -25,11 +25,13 @@ const (
 func newLockWarnStore(t *testing.T) string {
 	t.Helper()
 	root := newIssueStore(t, map[string]string{
-		"login-flow.md":  readIssue("Login flow", "open", "", "\nThe flow.\n"),
-		"other.md":       readIssue("Other", "open", "", ""),
+		"login-flow.md": readIssue("Login flow", "open", "", "\nThe flow.\n"),
+		"other.md":      readIssue("Other", "open", "", ""),
+		"dependent.md":  readIssue("Dependent", "open", "deps: [other]\n", ""),
+		"linked.md":     readIssue("Linked", "open", "related: [other]\n", ""),
+	})
+	writeClosedIssueFiles(t, root, map[string]string{
 		"shipped-fix.md": readIssue("Shipped fix", "done", "", ""),
-		"dependent.md":   readIssue("Dependent", "open", "deps: [other]\n", ""),
-		"linked.md":      readIssue("Linked", "open", "related: [other]\n", ""),
 	})
 	writeNoteFiles(t, root, map[string]string{
 		"guide.md": "---\ntitle: Guide\n---\n\nRead me.\n",
@@ -95,14 +97,14 @@ func TestLockWarn_WriteUnderAForeignLock_WarnsAndWrites(t *testing.T) {
 		{"create", []string{"create", "--id", "fresh", "--title", "Fresh"}, ".capcom/issues/fresh.md", false},
 		{"update", []string{"update", "login-flow", "--priority", "1"}, ".capcom/issues/login-flow.md", false},
 		{"log", []string{"log", "login-flow", "progress"}, ".capcom/issues/login-flow.md", false},
-		{"close", []string{"close", "login-flow", "--reason", "done"}, ".capcom/issues/login-flow.md", false},
+		{"close", []string{"close", "login-flow", "--reason", "done"}, ".capcom/issues-closed/login-flow.md", false},
 		{"reopen", []string{"reopen", "shipped-fix", "--reason", "again"}, ".capcom/issues/shipped-fix.md", false},
 		{"dep add", []string{"dep", "add", "login-flow", "other"}, ".capcom/issues/login-flow.md", false},
 		{"dep rm", []string{"dep", "rm", "dependent", "other"}, ".capcom/issues/dependent.md", false},
 		{"related add", []string{"related", "add", "login-flow", "other"}, ".capcom/issues/login-flow.md", false},
 		{"related rm", []string{"related", "rm", "linked", "other"}, ".capcom/issues/linked.md", false},
 		{"mv", []string{"mv", "login-flow", "login-moved"}, ".capcom/issues/login-moved.md", false},
-		{"rm", []string{"rm", "shipped-fix"}, ".capcom/issues/shipped-fix.md", true},
+		{"rm", []string{"rm", "shipped-fix"}, ".capcom/issues-closed/shipped-fix.md", true},
 		{"know add", []string{"know", "add", "--id", "fresh-note", "--title", "Fresh note"}, ".capcom/knowledge/fresh-note.md", false},
 		{"know update", []string{"know", "update", "guide", "--title", "New guide"}, ".capcom/knowledge/guide.md", false},
 		{"know mv", []string{"know", "mv", "guide", "guide-moved"}, ".capcom/knowledge/guide-moved.md", false},

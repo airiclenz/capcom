@@ -96,6 +96,7 @@ func TestCreate_ClosedRootInUse_ChildOfAClosedParent_LandsInTheIssuesDirectory(t
 
 func TestList_BelowTheClosedFormat_IgnoresTheClosedRoot(t *testing.T) {
 	root := newIssueStore(t, map[string]string{"epic.md": readIssue("Epic", "open", "", "")})
+	writeStoreConfig(t, root, "format: 6\n")
 	writeClosedIssueFiles(t, root, map[string]string{"epic/closed-task.md": readIssue("Closed task", "done", "", "")})
 
 	stdout, stderr, exitCode := runCLI(t, root, "list", "--all")

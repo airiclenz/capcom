@@ -588,7 +588,7 @@ which reports it as one `warning: store:` line and exits 0.
 
 ```yaml
 # The store format version. capcom refuses a store whose format is newer than it reads.
-format: 6
+format: 7
 
 # Issue statuses in order, each mapped to its category: todo, doing, waiting, done or dropped.
 # capcom's rules read only the category. The first status listed in a category is its default.
@@ -633,7 +633,7 @@ elsewhere:
   the `related` key to issue files; format 3 adds the Note keys `retired` and `superseded-by`;
   format 4 adds the `agents.guides` key to `config.yaml`; format 5 adds the `standing` key to
   issue files; format 6 adds the `agents.file` key to `config.yaml`.
-  `capcom init` writes `format: 6` into a store it creates; into an existing store without
+  `capcom init` writes `format: 7` into a store it creates; into an existing store without
   `config.yaml` it writes the same file with the `format:` line left as the commented
   `# format: 1`, so the store stays at format 1. A key line needs its format whatever it holds,
   an empty list or `retired: false` included, because a release older than the key rejects the

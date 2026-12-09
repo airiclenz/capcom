@@ -582,7 +582,7 @@ func TestMouse_ClickWhereTheLayoutButtonIsNot_LeavesTheLayout(t *testing.T) {
 }
 
 func TestMouse_ClickDuringReasonPrompt_EnterClosesOnlyThePromptedIssue(t *testing.T) {
-	want := wantWrite(t, alphaPath, func(writer *ops.Ops) error {
+	want := wantWrite(t, closedAlphaPath, func(writer *ops.Ops) error {
 		_, err := writer.Close("alpha", "", "done", "fixed", time.Now())
 		return err
 	})
@@ -593,7 +593,7 @@ func TestMouse_ClickDuringReasonPrompt_EnterClosesOnlyThePromptedIssue(t *testin
 	m = press(t, m, wheel(tea.MouseWheelDown, 3, 3))
 	press(t, m, specialKey(tea.KeyEnter))
 
-	if got := readStoreFile(t, ts, alphaPath); !bytes.Equal(withoutClosedTime(got), withoutClosedTime(want)) {
+	if got := readStoreFile(t, ts, closedAlphaPath); !bytes.Equal(withoutClosedTime(got), withoutClosedTime(want)) {
 		t.Errorf("alpha after the close:\n%s\nwant:\n%s", got, want)
 	}
 	if got := readStoreFile(t, ts, betaPath); !bytes.Equal(got, []byte(readyFiles[betaPath])) {

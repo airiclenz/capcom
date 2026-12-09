@@ -17,8 +17,10 @@ func newCompleteStore(t *testing.T) string {
 		"standing-parents.md": readIssue("Standing parents", "open", "standing: true\n", ""),
 		"stale-docs.md":       readIssue("Stale docs", "open", "aliases: [old-docs]\n", ""),
 		"auth-flow.md":        readIssue("Auth flow", "open", "", ""),
-		"shipped-login.md":    readIssue("Shipped login", "done", "", ""),
-		"abandoned-cache.md":  readIssue("Abandoned cache", "dropped", "", ""),
+	})
+	writeClosedIssueFiles(t, root, map[string]string{
+		"shipped-login.md":   readIssue("Shipped login", "done", "", ""),
+		"abandoned-cache.md": readIssue("Abandoned cache", "dropped", "", ""),
 	})
 	writeNoteFiles(t, root, map[string]string{
 		"store-layout.md":  "---\ntitle: Store layout\n---\n\nFiles in .capcom.\n",

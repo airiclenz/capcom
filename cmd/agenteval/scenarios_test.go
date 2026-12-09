@@ -600,10 +600,14 @@ func TestReopenWithReasonScenario_JudgesWhatTheAgentLeft(t *testing.T) {
 
 func TestReopenWithReasonScenario_AnOpenIssueWithoutALogEntryFails(t *testing.T) {
 	_, seeded, _ := seedScenario(t, t.TempDir(), "reopen-with-reason")
+	closedPath := filepath.Join(seeded.repo, ".capcom", "issues-closed", "login-bug.md")
 	path := filepath.Join(seeded.repo, ".capcom", "issues", "login-bug.md")
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(closedPath)
 	if err != nil {
 		t.Fatalf("read login-bug: %v", err)
+	}
+	if err := os.Remove(closedPath); err != nil {
+		t.Fatalf("remove login-bug: %v", err)
 	}
 	var reopened strings.Builder
 	for line := range strings.Lines(string(data)) {

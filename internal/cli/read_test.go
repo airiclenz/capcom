@@ -38,6 +38,8 @@ func newReadStore(t *testing.T) string {
 			"labels: [auth, epic]\nplan: 2026-10-11 - 00 - login-plan\n", "\nThe login epic.\n"),
 		"release-checklist.md": "---\ntitle: Release checklist\nstatus: open\ntype: chore\npriority: 0\n" +
 			"created: 2026-10-11T09:00:00Z\n---\n",
+	})
+	writeClosedIssueFiles(t, root, map[string]string{
 		"old-idea.md": readIssue("Old idea", "dropped", "aliases: [apogee-kk0.4]\n", "\nShelved.\n"),
 	})
 	nested := map[string]string{
@@ -666,8 +668,10 @@ func TestListTree_RowFilter_PrintsMatchesWithTheirAncestors(t *testing.T) {
 // whose own child is parked.
 func writeDeepLoginFlow(t *testing.T, root string) {
 	t.Helper()
+	writeClosedIssueFiles(t, root, map[string]string{
+		"login-flow/old-attempt.md": readIssue("Old attempt", "dropped", "", ""),
+	})
 	writeIssueFiles(t, root, map[string]string{
-		"login-flow/old-attempt.md":                   readIssue("Old attempt", "dropped", "", ""),
 		"login-flow/old-attempt/revived-step.md":      readIssue("Revived step", "open", "", ""),
 		"login-flow/session-refresh/retry-backoff.md": readIssue("Retry backoff", "open", "", ""),
 		"login-flow/token-expiry.md":                  readIssue("Token expiry", "open", "", ""),
@@ -719,7 +723,7 @@ func TestListTree_StatusUnderParentJSON_CarriesContext(t *testing.T) {
 
 func TestListTree_LabelWithoutAll_LeavesOutClosedMatches(t *testing.T) {
 	root := newReadStore(t)
-	writeIssueFiles(t, root, map[string]string{
+	writeClosedIssueFiles(t, root, map[string]string{
 		"login-flow/old-auth.md": readIssue("Old auth", "dropped", "labels: [auth]\n", ""),
 	})
 
@@ -1054,11 +1058,14 @@ func TestShow_AmbiguousPrefix_NamesCandidates(t *testing.T) {
 // write-docs depends on api-client.
 func newShowDepStore(t *testing.T) string {
 	t.Helper()
-	return newIssueStore(t, map[string]string{
+	root := newIssueStore(t, map[string]string{
 		"db-schema.md":  readIssue("Schema", "open", "", ""),
 		"api-client.md": readIssue("API client", "open", "deps: [db-schema]\n", ""),
+	})
+	writeClosedIssueFiles(t, root, map[string]string{
 		"write-docs.md": readIssue("Write docs", "done", "deps: [api-client]\n", ""),
 	})
+	return root
 }
 
 func TestShow_Text_PrintsReadinessAndDependents(t *testing.T) {

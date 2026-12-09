@@ -33,12 +33,12 @@ func TestClose_SeveralIDsOneAlreadyClosed_ClosesTheRestAndReportsEach(t *testing
 	if exitCode != ExitOK || stderr != "" || stdout != want {
 		t.Fatalf("exit = %d stderr = %q\nstdout = %q\nwant     %q", exitCode, stderr, stdout, want)
 	}
-	login := readStoreFile(t, root, "login-flow.md")
+	login := readClosedStoreFile(t, root, "login-flow.md")
 	if !strings.Contains(login, "status: done\n") || !strings.Contains(login, closedPrefix) ||
 		!strings.Contains(login, "reason: merged in abc123\n") {
 		t.Errorf("login-flow.md = %q", login)
 	}
-	if shipped := readStoreFile(t, root, "shipped-fix.md"); !strings.Contains(shipped, "reason: finished\n") {
+	if shipped := readClosedStoreFile(t, root, "shipped-fix.md"); !strings.Contains(shipped, "reason: finished\n") {
 		t.Errorf("already closed shipped-fix.md was rewritten: %q", shipped)
 	}
 }
@@ -82,7 +82,7 @@ func TestClose_AsDropped_SetsTheDroppedStatus(t *testing.T) {
 
 	mustRun(t, root, "close", "login-flow", "--status", "dropped", "--reason", "superseded")
 
-	content := readStoreFile(t, root, "login-flow.md")
+	content := readClosedStoreFile(t, root, "login-flow.md")
 	if !strings.Contains(content, "status: dropped\n") || !strings.Contains(content, "reason: superseded\n") {
 		t.Errorf("login-flow.md = %q", content)
 	}
@@ -149,7 +149,7 @@ func TestReopen_OpenIssue_FailsInvalid(t *testing.T) {
 
 func TestClose_AlreadyClosed_KeepsClosedTimeAndReason(t *testing.T) {
 	root := newWriteStore(t)
-	before := readStoreFile(t, root, "shipped-fix.md")
+	before := readClosedStoreFile(t, root, "shipped-fix.md")
 
 	text, textStderr, textExitCode := runCLI(t, root, "close", "shipped-fix", "--reason", "again")
 	kv, kvStderr, kvExitCode := runCLI(t, root, "close", "--kv", "shipped-fix", "--reason", "again")
@@ -160,7 +160,7 @@ func TestClose_AlreadyClosed_KeepsClosedTimeAndReason(t *testing.T) {
 	if kvExitCode != ExitOK || kvStderr != "" || kv != "ID=shipped-fix\nSTATUS=already_closed\n" {
 		t.Errorf("--kv: exit = %d stderr = %q stdout = %q", kvExitCode, kvStderr, kv)
 	}
-	if after := readStoreFile(t, root, "shipped-fix.md"); after != before {
+	if after := readClosedStoreFile(t, root, "shipped-fix.md"); after != before {
 		t.Errorf("shipped-fix.md was rewritten:\n%s\nwant\n%s", after, before)
 	}
 }
@@ -449,7 +449,7 @@ func TestClose_StandingAndPlainIssueTogether_ClosesThePlainOneAndRefusesTheStand
 	if readStoreFile(t, root, "feature-requests.md") != before {
 		t.Error("the standing feature-requests.md was rewritten")
 	}
-	if login := readStoreFile(t, root, "login-flow.md"); !strings.Contains(login, "status: done\n") {
+	if login := readClosedStoreFile(t, root, "login-flow.md"); !strings.Contains(login, "status: done\n") {
 		t.Errorf("login-flow.md = %q, want it closed", login)
 	}
 }
@@ -471,20 +471,20 @@ func TestClose_FrontmatterComment_WarnsItIsDroppedInEveryFormat(t *testing.T) {
 	jsonOut, _, jsonExit := runCLI(t, root, "close", "json-issue", "--reason", "fixed", "--json")
 	kvOut, _, kvExit := runCLI(t, root, "close", "kv-issue", "--reason", "fixed", "--kv")
 
-	wantText := "warning: .capcom/issues/text-issue.md" + dropped + "\n"
+	wantText := "warning: .capcom/issues-closed/text-issue.md" + dropped + "\n"
 	if exitCode != ExitOK || stderr != "" || strings.Count(stdout, wantText) != 1 {
 		t.Errorf("close = %d stderr = %q\nstdout = %q; want the warning %q once", exitCode, stderr, stdout, wantText)
 	}
 	warnings, _ := decodeEnvelope(t, jsonOut)["warnings"].([]any)
-	if wantJSON := ".capcom/issues/json-issue.md" + dropped; jsonExit != ExitOK || len(warnings) != 1 ||
+	if wantJSON := ".capcom/issues-closed/json-issue.md" + dropped; jsonExit != ExitOK || len(warnings) != 1 ||
 		warnings[0] != wantJSON {
 		t.Errorf("close --json = %d, warnings %v; want [%s]", jsonExit, warnings, wantJSON)
 	}
-	if wantKV := "WARNING=.capcom/issues/kv-issue.md" + dropped + "\n"; kvExit != ExitOK ||
+	if wantKV := "WARNING=.capcom/issues-closed/kv-issue.md" + dropped + "\n"; kvExit != ExitOK ||
 		!strings.Contains(kvOut, wantKV) {
 		t.Errorf("close --kv = %d\n%s\nwant the line %q", kvExit, kvOut, wantKV)
 	}
-	if text := readStoreFile(t, root, "text-issue.md"); strings.Contains(text, "#") ||
+	if text := readClosedStoreFile(t, root, "text-issue.md"); strings.Contains(text, "#") ||
 		!strings.Contains(text, "reason: fixed\n") {
 		t.Errorf("text-issue.md = %q; want it closed in canonical form", text)
 	}

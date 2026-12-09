@@ -362,12 +362,13 @@ func TestOpen_InvalidConfig_FailsWithPathAndLine(t *testing.T) {
 }
 
 func TestIssuesPathspec_InsideTheWorktree_IsTheRelativeSlashPath(t *testing.T) {
-	store, _, err := Init(newRepo(t))
+	store := initStore(t, "format: 6\n")
+	opened, err := Open(store.WorktreeRoot)
 	if err != nil {
-		t.Fatalf("Init: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
 
-	pathspecs := store.IssuesPathspec()
+	pathspecs := opened.IssuesPathspec()
 
 	if want := []string{".capcom/issues"}; !reflect.DeepEqual(pathspecs, want) {
 		t.Errorf("IssuesPathspec() = %q, want %q", pathspecs, want)

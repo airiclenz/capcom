@@ -74,7 +74,7 @@ func Open(cwd string) (*Store, error) {
 
 // Init creates the store of the git working tree containing cwd: config.yaml with the default
 // configuration, issues/ and knowledge/. It creates only what is missing and never overwrites, so
-// a re-run is a no-op. A store it creates gets config.DefaultFile at config.NewStoreFormat; an
+// a re-run is a no-op. A store it creates gets config.DefaultFile at config.FormatVersion; an
 // existing store without config.yaml gets config.KeylessFile, so it stays at format 1 (ADR 0009).
 // It returns the opened store and the paths it created, relative to the
 // working tree root with forward slashes, in creation order.

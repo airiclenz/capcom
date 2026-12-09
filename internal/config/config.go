@@ -44,11 +44,6 @@ func ClosedCategories() []Category {
 // format 7 keeps closed issues in .capcom/issues-closed/.
 const FormatVersion = 7
 
-// NewStoreFormat is the store format `capcom init` writes into a store it creates: the format
-// DefaultFile declares and Default carries. It trails FormatVersion while a format's support is
-// still landing.
-const NewStoreFormat = 6
-
 // The store formats that capcom's format rules name (ADR 0009).
 const (
 	// MissingFormat is the format of a store with no config.yaml, or of a config.yaml with no
@@ -108,8 +103,8 @@ const (
 const maxElsewhereDays = 36500
 
 // DefaultFile is the config.yaml `capcom init` writes into a store it creates. It parses to
-// Default(), so its format key declares NewStoreFormat.
-const DefaultFile = templateHead + formatComment + "\nformat: 6\n" + templateBody
+// Default(), so its format key declares FormatVersion.
+const DefaultFile = templateHead + formatComment + "\nformat: 7\n" + templateBody
 
 // KeylessFile is the config.yaml `capcom init` writes into an existing store that has none: the
 // same file as DefaultFile with the format key left as a comment under its own comment line, so
@@ -234,7 +229,7 @@ func (e *Error) Error() string {
 // new store declares: the configuration DefaultFile parses to.
 func Default() Config {
 	return Config{
-		Format: NewStoreFormat,
+		Format: FormatVersion,
 		Statuses: []Status{
 			{Name: "open", Category: CategoryTodo},
 			{Name: "active", Category: CategoryDoing},

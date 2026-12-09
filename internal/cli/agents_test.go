@@ -171,8 +171,10 @@ func TestCheck_AgentsBlockWithoutInstallLine_IsStaleUntilAgentsRefreshesIt(t *te
 func TestCheck_AgentsBlockWithoutStoreMap_IsStaleUntilAgentsRefreshesIt(t *testing.T) {
 	root := newKnowStore(t)
 	mustRun(t, root, "agents")
-	storeMapParagraph := "Where things are: an issue is `.capcom/issues/<id>.md`, and its children sit in the directory\n" +
-		"`.capcom/issues/<id>/` beside it; Notes follow the same shape under `.capcom/knowledge/`.\n" +
+	storeMapParagraph := "Where things are: an open issue is `.capcom/issues/<id>.md`, and its children sit in the\n" +
+		"directory `.capcom/issues/<id>/` beside it; a closed one sits at the same path under\n" +
+		"`.capcom/issues-closed/`, and close and reopen move it. Notes follow the same shape under\n" +
+		"`.capcom/knowledge/`.\n" +
 		"Prefer capcom commands: a capcom write is already validated, so `capcom check` is for after a\n" +
 		"hand edit or a merge.\n\n"
 	current := readAgentsGuide(t, root)

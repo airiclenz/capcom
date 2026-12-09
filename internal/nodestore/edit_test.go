@@ -576,6 +576,7 @@ func TestEdit_BelowTheClosedFormat_Close_StaysInTheIssuesDirectory(t *testing.T)
 	t.Parallel()
 	s := newRefStore(t, map[string]string{"task.md": refIssue("", "")},
 		map[string]string{"nref.md": refNote("Refs", "refs: [.capcom/issues/task.md]\n", "")})
+	s.Config.Format = config.FormatClosedDir - 1
 	issues := relocatedIssues(s, "task", ".capcom/issues/task.md")
 
 	written, err := issues.Edit("task", "", closeChange(s.Config))

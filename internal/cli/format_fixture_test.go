@@ -18,6 +18,9 @@ import (
 // fixtureReadyIssue is the issue every format fixture holds Ready: its only dependency is closed.
 const fixtureReadyIssue = "release-script"
 
+// fixtureOpenIssue is an open issue at the top of every format fixture, one a close can move.
+const fixtureOpenIssue = "error-messages"
+
 // fixtureEnvelope is the part of a --json envelope the format fixture tests read: the data, and
 // the warnings, which a clean fixture store never draws.
 type fixtureEnvelope struct {
@@ -134,9 +137,10 @@ func fixtureNodeIDs(t *testing.T, data json.RawMessage) []string {
 }
 
 // TestFormatFixture_Reads proves capcom still reads a store of every format it ever wrote: each
-// hand-written fixture, using only the keys its format allows, checks clean, reindexes, and lists
-// its issues and Notes through list, ready, prime and know tree. It loops to config.FormatVersion,
-// so raising the format without adding its fixture fails here.
+// hand-written fixture, using only the keys its format allows, checks clean with no issue moved
+// between the roots, reindexes, and lists its issues and Notes, from issues-closed/ too, through
+// list, ready, prime and know tree. It loops to config.FormatVersion, so raising the format without
+// adding its fixture fails here.
 func TestFormatFixture_Reads(t *testing.T) {
 	for format := config.MissingFormat; format <= config.FormatVersion; format++ {
 		t.Run(fmt.Sprintf("format-%d", format), func(t *testing.T) {
@@ -146,6 +150,9 @@ func TestFormatFixture_Reads(t *testing.T) {
 
 			if problems := runFixtureJSON(t, root, "check"); string(problems) != "[]" {
 				t.Errorf("check problems = %s, want none", problems)
+			}
+			if status := gitOutput(t, root, "status", "--porcelain"); status != "" {
+				t.Errorf("git status --porcelain after check = %q, want no issue moved", status)
 			}
 
 			var reindex struct {
@@ -200,6 +207,30 @@ func TestFormatFixture_LogKeepsFormat(t *testing.T) {
 			if strings.Contains(stdout, "store format raised") {
 				t.Errorf("log stdout = %q, want no format raise warning", stdout)
 			}
+		})
+	}
+}
+
+// TestFormatFixture_Close_LandsInTheRootOfTheFormat proves close moves an issue only in a store
+// that keeps closed issues apart: on each fixture it leaves config.yaml as it was, and the closed
+// file sits in .capcom/issues-closed/ from config.FormatClosedDir on and in .capcom/issues/ below
+// it, with nothing left at the other path.
+func TestFormatFixture_Close_LandsInTheRootOfTheFormat(t *testing.T) {
+	for format := config.MissingFormat; format <= config.FormatVersion; format++ {
+		t.Run(fmt.Sprintf("format-%d", format), func(t *testing.T) {
+			root := copyFixtureStore(t, format)
+			before := readStoreConfig(t, root)
+			want, gone := ".capcom/issues/"+fixtureOpenIssue+".md", ".capcom/issues-closed/"+fixtureOpenIssue+".md"
+			if format >= config.FormatClosedDir {
+				want, gone = gone, want
+			}
+
+			mustRun(t, root, "close", fixtureOpenIssue, "--reason", "Reworded the errors.")
+
+			if after := readStoreConfig(t, root); after != before {
+				t.Errorf("config.yaml after close =\n%s\nwant it unchanged:\n%s", after, before)
+			}
+			assertOnlyAt(t, root, want, gone)
 		})
 	}
 }

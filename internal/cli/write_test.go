@@ -37,17 +37,31 @@ func runCLIWith(
 // alias that is a valid slug.
 func newWriteStore(t *testing.T) string {
 	t.Helper()
-	return newIssueStore(t, map[string]string{
+	root := newIssueStore(t, map[string]string{
 		"login-flow.md":    readIssue("Login flow", "open", "labels: [auth]\n", "\nThe old text stays old.\n"),
-		"shipped-fix.md":   readIssue("Shipped fix", "done", "", "\nDone.\n"),
 		"renamed-issue.md": readIssue("Renamed", "open", "aliases: [former-name]\n", ""),
 	})
+	writeClosedIssueFiles(t, root, map[string]string{
+		"shipped-fix.md": readIssue("Shipped fix", "done", "", "\nDone.\n"),
+	})
+	return root
 }
 
 // readStoreFile returns the content of the issue file at a slash path below .capcom/issues/.
 func readStoreFile(t *testing.T, root string, name string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(root, ".capcom", "issues", filepath.FromSlash(name)))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	return string(data)
+}
+
+// readClosedStoreFile returns the content of the issue file at a slash path below
+// .capcom/issues-closed/.
+func readClosedStoreFile(t *testing.T, root string, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, ".capcom", "issues-closed", filepath.FromSlash(name)))
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
 	}
@@ -516,7 +530,7 @@ func TestUpdate_StatusIntoOrOutOfClosed_IsRefused(t *testing.T) {
 	root := newWriteStore(t)
 
 	const reopenHint = "capcom reopen shipped-fix --reason <text>"
-	const leavesClosed = "capcom: .capcom/issues/shipped-fix.md: " +
+	const leavesClosed = "capcom: .capcom/issues-closed/shipped-fix.md: " +
 		"status \"done\" is closed; only a reopen moves the issue out of it\nhint: " + reopenHint + "\n"
 	const closeHint = "capcom close login-flow --reason <text>"
 	cases := map[string]struct {
@@ -1182,20 +1196,21 @@ func TestUpdate_StandingOnAClosedOrDoingIssue_IsRefused(t *testing.T) {
 	root := newStandingStore(t)
 	cases := map[string]struct {
 		id       string
+		path     string
 		status   string
 		category string
 	}{
-		"closed": {id: "shipped-fix", status: "done", category: "done"},
-		"doing":  {id: "busy-work", status: "active", category: "doing"},
+		"closed": {id: "shipped-fix", path: ".capcom/issues-closed/shipped-fix.md", status: "done", category: "done"},
+		"doing":  {id: "busy-work", path: ".capcom/issues/busy-work.md", status: "active", category: "doing"},
 	}
 	for name, tc := range cases {
-		before := readStoreFile(t, root, tc.id+".md")
+		before, _ := readRootFile(t, root, tc.path)
 
 		_, stderr, exitCode := runCLI(t, root, "update", tc.id, "--standing")
 
-		want := "capcom: .capcom/issues/" + tc.id + ".md: " + fmt.Sprintf(standingNotOpenText, tc.status, tc.category) +
+		want := "capcom: " + tc.path + ": " + fmt.Sprintf(standingNotOpenText, tc.status, tc.category) +
 			"hint: capcom update --help\n"
-		if exitCode != ExitError || stderr != want || readStoreFile(t, root, tc.id+".md") != before {
+		if after, _ := readRootFile(t, root, tc.path); exitCode != ExitError || stderr != want || after != before {
 			t.Errorf("%s: exit = %d\nstderr = %q\nwant     %q", name, exitCode, stderr, want)
 		}
 	}
@@ -1310,7 +1325,7 @@ func TestCreateUpdateCloseReopen_InvalidFlagValue_ListsTheValidValuesAndWritesNo
 		t.Run(name, func(t *testing.T) {
 			root := newWriteStore(t)
 			loginBefore := readStoreFile(t, root, "login-flow.md")
-			shippedBefore := readStoreFile(t, root, "shipped-fix.md")
+			shippedBefore := readClosedStoreFile(t, root, "shipped-fix.md")
 
 			stdout, stderr, exitCode := runCLI(t, root, test.args...)
 			jsonOut, _, jsonExitCode := runCLI(t, root, append(test.args, "--json")...)
@@ -1331,7 +1346,7 @@ func TestCreateUpdateCloseReopen_InvalidFlagValue_ListsTheValidValuesAndWritesNo
 				t.Errorf("new-one.md exists (err = %v), want nothing created", err)
 			}
 			if readStoreFile(t, root, "login-flow.md") != loginBefore ||
-				readStoreFile(t, root, "shipped-fix.md") != shippedBefore {
+				readClosedStoreFile(t, root, "shipped-fix.md") != shippedBefore {
 				t.Error("an issue file changed, want nothing written")
 			}
 		})

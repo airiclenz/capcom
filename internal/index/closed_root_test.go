@@ -67,6 +67,7 @@ func TestRefresh_ClosedRootInUse_IndexesAClosedChildOfAnOpenParent(t *testing.T)
 func TestRefresh_BelowTheClosedFormat_IgnoresTheClosedRoot(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
+	s.Config.Format = config.FormatClosedDir - 1
 	writeIssue(t, s, "parent-issue.md", issueText("Parent", "open", ""))
 	writeClosedIssue(t, s, "parent-issue/closed-child.md", closedIssueText("Closed child"))
 	x := openIndex(t, s, laterClock())

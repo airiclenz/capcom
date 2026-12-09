@@ -45,7 +45,7 @@ func TestCreate_ClosedRootInUse_ChildOfAClosedParent_LandsInTheIssuesDirectory(t
 
 func TestCreate_BelowTheClosedFormat_ParentOnlyInTheClosedRoot_IsNotFound(t *testing.T) {
 	t.Parallel()
-	s := newStore(t)
+	s := storeAt(t, config.FormatClosedDir-1)
 	writeRefTree(t, s.IssuesClosedDir(), map[string]string{"closed-epic.md": closedRefIssue})
 
 	_, _, err := Issues(s, nil).Create(newIssueID, "closed-epic", buildIssue(t, "open"))
