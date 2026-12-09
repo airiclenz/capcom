@@ -38,9 +38,10 @@ func DuplicateIDDirectoryError(dir, id string) *Error {
 // unreported. It returns the problems of the aliases CheckAliases rejects in the files that parse,
 // in node order, each naming the node by noun, and the error content returned for each node, by
 // index; a node whose read failed claims its id alone. A nil content reads none and leaves every
-// fact UnreadFile.
+// fact UnreadFile. nodeRoots holds the root of each node, its fact's Root.
 func readContentFacts(
 	nodes []Node,
+	nodeRoots []string,
 	noun string,
 	content ContentFunc,
 ) ([]FileFact, Errors, map[int]error) {
@@ -54,6 +55,7 @@ func readContentFacts(
 			ID:       node.ID,
 			ParentID: node.ParentID,
 			Dir:      filepath.Dir(node.Path),
+			Root:     nodeRoots[i],
 			Parse:    UnreadFile,
 			IsUsable: true,
 			Origin:   WalkOrigin,
@@ -235,7 +237,7 @@ const (
 
 // Claim is a file that holds a name, as Claimant found it.
 type Claim struct {
-	// Path is the file, joined onto the directory passed to Load.
+	// Path is the file, joined onto the root passed to Load that holds it.
 	Path string
 	// Holder is the file's id: its file name without the .md extension.
 	Holder string

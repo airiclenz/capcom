@@ -225,7 +225,7 @@ func topNotes(knowledgeDir string) ([]Note, error) {
 		readings[path] = reading
 		return contentOf(reading), nil
 	}
-	loaded, err := tree.LoadContent(knowledgeDir, "note", readContent)
+	loaded, err := tree.LoadContent([]string{knowledgeDir}, "note", readContent)
 	var problems tree.Errors
 	if err != nil && !errors.As(err, &problems) {
 		return nil, err

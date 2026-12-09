@@ -111,7 +111,7 @@ func TestOverlay_StagedCreateAndEdit_TreeLoadsTheStagedNodes(t *testing.T) {
 	f := newFixture(t)
 	f.stageCreateAndEdit(t)
 
-	loaded, err := tree.LoadContentFS(f.overlay, f.issuesDir, "issue", nil)
+	loaded, err := tree.LoadContentFS(f.overlay, []string{f.issuesDir}, "issue", nil)
 	if err != nil {
 		t.Fatalf("LoadContentFS: %v", err)
 	}

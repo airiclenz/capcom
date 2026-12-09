@@ -92,7 +92,11 @@ issue stays in `issues/` until item 8). Regenerate the upgrade goldens this chan
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/`
 **Commit:** `feat(store): add store format 7 and the issues-closed root`
 
-## 2. Walk the issue tree across two roots
+## 2. Walk the issue tree across two roots — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): `Walk`, `Load`, `LoadParallel`, `LoadContent` and `LoadContentFS` take `roots []string` (first root = creation root; `Tree.dir` became `Tree.roots`, with `Tree.Roots()`); every caller outside `internal/tree` passes `[]string{dir}`, so nothing changes in behaviour. The walk merges each relative directory across the roots that hold it and sorts the merged child directory names, which is the same order as before for one root because `nodefile.FS.ReadDir` returns sorted entries.
+NOTES (2026-12-09): membership.go gains an exported `Root` field on `FileFact` and on `RepeatedIDDir`. `repeatedIDDirs`/`place` match a repeated id's children directory by its path relative to `Root` (`relativeDir`), and tree.load's `mirroredDirs` Lstats that directory at the mirrored path in every root. When `Root` is "", as in the index, the comparison is by plain path, as before.
+NOTES (2026-12-09): `PathFor` below a parent still uses the children directory beside the parent's own file, which can be in the closed root. Only the top-level case joins `roots[0]`, as the item states. claims.go needed no logic change: orphan directories are per-root paths, so `outermostOrphanDirs`/`Claimant` already read the union. A two-root Claimant test in walk_test.go covers this.
 
 **What:**
 **Goal:** the `tree` package loads one Tree from several roots: a node's id and parent come from its

@@ -46,6 +46,11 @@ type FileFact struct {
 	ParentID string
 	// Dir is the directory that holds the file, in Key's spelling.
 	Dir string
+	// Root is the store root the file lies under, in Key's spelling, when the tree is stored across
+	// several roots that each hold a part of it at mirrored paths; "" when Key and Dir are compared
+	// as they are. A directory beside a file of a repeated id is matched by its path relative to
+	// Root, so it takes in the mirrored directory of every root.
+	Root string
 	// Aliases are the aliases the file claims, each one CheckAliases passed, in order.
 	Aliases []string
 	// Parse is how far the file was read for its aliases.
@@ -90,6 +95,9 @@ type RepeatedIDDir struct {
 	Path string
 	// ID is the repeated id.
 	ID string
+	// Root is the Root of the file's fact: the caller finds the mirrored directory of every other
+	// root by Path relative to it.
+	Root string
 }
 
 // Conflict is a name two files claim: the file Key, reported, and the file Other, which claims it
@@ -168,7 +176,8 @@ type repeatedID struct {
 	conflict Conflict
 }
 
-// repeatedIDDirConflict is a directory beside a file of a repeated id, with that id's conflict.
+// repeatedIDDirConflict is a directory beside a file of a repeated id, relative to the file's Root,
+// with that id's conflict.
 type repeatedIDDirConflict struct {
 	path     string
 	conflict Conflict
@@ -278,8 +287,9 @@ func (d *decider) repeatedIDDirs(
 			continue
 		}
 		path := ChildrenDir(fact.Key)
-		dirs = append(dirs, repeatedIDDirConflict{path: path, conflict: id.conflict})
-		dir := RepeatedIDDir{Path: path, ID: fact.ID}
+		relative := relativeDir(path, fact.Root)
+		dirs = append(dirs, repeatedIDDirConflict{path: relative, conflict: id.conflict})
+		dir := RepeatedIDDir{Path: path, ID: fact.ID, Root: fact.Root}
 		d.verdict.RepeatedIDDirs = append(d.verdict.RepeatedIDDirs, dir)
 	}
 	return dirs
@@ -305,7 +315,7 @@ func (d *decider) place(
 			d.verdict.LeftOut = append(d.verdict.LeftOut, LeftOutFile{Fact: i, Reason: RepeatedIDFile})
 			continue
 		}
-		if dir := enclosingDir(dirs, fact.Dir); dir != nil {
+		if dir := enclosingDir(dirs, relativeDir(fact.Dir, fact.Root)); dir != nil {
 			d.refuse(fact.ID, dir.conflict)
 			standsFor[i] = dir.conflict
 			d.verdict.LeftOut = append(d.verdict.LeftOut, LeftOutFile{Fact: i, Reason: BelowRepeatedID})
@@ -315,6 +325,33 @@ func (d *decider) place(
 		d.verdict.Kept = append(d.verdict.Kept, i)
 	}
 	return standsFor
+}
+
+// relativeDir returns dir, a directory in the spelling of root, relative to root, by either
+// separator: "" for root itself. A root of "" or "." leaves dir as it is, and so does a root dir
+// does not lie under.
+func relativeDir(dir string, root string) string {
+	if root == "" || root == "." {
+		return dir
+	}
+	rest, isPrefix := strings.CutPrefix(dir, root)
+	switch {
+	case !isPrefix:
+		return dir
+	case rest == "":
+		return ""
+	case isSeparator(root[len(root)-1]):
+		return rest
+	case isSeparator(rest[0]):
+		return rest[1:]
+	default:
+		return dir
+	}
+}
+
+// isSeparator reports whether c separates path elements: a slash or the OS separator.
+func isSeparator(c byte) bool {
+	return c == '/' || c == filepath.Separator
 }
 
 // enclosingDir returns the innermost of dirs that the directory dir is or lies under, or nil when

@@ -174,7 +174,7 @@ func (k *Kind[T]) planNoteRefs(move *nodeMove, rewrites *rewriteSet) {
 	oldFile, newFile := k.relative(move.Node.Path), k.relative(move.NewPath)
 	oldDir, newDir := tree.ChildrenDir(oldFile), tree.ChildrenDir(newFile)
 	// The walk's problems are files it leaves out of the tree, no Notes; the index warns about them.
-	notes, _, err := tree.Walk(k.knowledgeDir)
+	notes, _, err := tree.Walk([]string{k.knowledgeDir})
 	if err != nil {
 		move.unreadNotes = append(move.unreadNotes, k.knowledgeDir)
 		return

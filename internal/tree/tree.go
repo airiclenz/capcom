@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -50,7 +51,7 @@ type ContentFunc func(path string) (Content, error)
 type Node struct {
 	// ID is the node's id: its file name without the .md extension.
 	ID string
-	// Path is the node file, joined onto the directory passed to Load.
+	// Path is the node file, joined onto the root passed to Load that holds it.
 	Path string
 	// ParentID is the id of the node directly above it, or "" for a top-level node.
 	ParentID string
@@ -58,9 +59,11 @@ type Node struct {
 	Aliases []string
 }
 
-// Tree is one loaded store directory. It is a snapshot: later changes on disk are not seen.
+// Tree is one loaded store tree, stored across one or more roots. It is a snapshot: later changes
+// on disk are not seen.
 type Tree struct {
-	dir string
+	// roots are the roots passed to Load, in order; the first is the one PathFor creates in.
+	roots []string
 	// fsys is the FS Load read the tree through; Claimant lists the orphan directories through it.
 	fsys     nodefile.FS
 	nodes    []Node
@@ -89,21 +92,25 @@ type Tree struct {
 	orphanDirs []string
 }
 
-// Load reads the tree stored in dir. A missing dir loads as an empty tree. Names starting with a
-// dot and files not ending in .md are skipped. noun names one node of the kind in a message,
+// Load reads the tree stored across roots, as Walk walks them; roots holds at least one directory,
+// and the first is the one PathFor creates a top-level node in. A missing root loads as empty, and
+// a tree whose every root is missing as an empty tree. Names starting with a dot and files not
+// ending in .md are skipped. noun names one node of the kind in a message,
 // "issue" or "Note". aliases may be nil when the kind has none.
 //
 // Load reports, as an *Error naming the file, an invalid id, an alias CheckAliases rejects (its
 // message naming the node by noun), an id or alias two files share (naming the other file in Other), and
 // every entry Walk leaves out (an entry that is not a regular file, a node file over 1 MiB, a child
-// directory without its node file), as Walk words it. It finds every such problem in one pass and
-// returns them all as Errors, together with the tree of what it could place: a file with an invalid
+// directory without its node file in any root), as Walk words it. The same id in two roots is a
+// repeated id as any other, its problem naming both files. It finds every such problem in one pass
+// and returns them all as Errors, together with the tree of what it could place: a file with an invalid
 // id, a directory without its node file (with its whole subtree), every file of a repeated id and
 // an invalid or repeated alias are left out.
 //
 // A repeated id is one problem per file after the first, naming the first in Other. Every node file
 // under a directory beside a file of a repeated id is left out too, and each such directory is an
-// *Error wrapping ErrOrphanDirectory, its message naming the node file and its duplicate id. LeftOut
+// *Error wrapping ErrOrphanDirectory, its message naming the node file and its duplicate id: the
+// directory at the mirrored path in every root, whichever root holds the file. LeftOut
 // returns the node files left out for a repeated id. A directory that cannot be read or Lstat and
 // an AliasFunc error stop the load and return no tree; the AliasFunc error comes back unchanged. A
 // child directory gone since its parent was read walks as empty.
@@ -116,8 +123,8 @@ type Tree struct {
 // as a node file the walk left out unread claims it. Resolve refuses as unusable claims, too, every
 // name of a file with an alias CheckAliases rejects, and an alias only a file left out for a
 // repeated id lists.
-func Load(dir string, noun string, aliases AliasFunc) (*Tree, error) {
-	return load(diskFS{}, dir, noun, aliasContent(aliases), aliases, 1)
+func Load(roots []string, noun string, aliases AliasFunc) (*Tree, error) {
+	return load(diskFS{}, roots, noun, aliasContent(aliases), aliases, 1)
 }
 
 // LoadParallel is Load calling aliases for the node files the walk finds on at most
@@ -125,8 +132,8 @@ func Load(dir string, noun string, aliases AliasFunc) (*Tree, error) {
 // file is read before any is placed, and the tree is built from the reads in walk order, so the
 // tree, its order and every problem and error it returns are Load's. The node files below an
 // orphan directory, and Claimant later, call aliases one at a time.
-func LoadParallel(dir string, noun string, aliases AliasFunc) (*Tree, error) {
-	return load(diskFS{}, dir, noun, aliasContent(aliases), aliases, readWorkers())
+func LoadParallel(roots []string, noun string, aliases AliasFunc) (*Tree, error) {
+	return load(diskFS{}, roots, noun, aliasContent(aliases), aliases, readWorkers())
 }
 
 // aliasContent returns the ContentFunc of aliases: every file parses and is usable, with the
@@ -146,24 +153,24 @@ func readWorkers() int {
 	return runtime.NumCPU()
 }
 
-// LoadContent reads the tree stored in dir as Load does, reading every node file with content
+// LoadContent reads the tree stored across roots as Load does, reading every node file with content
 // instead of an AliasFunc: a file that does not parse is a node whose Aliases are nil, and a file
 // that fails its kind's validation is a node as any other. Resolve refuses every name such a file
 // claims, its recovered aliases included, as an unusable claim, except the exact id of a node whose
 // file does not parse. Nodes, ChildrenOf and LeftOut are as Load gives them.
-func LoadContent(dir string, noun string, content ContentFunc) (*Tree, error) {
-	return LoadContentFS(diskFS{}, dir, noun, content)
+func LoadContent(roots []string, noun string, content ContentFunc) (*Tree, error) {
+	return LoadContentFS(diskFS{}, roots, noun, content)
 }
 
 // LoadContentFS is LoadContent reading the tree through fsys: every directory listing, Stat and
 // Lstat of the load goes through it, and so does Claimant's listing of the orphan directories
 // later. content reads the node files itself, so it should read through fsys too.
-func LoadContentFS(fsys nodefile.FS, dir string, noun string, content ContentFunc) (*Tree, error) {
+func LoadContentFS(fsys nodefile.FS, roots []string, noun string, content ContentFunc) (*Tree, error) {
 	var aliases AliasFunc
 	if content != nil {
 		aliases = parsedAliases(content)
 	}
-	return load(fsys, dir, noun, content, aliases, 1)
+	return load(fsys, roots, noun, content, aliases, 1)
 }
 
 // parsedAliases returns the AliasFunc of content: the Aliases of a file that parses, none for any
@@ -184,20 +191,23 @@ func parsedAliases(content ContentFunc) AliasFunc {
 // node files on at once; 1 reads them one at a time, in walk order.
 func load(
 	fsys nodefile.FS,
-	dir string,
+	roots []string,
 	noun string,
 	content ContentFunc,
 	aliases AliasFunc,
 	workers int,
 ) (*Tree, error) {
-	nodes, problems, err := walkTree(fsys, dir)
+	walker, err := walkTree(fsys, roots)
 	if err != nil {
 		return nil, err
 	}
-	facts, rejected, failures := readContentFacts(nodes, noun, preread(nodes, content, workers))
+	nodes, problems := walker.nodes, walker.problems
+	prereadContent := preread(nodes, content, workers)
+	facts, rejected, failures := readContentFacts(nodes, walker.nodeRoots, noun, prereadContent)
 	facts = append(facts, claimOnlyFacts(fsys, problems, noun, content)...)
 	membership := DecideMembership(facts)
-	dirProblems, err := repeatedIDDirProblems(fsys, membership.RepeatedIDDirs)
+	repeatedDirs := mirroredDirs(membership.RepeatedIDDirs, roots)
+	dirProblems, err := repeatedIDDirProblems(fsys, repeatedDirs)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +215,7 @@ func load(
 		return nil, err
 	}
 
-	tree := newTree(dir, aliases, nodes, facts, membership)
+	tree := newTree(roots, aliases, nodes, facts, membership)
 	tree.fsys = fsys
 	// Appended in this order, a file's repeated id comes before its rejected aliases, and those
 	// before its alias conflicts, once the problems are sorted by path.
@@ -266,11 +276,37 @@ func preread(nodes []Node, content ContentFunc, workers int) ContentFunc {
 	}
 }
 
-// newTree builds the tree of dir from membership, DecideMembership's verdict on facts, which hold
+// mirroredDirs returns dirs, the directories beside the files of a repeated id, with each one's
+// mirrored path in every root of roots added after it, each path once. With one root it returns dirs
+// as they are.
+func mirroredDirs(dirs []RepeatedIDDir, roots []string) []RepeatedIDDir {
+	if len(roots) < 2 {
+		return dirs
+	}
+	seen := map[string]bool{}
+	mirrored := make([]RepeatedIDDir, 0, len(dirs)*len(roots))
+	add := func(dir RepeatedIDDir) {
+		if !seen[dir.Path] {
+			seen[dir.Path] = true
+			mirrored = append(mirrored, dir)
+		}
+	}
+	for _, dir := range dirs {
+		add(dir)
+		relative := relativeDir(dir.Path, dir.Root)
+		for _, root := range roots {
+			root = filepath.Clean(root)
+			add(RepeatedIDDir{Path: filepath.Join(root, relative), ID: dir.ID, Root: root})
+		}
+	}
+	return mirrored
+}
+
+// newTree builds the tree of roots from membership, DecideMembership's verdict on facts, which hold
 // the facts of nodes first, in nodes' order.
-func newTree(dir string, aliases AliasFunc, nodes []Node, facts []FileFact, membership Membership) *Tree {
+func newTree(roots []string, aliases AliasFunc, nodes []Node, facts []FileFact, membership Membership) *Tree {
 	tree := &Tree{
-		dir:         dir,
+		roots:       slices.Clone(roots),
 		aliases:     aliases,
 		nodes:       make([]Node, 0, len(membership.Kept)),
 		byID:        map[string]int{},
@@ -319,6 +355,11 @@ const (
 	duplicateReason  = "has a duplicate id"
 )
 
+// Roots returns the roots the tree was loaded from, in the order passed to Load.
+func (t *Tree) Roots() []string {
+	return slices.Clone(t.roots)
+}
+
 // Nodes returns every node, ordered by id.
 func (t *Tree) Nodes() []Node {
 	return append([]Node(nil), t.nodes...)
@@ -345,16 +386,17 @@ func (t *Tree) ChildrenOf(id string) []Node {
 }
 
 // PathFor returns the file a node named id stores at when placed below parentID ("" for the top
-// level), whether or not it exists yet. It fails with ErrInvalidID for an invalid id and with
-// ErrNotFound when parentID is not a node of the tree. A parent whose children directory exists
-// as anything but a real directory, a symlink or a file, fails with a *Error naming that path and
-// wrapping ErrNotDirectory, so nothing is written through it; a missing one is fine.
+// level), whether or not it exists yet: a top-level node in the first root, a node below a parent
+// in the children directory beside the parent's file. It fails with ErrInvalidID for an invalid id
+// and with ErrNotFound when parentID is not a node of the tree. A parent whose children directory
+// exists as anything but a real directory, a symlink or a file, fails with a *Error naming that
+// path and wrapping ErrNotDirectory, so nothing is written through it; a missing one is fine.
 func (t *Tree) PathFor(id string, parentID string) (string, error) {
 	if err := ValidateID(id); err != nil {
 		return "", err
 	}
 	if parentID == rootParentID {
-		return filepath.Join(t.dir, id+nodeExtension), nil
+		return filepath.Join(t.roots[0], id+nodeExtension), nil
 	}
 	parent, found := t.byID[parentID]
 	if !found {

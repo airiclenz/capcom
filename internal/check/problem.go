@@ -58,7 +58,7 @@ func (c *checker) loadTree(
 	aliases tree.AliasFunc,
 	aliasesLine func(path string) int,
 ) (*tree.Tree, error) {
-	loaded, err := tree.LoadParallel(dir, noun, aliases)
+	loaded, err := tree.LoadParallel([]string{dir}, noun, aliases)
 	var problems tree.Errors
 	if !errors.As(err, &problems) {
 		return loaded, err

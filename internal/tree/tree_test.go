@@ -84,7 +84,7 @@ func ids(nodes []tree.Node) []string {
 // mustLoad loads dir and fails the test on error.
 func mustLoad(t *testing.T, dir string, aliases tree.AliasFunc) *tree.Tree {
 	t.Helper()
-	loaded, err := tree.Load(dir, "issue", aliases)
+	loaded, err := tree.Load([]string{dir}, "issue", aliases)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestLoad_DirectoryWithoutNodeFile_Fails(t *testing.T) {
 	dir := t.TempDir()
 	writeNodes(t, dir, "login-flow/login-timeout-race.md")
 
-	_, err := tree.Load(dir, "issue", nil)
+	_, err := tree.Load([]string{dir}, "issue", nil)
 
 	if !errors.Is(err, tree.ErrOrphanDirectory) {
 		t.Fatalf("Load = %v, want ErrOrphanDirectory", err)
@@ -258,7 +258,7 @@ func TestWalk_DirectoryProblems_WordedAndLeftOut(t *testing.T) {
 		"orphan-dir/lost-issue.md",
 	)
 
-	nodes, problems, err := tree.Walk(dir)
+	nodes, problems, err := tree.Walk([]string{dir})
 
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
@@ -286,7 +286,7 @@ func TestWalk_InvalidIDDirectory_IsAnOrphanDirectory(t *testing.T) {
 	dir := t.TempDir()
 	writeNodes(t, dir, "Bad_Name.md", "Bad_Name/child-issue.md")
 
-	_, problems, err := tree.Walk(dir)
+	_, problems, err := tree.Walk([]string{dir})
 
 	if err != nil || len(problems) != 2 {
 		t.Fatalf("Walk = %v, %v; want the invalid id and its directory", problems, err)
@@ -301,7 +301,7 @@ func TestWalk_MissingDirectory_WalksEmpty(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "issues")
 
-	nodes, problems, err := tree.Walk(dir)
+	nodes, problems, err := tree.Walk([]string{dir})
 
 	if nodes != nil || problems != nil || err != nil {
 		t.Errorf("Walk = %v, %v, %v; want nothing", nodes, problems, err)
@@ -321,7 +321,7 @@ func TestWalk_ChildDirectoryGoneBeforeItsRead_WalksTheRest(t *testing.T) {
 		return os.ReadDir(path)
 	})
 
-	nodes, problems, err := tree.Walk(dir)
+	nodes, problems, err := tree.Walk([]string{dir})
 
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
@@ -339,7 +339,7 @@ func TestLoad_InvalidID_FailsNamingFile(t *testing.T) {
 	dir := t.TempDir()
 	writeNodes(t, dir, "login-flow.md", "login-flow/Bad_Name.md")
 
-	_, err := tree.Load(dir, "issue", nil)
+	_, err := tree.Load([]string{dir}, "issue", nil)
 
 	var treeErr *tree.Error
 	if !errors.As(err, &treeErr) || !errors.Is(err, tree.ErrInvalidID) {
@@ -360,7 +360,7 @@ func TestLoad_DuplicateIDInTwoSubtrees_FailsNamingBoth(t *testing.T) {
 		"export-csv/timeout-race.md",
 	)
 
-	_, err := tree.Load(dir, "issue", nil)
+	_, err := tree.Load([]string{dir}, "issue", nil)
 
 	if !errors.Is(err, tree.ErrDuplicate) {
 		t.Fatalf("Load = %v, want ErrDuplicate", err)
@@ -380,7 +380,7 @@ func TestLoad_DuplicateIDWithChildren_LeavesBothFilesAndTheSubtreeOut(t *testing
 	dir := t.TempDir()
 	writeNodes(t, dir, "a.md", "a/x.md", "b.md", "b/x.md", "b/x/c2.md")
 
-	loaded, err := tree.Load(dir, "issue", nil)
+	loaded, err := tree.Load([]string{dir}, "issue", nil)
 
 	var problems tree.Errors
 	if !errors.As(err, &problems) || loaded == nil {
@@ -449,7 +449,7 @@ func TestLoad_AliasConflicts_Fail(t *testing.T) {
 			dir := t.TempDir()
 			writeNodes(t, dir, "login-flow.md", "export-csv.md")
 
-			_, err := tree.Load(dir, "issue", aliasesByFile(testCase.aliases))
+			_, err := tree.Load([]string{dir}, "issue", aliasesByFile(testCase.aliases))
 
 			if !errors.Is(err, testCase.want) {
 				t.Fatalf("Load = %v, want %v", err, testCase.want)
@@ -464,7 +464,7 @@ func TestLoad_AliasFuncError_ReturnedUnchanged(t *testing.T) {
 	writeNodes(t, dir, "login-flow.md")
 	failure := errors.New("login-flow.md:3: bad front matter")
 
-	_, err := tree.Load(dir, "issue", func(string) ([]string, error) { return nil, failure })
+	_, err := tree.Load([]string{dir}, "issue", func(string) ([]string, error) { return nil, failure })
 
 	if err != failure {
 		t.Fatalf("Load = %v, want %v", err, failure)
@@ -476,7 +476,7 @@ func TestLoad_DuplicateAlias_NamesTheOtherFileApart(t *testing.T) {
 	dir := t.TempDir()
 	writeNodes(t, dir, "export-csv.md", "login-flow.md")
 
-	_, err := tree.Load(dir, "issue", aliasesByFile(map[string][]string{
+	_, err := tree.Load([]string{dir}, "issue", aliasesByFile(map[string][]string{
 		"export-csv.md": {"apogee-qi3"},
 		"login-flow.md": {"apogee-qi3"},
 	}))
@@ -535,7 +535,7 @@ func TestLoad_DroppedFileAliasAnotherFileClaims_IsADuplicateNamingBoth(t *testin
 			dir := t.TempDir()
 			writeNodes(t, dir, testCase.files...)
 
-			_, err := tree.Load(dir, "issue", aliasesByPath(dir, testCase.aliases))
+			_, err := tree.Load([]string{dir}, "issue", aliasesByPath(dir, testCase.aliases))
 
 			var problems tree.Errors
 			if !errors.As(err, &problems) {
@@ -565,7 +565,7 @@ func TestLoad_AliasOnlyADroppedFileLists_IsNoProblem(t *testing.T) {
 	dir := t.TempDir()
 	writeNodes(t, dir, "foo.md", "sub.md", "sub/foo.md")
 
-	_, err := tree.Load(dir, "issue", aliasesByPath(dir, map[string][]string{"sub/foo.md": {"legacy-1"}}))
+	_, err := tree.Load([]string{dir}, "issue", aliasesByPath(dir, map[string][]string{"sub/foo.md": {"legacy-1"}}))
 
 	var problems tree.Errors
 	if !errors.As(err, &problems) || len(problems) != 1 || problems[0].Alias != "" {
@@ -646,7 +646,7 @@ func TestLoad_RepeatedAliases_DropOnlyTheOffendingAlias(t *testing.T) {
 	dir := t.TempDir()
 	writeNodes(t, dir, "login-flow.md")
 
-	loaded, err := tree.Load(dir, "Note", aliasesByFile(map[string][]string{
+	loaded, err := tree.Load([]string{dir}, "Note", aliasesByFile(map[string][]string{
 		"login-flow.md": {"login-flow", "apogee-qi3", "apogee-qi3"},
 	}))
 
@@ -681,7 +681,7 @@ func TestLoad_ManyProblems_AllReportedWithTheRestOfTheTree(t *testing.T) {
 		"export-csv/login-flow.md",
 	)
 
-	loaded, err := tree.Load(dir, "issue", aliasesByFile(map[string][]string{"export-csv.md": {"Bad Alias"}}))
+	loaded, err := tree.Load([]string{dir}, "issue", aliasesByFile(map[string][]string{"export-csv.md": {"Bad Alias"}}))
 
 	var problems tree.Errors
 	if !errors.As(err, &problems) {
@@ -751,7 +751,7 @@ func TestLoad_NonRegularAndOversizeFiles_LeftOutAndWarnedOnce(t *testing.T) {
 	makeFIFO(t, filepath.Join(dir, "y.md"))
 	writeSizedFile(t, filepath.Join(dir, "z.md"), 1<<20+1)
 
-	loaded, err := tree.Load(dir, "issue", nil)
+	loaded, err := tree.Load([]string{dir}, "issue", nil)
 
 	if got := ids(loaded.Nodes()); !reflect.DeepEqual(got, []string{"good-node"}) {
 		t.Errorf("Nodes = %v, want [good-node]", got)
@@ -782,7 +782,7 @@ func TestWalk_NonRegularFile_WrapsErrNotRegularAndItsDirectoryErrOrphanDirectory
 	writeNodes(t, dir, "x/child-node.md")
 	makeSymlink(t, os.DevNull, filepath.Join(dir, "x.md"))
 
-	_, problems, err := tree.Walk(dir)
+	_, problems, err := tree.Walk([]string{dir})
 
 	if err != nil || len(problems) != 2 {
 		t.Fatalf("Walk = %v, %v; want the symlink and its directory", problems, err)
@@ -839,7 +839,7 @@ var notRealDirCases = []struct {
 // tree, such as the one a symlink in it draws.
 func loadKeepingProblems(t *testing.T, dir string) *tree.Tree {
 	t.Helper()
-	loaded, err := tree.Load(dir, "issue", nil)
+	loaded, err := tree.Load([]string{dir}, "issue", nil)
 	var problems tree.Errors
 	if loaded == nil || (err != nil && !errors.As(err, &problems)) {
 		t.Fatalf("Load = %v, %v; want a tree", loaded, err)
@@ -1060,14 +1060,14 @@ func (p *overlapProbe) wrap(aliases tree.AliasFunc) tree.AliasFunc {
 func TestLoadParallel_BrokenFiles_MatchesLoadEveryRun(t *testing.T) {
 	t.Parallel()
 	dir := writeParallelTree(t)
-	sequential, err := tree.Load(dir, "issue", aliasesFromFile)
+	sequential, err := tree.Load([]string{dir}, "issue", aliasesFromFile)
 	want := summarize(t, sequential, err)
 	if len(want.problems) != 3 {
 		t.Fatalf("Load problems = %q, want the 3 of the broken files", want.problems)
 	}
 
 	for run := range 20 {
-		loaded, err := tree.LoadParallel(dir, "issue", aliasesFromFile)
+		loaded, err := tree.LoadParallel([]string{dir}, "issue", aliasesFromFile)
 		if got := summarize(t, loaded, err); !reflect.DeepEqual(got, want) {
 			t.Fatalf("run %d: LoadParallel = %+v, want Load's %+v", run, got, want)
 		}
@@ -1080,7 +1080,7 @@ func TestLoadParallel_ReadsOnAtMostNumCPUGoroutines(t *testing.T) {
 	bound := min(tree.ReadWorkers(), parallelTreeFiles)
 	probe := newOverlapProbe(bound)
 
-	loaded, err := tree.LoadParallel(dir, "issue", probe.wrap(aliasesFromFile))
+	loaded, err := tree.LoadParallel([]string{dir}, "issue", probe.wrap(aliasesFromFile))
 
 	summarize(t, loaded, err)
 	peak := int(probe.peak.Load())

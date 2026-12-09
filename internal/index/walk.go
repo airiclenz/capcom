@@ -36,7 +36,7 @@ func walkIssues(
 	content tree.ContentFunc,
 	r *refresher,
 ) ([]foundFile, []claim, error) {
-	nodes, problems, err := tree.Walk(issuesDir)
+	nodes, problems, err := tree.Walk([]string{issuesDir})
 	if err != nil {
 		return nil, nil, relativePathError(worktreeRoot, err)
 	}

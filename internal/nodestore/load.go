@@ -11,7 +11,7 @@ import (
 // the tree of what it could place. A failure that returns no tree is returned with its files
 // relative to the working tree root.
 func (k *Kind[T]) load() (*tree.Tree, tree.Errors, error) {
-	nodes, err := tree.LoadContentFS(k.fsys, k.dir, k.codec.Noun, k.ReadContent)
+	nodes, err := tree.LoadContentFS(k.fsys, []string{k.dir}, k.codec.Noun, k.ReadContent)
 	if err == nil {
 		return nodes, nil, nil
 	}

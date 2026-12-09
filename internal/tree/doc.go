@@ -1,6 +1,9 @@
-// Package tree loads one store directory (`.capcom/issues/`, `.capcom/knowledge/`) as a Tree of
-// nodes and writes node files back atomically. The directory tree is the hierarchy (ADR 0001): a
-// node is the markdown file `<id>.md`, and its children live in the sibling directory `<id>/`.
+// Package tree loads one store tree (`.capcom/issues/`, `.capcom/knowledge/`) as a Tree of nodes
+// and writes node files back atomically. The directory tree is the hierarchy (ADR 0001): a node is
+// the markdown file `<id>.md`, and its children live in the sibling directory `<id>/`. A tree may
+// be stored across several roots, each node file at the path it would have in any of them: the
+// hierarchy is their union, and a node's children directory is the one at the mirrored path in
+// every root.
 // Ids are chosen kebab slugs, unique across the whole tree together with every node's Aliases
 // (ADR 0002). The package is generic over the node kind; reading a node's Aliases out of its file
 // is left to the caller through an AliasFunc, or a ContentFunc that also says whether it parses and
@@ -24,6 +27,6 @@
 //   - `resolve.go` — Lookup and Resolve: an argument to its node by id, alias or id prefix
 //   - `tree.go` — Tree, Node, Load, LoadParallel, LoadContent, LoadContentFS and the accessors,
 //     and PathFor
-//   - `walk.go` — Walk: the one directory walk of ADR 0001 and the entries it leaves out, and the
-//     Disk-backed FS the exported entry points read through
+//   - `walk.go` — Walk: the one directory walk of ADR 0001 across the roots of a tree and the
+//     entries it leaves out, and the Disk-backed FS the exported entry points read through
 package tree

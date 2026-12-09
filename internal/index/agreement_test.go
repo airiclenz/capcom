@@ -212,7 +212,7 @@ func claimantAnswer(t *testing.T, dir string, claim tree.Claim, isFound bool, er
 // returns beside the problems it reports.
 func loadAgreementTree(t *testing.T, dir string, noun string, content tree.ContentFunc) *tree.Tree {
 	t.Helper()
-	loaded, err := tree.LoadContent(dir, noun, content)
+	loaded, err := tree.LoadContent([]string{dir}, noun, content)
 	var problems tree.Errors
 	if err != nil && !errors.As(err, &problems) {
 		t.Fatalf("LoadContent: %v", err)

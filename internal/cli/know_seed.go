@@ -398,7 +398,7 @@ func (a *app) planSeed(set seed.Set, isUpdating bool) ([]seedStep, error) {
 // loadKnowledgeTree loads the Knowledge tree from disk as the node store loads it for a write. The
 // problems of single files do not stop it: each write reports those that concern it.
 func (a *app) loadKnowledgeTree() (*tree.Tree, error) {
-	nodes, err := tree.LoadContent(a.store.KnowledgeDir(), nodestore.NoteDescriptor().Noun, a.notes(nil).ReadContent)
+	nodes, err := tree.LoadContent([]string{a.store.KnowledgeDir()}, nodestore.NoteDescriptor().Noun, a.notes(nil).ReadContent)
 	var problems tree.Errors
 	if err != nil && !errors.As(err, &problems) {
 		return nil, a.kindFailure(err, noteIDs)

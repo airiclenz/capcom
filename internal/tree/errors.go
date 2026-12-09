@@ -15,14 +15,14 @@ var (
 	ErrInvalidID = errors.New("invalid id")
 	// ErrInvalidAlias reports an alias outside [a-z0-9.-]+.
 	ErrInvalidAlias = errors.New("invalid alias")
-	// ErrDuplicate reports an id or alias used twice anywhere in one tree.
+	// ErrDuplicate reports an id or alias used twice anywhere in one tree, across all its roots.
 	ErrDuplicate = errors.New("duplicate")
 	// ErrRepeatedAlias reports an alias that repeats its own node's id or is listed twice in its
 	// own file. Every error that wraps it also wraps ErrDuplicate.
 	ErrRepeatedAlias = errors.New("repeated alias")
-	// ErrOrphanDirectory reports a child directory without the node file of the same name, or
-	// whose node file is left out: named by an invalid id, not a regular file, larger than 1 MiB,
-	// or of an id another node file also has.
+	// ErrOrphanDirectory reports a child directory without the node file of the same name at the
+	// mirrored path in any root, or whose node file is left out: named by an invalid id, not a
+	// regular file, larger than 1 MiB, or of an id another node file also has.
 	ErrOrphanDirectory = errors.New("directory without its node file")
 	// ErrNotFound reports an argument that matches no id, alias or id prefix.
 	ErrNotFound = errors.New("not found")
