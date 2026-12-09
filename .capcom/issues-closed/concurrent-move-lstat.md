@@ -1,9 +1,11 @@
 ---
 title: A command fails when another session moves an issue between roots while it loads the store
-status: active
+status: done
 type: task
 priority: 1
 created: 2026-12-09T19:18:01Z
+closed: 2026-12-09T20:44:21Z
+reason: "Fixed in b36f987: loads retry and drop a gone file, the walk re-lists for a reopen and treats a linked pair as one node, mv/rm re-read moved dependents, check reports a stopped move. Stress green on main (run 48398440853). Follow-ups filed."
 ---
 
 A capcom command that loads the store fails when another session closes or reopens an issue
