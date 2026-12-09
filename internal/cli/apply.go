@@ -267,9 +267,14 @@ func (a *app) commitBatch(overlay *stage.Overlay, outcome batch.Outcome) error {
 // them: the tree problems a create found that the index refresh did not already warn about, a
 // create that left its body empty, a plan set that is in none of the plans directories, and each
 // git conflict marker a written file holds as overlay stages it (app.conflictMarkerWarnings), so a
-// dry run warns of it too. It adds the frontmatter comments the writes dropped to the write
-// warnings.
+// dry run warns of it too. Each names, and the marker check reads, the file at the path it has
+// once the whole batch ran, which a later close of the batch may have moved to the closed issues'
+// root. It adds the frontmatter comments the writes dropped to the write warnings.
 func (a *app) batchWarnings(overlay *stage.Overlay, outcome batch.Outcome) []string {
+	finalPaths := make(map[string]string, len(outcome.Results))
+	for _, result := range outcome.Results {
+		finalPaths[result.ID] = result.Path
+	}
 	var warnings []string
 	addOnce := func(found ...string) {
 		for _, warning := range found {
@@ -283,8 +288,9 @@ func (a *app) batchWarnings(overlay *stage.Overlay, outcome batch.Outcome) []str
 		if result.IsBodyEmpty {
 			addOnce(fmt.Sprintf(emptyBodyWarning, result.ID, result.ID))
 		}
-		addOnce(missingPlanWarnings(result.Path, result.MissingPlan)...)
-		addOnce(a.conflictMarkerWarnings(overlay.ReadRegularFile, result.Path)...)
+		path := finalPaths[result.ID]
+		addOnce(missingPlanWarnings(path, result.MissingPlan)...)
+		addOnce(a.conflictMarkerWarnings(overlay.ReadRegularFile, path)...)
 		a.warnDroppedComments(result.Effects)
 	}
 	return warnings

@@ -414,6 +414,38 @@ func TestApply_ClosedRootInUse_ClosingTwoIssues_MovesBoth(t *testing.T) {
 	}
 }
 
+func TestApply_ClosedRootInUse_WriteThenClose_WarnsAtTheMovedPath(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "applied", args: []string{"apply", applyFile}},
+		{name: "dry run", args: []string{"apply", applyFile, "--dry-run"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := newClosedRootApplyStore(t)
+			writeApplyFile(t, root, "- op: log\n  id: blocker\n  text: found the cause\n"+
+				"- op: update\n  id: other\n  plan: no-such-plan\n"+closeTwo)
+
+			stdout, stderr, exitCode := runCLI(t, root, test.args...)
+
+			if exitCode != ExitOK || stderr != "" {
+				t.Fatalf("exit = %d, stderr = %q; want 0 and nothing on stderr", exitCode, stderr)
+			}
+			if strings.Contains(stdout, "not checked for git conflict markers") {
+				t.Errorf("stdout = %q; want no unchecked-file warning for the logged issue", stdout)
+			}
+			if want := "warning: .capcom/issues-closed/other.md: plan "; !strings.Contains(stdout, want) {
+				t.Errorf("stdout = %q; want it to contain %q", stdout, want)
+			}
+			if stale := ".capcom/issues/"; strings.Contains(stdout, stale) {
+				t.Errorf("stdout = %q; want no warning naming a path below %q", stdout, stale)
+			}
+		})
+	}
+}
+
 func TestApply_ClosedRootInUse_FailingThirdOperation_MovesNeither(t *testing.T) {
 	root := newClosedRootApplyStore(t)
 	writeApplyFile(t, root, closeTwo+"- op: update\n  id: no-such-issue\n  priority: 1\n")

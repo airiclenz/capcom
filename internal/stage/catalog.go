@@ -1,6 +1,7 @@
 package stage
 
 import (
+	"cmp"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -127,7 +128,8 @@ func mergeStaged(
 // Overlay holds them: the index's entries with every staged file's entry in place of the index's
 // entry for its issue, by id or by path, a file a staged move took away dropped, and the staged
 // creates added, so each issue is listed once; each staged entry kept only when filter selects it,
-// all in tree order (by path, byte by byte, as the index orders them) and capped at filter.Limit.
+// all in tree order as the index orders them (treeOrderKey, then the path, byte by byte) and capped
+// at filter.Limit.
 func (c catalog) List(filter index.Filter) ([]index.Entry, error) {
 	unlimited := filter
 	unlimited.Limit = 0
@@ -150,13 +152,33 @@ func (c catalog) List(filter index.Filter) ([]index.Entry, error) {
 			merged = append(merged, entry)
 		}
 	}
+	key := treeOrderKey(c.overlay.store)
 	slices.SortFunc(merged, func(a index.Entry, b index.Entry) int {
-		return strings.Compare(a.Path, b.Path)
+		return cmp.Or(strings.Compare(key(a.Path), key(b.Path)), strings.Compare(a.Path, b.Path))
 	})
 	if filter.Limit > 0 && len(merged) > filter.Limit {
 		merged = merged[:filter.Limit]
 	}
 	return merged, nil
+}
+
+// treeOrderKey returns the key that puts an issue's path, relative to the working tree root with
+// forward slashes, in the tree order of the store s, as index.Index.List orders it: a file below
+// the closed issues' root taken at the path it mirrors below the issues directory, so a closed
+// issue sorts among its open siblings and below its parent. Below the store format that keeps
+// closed issues apart, the key is the path itself.
+func treeOrderKey(s *store.Store) func(path string) string {
+	if !s.ClosedRootInUse() {
+		return func(path string) string { return path }
+	}
+	openRoot, _ := store.RelativePath(s.WorktreeRoot, s.IssuesDir())
+	closedRoot, _ := store.RelativePath(s.WorktreeRoot, s.IssuesClosedDir())
+	return func(path string) string {
+		if rest, isClosed := strings.CutPrefix(path, closedRoot+"/"); isClosed {
+			return openRoot + "/" + rest
+		}
+		return path
+	}
 }
 
 // removedPaths returns the issue files on disk a staged move took away, relative to the working

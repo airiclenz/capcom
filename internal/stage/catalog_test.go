@@ -476,12 +476,61 @@ func TestCatalog_List_StagedClose_ListsTheIssueOnceAtItsMovedPath(t *testing.T) 
 	for _, entry := range entries {
 		got = append(got, entry.ID+"@"+entry.Path)
 	}
+	// Tree order takes a closed issue at the path it mirrors below the issues directory, so the
+	// closed child follows its open parent and the closed release-notes sorts among the open ones.
 	want := []string{
+		"parent-task@.capcom/issues/parent-task.md",
 		"child-task@.capcom/issues-closed/parent-task/child-task.md",
 		"release-notes@.capcom/issues-closed/release-notes.md",
-		"parent-task@.capcom/issues/parent-task.md",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("List = %v, want %v", got, want)
 	}
+}
+
+func TestCatalog_List_StagedCloses_AreInTheOrderTheIndexListsOnceApplied(t *testing.T) {
+	t.Setenv("GIT_AUTHOR_NAME", authorName)
+	s, x := newClosedRootIssueStore(t, map[string]string{
+		"alpha":            issueText("Alpha", "open"),
+		"alpha/alpha-kid":  issueText("Alpha kid", "open"),
+		"beta":             issueText("Beta", "open"),
+		"issue-zeta":       issueText("Issue zeta", "open"),
+		"issue-zeta/inner": issueText("Inner", "open"),
+	})
+	staged, overlay := newStaged(s, x)
+	for _, id := range []string{"alpha-kid", "issue-zeta", "beta"} {
+		if _, err := staged.Close(id, "", "done", "shipped", closedAt); err != nil {
+			t.Fatalf("Close %s: %v", id, err)
+		}
+	}
+	filter := index.Filter{IsClosedIncluded: true}
+
+	stagedEntries, err := overlay.Catalog(x).List(filter)
+	if err != nil {
+		t.Fatalf("staged List: %v", err)
+	}
+	if _, err := overlay.Plan().Apply(); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if _, err := x.Refresh(); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	indexEntries, err := x.List(filter)
+
+	if err != nil {
+		t.Fatalf("index List: %v", err)
+	}
+	got, want := entryPaths(stagedEntries), entryPaths(indexEntries)
+	if !slices.Equal(got, want) {
+		t.Errorf("staged List = %v, want the index's order once applied %v", got, want)
+	}
+}
+
+// entryPaths returns the path of each of entries, in order.
+func entryPaths(entries []index.Entry) []string {
+	paths := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		paths = append(paths, entry.Path)
+	}
+	return paths
 }
