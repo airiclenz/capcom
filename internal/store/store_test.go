@@ -374,6 +374,53 @@ func TestIssuesPathspec_InsideTheWorktree_IsTheRelativeSlashPath(t *testing.T) {
 	}
 }
 
+func TestIssuesPathspec_ClosedRootInUse_NamesBothRoots(t *testing.T) {
+	store := initStore(t, "format: 7\n")
+	opened, err := Open(store.WorktreeRoot)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	pathspecs := opened.IssuesPathspec()
+
+	if want := []string{".capcom/issues", ".capcom/issues-closed"}; !reflect.DeepEqual(pathspecs, want) {
+		t.Errorf("IssuesPathspec() = %q, want %q", pathspecs, want)
+	}
+}
+
+func TestIssuesClosedDir_IsIssuesClosedInTheStore(t *testing.T) {
+	store, _, err := Init(newRepo(t))
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+
+	closedDir := store.IssuesClosedDir()
+
+	if want := filepath.Join(store.Root, "issues-closed"); closedDir != want {
+		t.Errorf("IssuesClosedDir() = %q, want %q", closedDir, want)
+	}
+}
+
+func TestClosedRootInUse_ByFormat_IsTrueFromTheClosedDirFormat(t *testing.T) {
+	tests := []struct {
+		name   string
+		format int
+		want   bool
+	}{
+		{"format 6", config.FormatBlockFile, false},
+		{"format 7", config.FormatClosedDir, true},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			store := &Store{Config: config.Config{Format: testCase.format}}
+
+			if got := store.ClosedRootInUse(); got != testCase.want {
+				t.Errorf("ClosedRootInUse() at format %d = %v, want %v", testCase.format, got, testCase.want)
+			}
+		})
+	}
+}
+
 func TestIssuesPathspec_OutsideTheWorktree_IsNil(t *testing.T) {
 	base := t.TempDir()
 	store := &Store{

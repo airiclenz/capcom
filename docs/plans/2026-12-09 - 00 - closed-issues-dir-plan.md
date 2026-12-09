@@ -63,7 +63,11 @@ close, reopen, `capcom check` and `capcom upgrade`. A store at format 6 or below
 - Upgrading this repository's own store to format 7 (after a release that reads it).
 - Moving Knowledge Notes; a reopen op in `capcom apply`; letting `update --status` cross the closed boundary.
 
-## 1. Store format 7 and the closed root's name
+## 1. Store format 7 and the closed root's name — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the new-store constant is `config.NewStoreFormat = 6`; `DefaultFile` keeps its `format: 6` string literal (Go cannot format an int constant into a string constant), pinned to `NewStoreFormat` by `TestParse_DefaultFile_DeclaresCurrentFormat` and `TestRaiseFormat_KeylessFile_BecomesDefaultFile`.
+NOTES (2026-12-09): consequential edit — internal/store/store.go: `Init`'s doc comment said a new store gets DefaultFile "at the current format"; it now names `config.NewStoreFormat`, made necessary by FormatVersion no longer being what init writes.
+NOTES (2026-12-09): no CHANGELOG entry for this item: on its own `capcom upgrade` only raises the declared format to 7; the user-facing entry belongs with the item that makes upgrade move closed issues (item 9).
 
 **What:** Recast at the regression check (2026-12-09).
 **Goal:** capcom reads and writes store format 7: `config.FormatVersion` is 7, `config.FormatClosedDir`

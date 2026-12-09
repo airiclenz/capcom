@@ -37,11 +37,17 @@ func ClosedCategories() []Category {
 	return []Category{CategoryDone, CategoryDropped}
 }
 
-// FormatVersion is the highest store format this capcom reads, and the one `capcom init` writes
-// (ADR 0009). Format 2 adds the related key to issue files; format 3 adds the retired and
-// superseded-by keys to Notes; format 4 adds the agents.guides key to config.yaml; format 5 adds
-// the standing key to issue files; format 6 adds the agents.file key to config.yaml.
-const FormatVersion = 6
+// FormatVersion is the highest store format this capcom reads, and the one `capcom upgrade` raises
+// a store to by default (ADR 0009). Format 2 adds the related key to issue files; format 3 adds the
+// retired and superseded-by keys to Notes; format 4 adds the agents.guides key to config.yaml;
+// format 5 adds the standing key to issue files; format 6 adds the agents.file key to config.yaml;
+// format 7 keeps closed issues in .capcom/issues-closed/.
+const FormatVersion = 7
+
+// NewStoreFormat is the store format `capcom init` writes into a store it creates: the format
+// DefaultFile declares and Default carries. It trails FormatVersion while a format's support is
+// still landing.
+const NewStoreFormat = 6
 
 // The store formats that capcom's format rules name (ADR 0009).
 const (
@@ -59,6 +65,8 @@ const (
 	FormatStanding = 5
 	// FormatBlockFile is the first store format whose config.yaml may carry the agents.file key.
 	FormatBlockFile = 6
+	// FormatClosedDir is the first store format whose closed issues live in .capcom/issues-closed/.
+	FormatClosedDir = 7
 )
 
 // formatComment is the template's comment line above its format key.
@@ -100,7 +108,7 @@ const (
 const maxElsewhereDays = 36500
 
 // DefaultFile is the config.yaml `capcom init` writes into a store it creates. It parses to
-// Default().
+// Default(), so its format key declares NewStoreFormat.
 const DefaultFile = templateHead + formatComment + "\nformat: 6\n" + templateBody
 
 // KeylessFile is the config.yaml `capcom init` writes into an existing store that has none: the
@@ -222,11 +230,11 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("%s: %s", e.Path, e.Message)
 }
 
-// Default returns the configuration used for every key a config file leaves out, at the current
-// format: the configuration DefaultFile parses to.
+// Default returns the configuration used for every key a config file leaves out, at the format a
+// new store declares: the configuration DefaultFile parses to.
 func Default() Config {
 	return Config{
-		Format: FormatVersion,
+		Format: NewStoreFormat,
 		Statuses: []Status{
 			{Name: "open", Category: CategoryTodo},
 			{Name: "active", Category: CategoryDoing},

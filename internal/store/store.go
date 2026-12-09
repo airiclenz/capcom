@@ -20,10 +20,11 @@ import (
 
 // Layout of a store, relative to the working tree root.
 const (
-	dirName      = ".capcom"
-	configFile   = "config.yaml"
-	issuesDir    = "issues"
-	knowledgeDir = "knowledge"
+	dirName         = ".capcom"
+	configFile      = "config.yaml"
+	issuesDir       = "issues"
+	issuesClosedDir = "issues-closed"
+	knowledgeDir    = "knowledge"
 )
 
 const (
@@ -73,7 +74,7 @@ func Open(cwd string) (*Store, error) {
 
 // Init creates the store of the git working tree containing cwd: config.yaml with the default
 // configuration, issues/ and knowledge/. It creates only what is missing and never overwrites, so
-// a re-run is a no-op. A store it creates gets config.DefaultFile at the current format; an
+// a re-run is a no-op. A store it creates gets config.DefaultFile at config.NewStoreFormat; an
 // existing store without config.yaml gets config.KeylessFile, so it stays at format 1 (ADR 0009).
 // It returns the opened store and the paths it created, relative to the
 // working tree root with forward slashes, in creation order.
@@ -116,15 +117,36 @@ func (s *Store) IssuesDir() string {
 	return filepath.Join(s.Root, issuesDir)
 }
 
+// IssuesClosedDir returns the directory that holds the closed issues of a store whose format keeps
+// them apart (ClosedRootInUse), each at the path it would have under IssuesDir. It may not exist:
+// nothing creates it before the first closed issue moves there.
+func (s *Store) IssuesClosedDir() string {
+	return filepath.Join(s.Root, issuesClosedDir)
+}
+
+// ClosedRootInUse reports whether the store's format keeps closed issues under IssuesClosedDir
+// (config.FormatClosedDir and above); below it every issue lives under IssuesDir.
+func (s *Store) ClosedRootInUse() bool {
+	return s.Config.Format >= config.FormatClosedDir
+}
+
 // IssuesPathspec returns the git pathspec of the whole issue tree: IssuesDir relative to
-// WorktreeRoot, with forward slashes. It returns nil when the issue tree lies outside the worktree,
-// where no pathspec can name it.
+// WorktreeRoot, with forward slashes, followed by IssuesClosedDir the same way when ClosedRootInUse.
+// It returns nil when the issue tree lies outside the worktree, where no pathspec can name it.
 func (s *Store) IssuesPathspec() []string {
-	relative, isInside := RelativePath(s.WorktreeRoot, s.IssuesDir())
-	if !isInside {
-		return nil
+	roots := []string{s.IssuesDir()}
+	if s.ClosedRootInUse() {
+		roots = append(roots, s.IssuesClosedDir())
 	}
-	return []string{relative}
+	pathspecs := make([]string, 0, len(roots))
+	for _, root := range roots {
+		relative, isInside := RelativePath(s.WorktreeRoot, root)
+		if !isInside {
+			return nil
+		}
+		pathspecs = append(pathspecs, relative)
+	}
+	return pathspecs
 }
 
 // KnowledgeDir returns the directory that holds the Knowledge tree.

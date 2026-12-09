@@ -126,6 +126,7 @@ func TestFormatAdditions_Range_ListsTheFormatsAboveFromUpToTo(t *testing.T) {
 	}{
 		{"one format", FormatAgents, FormatStanding, []int{FormatStanding}},
 		{"several formats", FormatSupersession, FormatBlockFile, []int{FormatAgents, FormatStanding, FormatBlockFile}},
+		{"up to the closed root", FormatBlockFile, FormatClosedDir, []int{FormatClosedDir}},
 		{"same format", FormatStanding, FormatStanding, []int{}},
 		{"lower target", FormatBlockFile, FormatRelated, []int{}},
 	}

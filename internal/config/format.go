@@ -37,6 +37,7 @@ var formatAdditions = []FormatAddition{
 	{Format: FormatAgents, Adds: "config.yaml may list agent guides (agents.guides)"},
 	{Format: FormatStanding, Adds: "issues may be standing, grouping their children (standing)"},
 	{Format: FormatBlockFile, Adds: "config.yaml may name the Managed block's file (agents.file)"},
+	{Format: FormatClosedDir, Adds: "closed issues live in .capcom/issues-closed/"},
 }
 
 // FormatAdditions returns what each store format above from, up to and including to, adds, in
