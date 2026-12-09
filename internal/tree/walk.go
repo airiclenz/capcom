@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -40,11 +41,20 @@ func (diskFS) ReadDir(dir string) ([]fs.DirEntry, error) {
 // included, whatever its name (wrapping ErrNotRegular), a node file larger than 1 MiB by its Lstat
 // (wrapping ErrTooLarge) and a child directory that has no node file the walk kept beside it at the
 // mirrored path in any root (wrapping ErrOrphanDirectory), one problem per root that holds the
-// directory, in walk order. Such a file, and such a directory with its whole subtree, are left out;
-// no file is opened, so a named pipe never blocks the walk. A directory that cannot be read stops
+// directory, in walk order. Such a file, and such a directory with its whole subtree, are left out
+// unopened, so a named pipe never blocks the walk. A directory that cannot be read stops
 // the walk, and so does a node file whose Lstat fails other than by being gone: its os error comes
 // back unchanged, with no nodes and no problems. A child directory gone since its parent was read
-// walks as empty. The same id in two roots is no problem of the walk: Load reports it.
+// walks as empty. The same id in two roots is no problem of the walk: Load reports it. A node file
+// that is the same file as an earlier node file of its id, by their Lstats, and holds the same
+// bytes, read with the guarded reader, is left out without a problem: a move between roots links
+// the file at its new path before it removes the old one, and a walk in that instant lists the one
+// file under both names. Load's Tree names such files in LinkedCopies. Once every root's copy of a
+// directory is listed, the copies in every root but the last are listed again: a node file that
+// appeared in one meanwhile makes the walk start over, once, since a move from a later root into
+// an earlier one (a reopen) can land between their listings and so be in neither. Only a
+// directory some earlier root already held is listed again: a reopen that creates the directory
+// in the earlier root can still be missed by this walk.
 func Walk(roots []string) ([]Node, Errors, error) {
 	walker, err := walkTree(diskFS{}, roots)
 	if err != nil {
@@ -54,9 +64,10 @@ func Walk(roots []string) ([]Node, Errors, error) {
 }
 
 // walkTree walks the tree stored across roots, reading through fsys, and returns the walker that
-// holds what Walk returns and the root of every node. A failed walk returns no walker.
+// holds what Walk returns and the root of every node. A walk during which a node file appeared in
+// an earlier root's copy of a directory (treeWalker.isChanged) is made again, once. A failed walk
+// returns no walker.
 func walkTree(fsys nodefile.FS, roots []string) (*treeWalker, error) {
-	walker := &treeWalker{fsys: fsys}
 	var present []rootDir
 	for _, root := range roots {
 		if _, err := fsys.Stat(root); errors.Is(err, fs.ErrNotExist) {
@@ -64,13 +75,90 @@ func walkTree(fsys nodefile.FS, roots []string) (*treeWalker, error) {
 		}
 		present = append(present, rootDir{root: filepath.Clean(root), path: root})
 	}
+	walker, err := walkRoots(fsys, present)
+	if err == nil && walker.isChanged {
+		// A move from a later root into an earlier one, a reopen, landed between their listings:
+		// a second walk finds the file where it went.
+		walker, err = walkRoots(fsys, present)
+	}
+	return walker, err
+}
+
+// walkRoots walks the tree stored across present, the roots that exist, once, as walkTree does.
+func walkRoots(fsys nodefile.FS, present []rootDir) (*treeWalker, error) {
+	walker := &treeWalker{fsys: fsys}
 	if len(present) == 0 {
 		return walker, nil
 	}
 	if err := walker.walk(present, rootParentID); err != nil {
 		return nil, err
 	}
+	walker.dropLinkedCopies()
 	return walker, nil
+}
+
+// dropLinkedCopies leaves out of the walk every node file that is the same file as an earlier node
+// file of its id, by their Lstats through the walk's FS and by their bytes, recording each in
+// linkedCopies: one file listed under two names, the old and the new, while
+// nodefile.MoveFileExclusive moves it between roots. Comparing the bytes too keeps two distinct
+// files apart on a file system that gives no file a unique id. The earliest in walk order stays. A
+// file whose Lstat or read fails is compared with none and stays.
+func (w *treeWalker) dropLinkedCopies() {
+	filesOf := map[string][]int{}
+	for i, node := range w.nodes {
+		filesOf[node.ID] = append(filesOf[node.ID], i)
+	}
+	copyOf := map[int]string{}
+	for _, indexes := range filesOf {
+		if len(indexes) < 2 {
+			continue
+		}
+		type statted struct {
+			path string
+			info fs.FileInfo
+		}
+		var kept []statted
+		for _, i := range indexes {
+			info, err := w.fsys.Lstat(w.nodes[i].Path)
+			if err != nil {
+				continue
+			}
+			index := slices.IndexFunc(kept, func(other statted) bool { return os.SameFile(info, other.info) })
+			if index >= 0 && w.haveSameBytes(w.nodes[i].Path, kept[index].path) {
+				copyOf[i] = kept[index].path
+				continue
+			}
+			kept = append(kept, statted{path: w.nodes[i].Path, info: info})
+		}
+	}
+	if len(copyOf) == 0 {
+		return
+	}
+	nodes := make([]Node, 0, len(w.nodes)-len(copyOf))
+	nodeRoots := make([]string, 0, len(w.nodes)-len(copyOf))
+	for i, node := range w.nodes {
+		if of, isCopy := copyOf[i]; isCopy {
+			w.linkedCopies = append(w.linkedCopies, LinkedCopy{Node: node, Of: of})
+			continue
+		}
+		nodes = append(nodes, node)
+		nodeRoots = append(nodeRoots, w.nodeRoots[i])
+	}
+	w.nodes, w.nodeRoots = nodes, nodeRoots
+}
+
+// haveSameBytes reports whether the files at path and other, read through the walk's FS, hold the
+// same bytes; false when either read fails.
+func (w *treeWalker) haveSameBytes(path string, other string) bool {
+	data, err := w.fsys.ReadRegularFile(path)
+	if err != nil {
+		return false
+	}
+	otherData, err := w.fsys.ReadRegularFile(other)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(data, otherData)
 }
 
 // rootDir is one root's copy of a directory of the tree: the directory at path, below root.
@@ -88,6 +176,11 @@ type treeWalker struct {
 	problems Errors
 	// nodeRoots holds the root of each of nodes, in the same order.
 	nodeRoots []string
+	// linkedCopies are the node files dropLinkedCopies left out, in walk order.
+	linkedCopies []LinkedCopy
+	// isChanged reports whether a node file appeared in a root's copy of a directory, other than
+	// the last root's, while the walk listed the later roots' copies (gainsNodeFile).
+	isChanged bool
 }
 
 // walk collects the nodes of dirs, one directory of the tree in each root that holds it, all
@@ -101,7 +194,8 @@ func (w *treeWalker) walk(dirs []rootDir, parentID string) error {
 	leftOutIDs := map[string]string{}
 	childDirs := map[string][]rootDir{}
 	var childNames []string
-	for _, dir := range dirs {
+	listed := make([]map[string]bool, len(dirs))
+	for index, dir := range dirs {
 		entries, err := w.fsys.ReadDir(dir.path)
 		if errors.Is(err, fs.ErrNotExist) && parentID != rootParentID {
 			continue
@@ -109,8 +203,10 @@ func (w *treeWalker) walk(dirs []rootDir, parentID string) error {
 		if err != nil {
 			return err
 		}
+		listed[index] = map[string]bool{}
 		for _, entry := range entries {
 			name := entry.Name()
+			listed[index][name] = true
 			if isSkippedEntry(entry) {
 				continue
 			}
@@ -128,6 +224,10 @@ func (w *treeWalker) walk(dirs []rootDir, parentID string) error {
 		}
 	}
 
+	if !w.isChanged && len(dirs) > 1 {
+		w.isChanged = w.gainsNodeFile(dirs[:len(dirs)-1], listed)
+	}
+
 	slices.Sort(childNames)
 	for _, name := range childNames {
 		if err := w.walkChild(name, childDirs[name], validIDs, leftOutIDs); err != nil {
@@ -135,6 +235,27 @@ func (w *treeWalker) walk(dirs []rootDir, parentID string) error {
 		}
 	}
 	return nil
+}
+
+// gainsNodeFile lists dirs, the copies of one directory of the tree in every root but the last,
+// again, and reports whether one of them now holds a node file, by its name, that listed, the
+// names each held when walk first listed it, by index, does not: a file moved into it from a later
+// root between that listing and the later root's, which neither listing holds. A copy that cannot
+// be listed now gains nothing.
+func (w *treeWalker) gainsNodeFile(dirs []rootDir, listed []map[string]bool) bool {
+	for index, dir := range dirs {
+		entries, err := w.fsys.ReadDir(dir.path)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if !listed[index][name] && !entry.IsDir() && !isSkippedEntry(entry) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // addFile adds entry, a file of dir, as a node below parentID, recording its id in validIDs, or adds

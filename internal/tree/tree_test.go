@@ -471,6 +471,69 @@ func TestLoad_AliasFuncError_ReturnedUnchanged(t *testing.T) {
 	}
 }
 
+func TestLoad_NodeFileGoneBeforeItsRead_IsLeftOutWithNoProblem(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeNodes(t, dir, "auth-flow.md", "login-flow.md")
+	gone := filepath.Join(dir, "login-flow.md")
+	// Removes login-flow.md between the walk's listing and its read, as another session's move would.
+	removingRead := func(path string) ([]string, error) {
+		if path == gone {
+			if err := os.Remove(path); err != nil {
+				return nil, err
+			}
+		}
+		_, err := os.ReadFile(path)
+		return nil, err
+	}
+
+	loaded, err := tree.Load([]string{dir}, "issue", removingRead)
+
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got, want := ids(loaded.Nodes()), []string{"auth-flow"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Nodes = %v, want %v", got, want)
+	}
+	if _, err := loaded.Resolve("login-flow"); !errors.Is(err, tree.ErrNotFound) {
+		t.Errorf("Resolve(login-flow) err = %v, want tree.ErrNotFound", err)
+	}
+}
+
+func TestLoad_NodeFileGoneAtEveryRead_IsLeftOutWithTheNodesBelowIt(t *testing.T) {
+	dir := t.TempDir()
+	writeNodes(t, dir, "auth-flow.md", "login-flow.md", "login-flow/session.md")
+	gone := filepath.Join(dir, "login-flow.md")
+	// Every walk lists login-flow.md, and every read finds it gone.
+	tree.SetReadDir(t, func(path string) ([]fs.DirEntry, error) {
+		if path == dir {
+			writeNodes(t, dir, "login-flow.md")
+		}
+		return os.ReadDir(path)
+	})
+	removingRead := func(path string) ([]string, error) {
+		if path == gone {
+			if err := os.Remove(path); err != nil {
+				return nil, err
+			}
+		}
+		_, err := os.ReadFile(path)
+		return nil, err
+	}
+
+	loaded, err := tree.Load([]string{dir}, "issue", removingRead)
+
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got, want := ids(loaded.Nodes()), []string{"auth-flow"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Nodes = %v, want %v: the node below the gone file left out with it", got, want)
+	}
+	if got := ids(loaded.ChildrenOf("")); !reflect.DeepEqual(got, []string{"auth-flow"}) {
+		t.Errorf("ChildrenOf(\"\") = %v, want [auth-flow]", got)
+	}
+}
+
 func TestLoad_DuplicateAlias_NamesTheOtherFileApart(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

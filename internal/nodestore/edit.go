@@ -253,7 +253,8 @@ func (k *Kind[T]) relocate(moved relocation, id string, original []byte, data []
 //
 // It moves nothing, and reports false with no error, when the Kind has no home hook, when the file
 // does not parse or its node is one the hook places in no root, since its root cannot then be known,
-// and when the file already lies in its root. A file that cannot be read fails with a *FileError at
+// when the file already lies in its root, and when the file is gone, moved or removed by another
+// session since the caller found it. A file that cannot be read otherwise fails with a *FileError at
 // it, and the move fails as relocate documents. The Written names the node by the file's id, at its
 // new path, with the Notes the move rewrote whose frontmatter held a YAML comment on its
 // Effects.DroppedComments, and the Notes it could not check and an emptied directory it could not
@@ -264,6 +265,9 @@ func (k *Kind[T]) Relocate(path string) (Written, bool, error) {
 		return Written{}, false, nil
 	}
 	data, err := k.fsys.ReadRegularFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Written{}, false, nil
+	}
 	if err != nil {
 		return Written{}, false, k.fileError(path, err)
 	}

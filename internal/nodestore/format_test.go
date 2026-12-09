@@ -2,6 +2,7 @@ package nodestore
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -74,6 +75,46 @@ func TestFormat_FileChangedBeforeItsRewrite_ConflictsAndKeepsTheConcurrentBytes(
 	if got := readFile(t, firstPath); got != canonicalIssue {
 		t.Errorf("fix-parser.md =\n%s\nwant it rewritten before the conflict", got)
 	}
+}
+
+func TestFormat_NodeFileGoneSinceTheLoad_IsSkipped(t *testing.T) {
+	s := newStore(t)
+	firstPath := writeNodeFile(t, s.IssuesDir(), "fix-parser.md", unformattedIssue)
+	gonePath := writeNodeFile(t, s.IssuesDir(), "login-flow.md", plainIssue)
+	// fix-parser.md is rechecked before login-flow.md is first read: another session moves it away.
+	setBeforeRecheck(t, func(path string) {
+		if path == firstPath {
+			if err := os.Remove(gonePath); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
+	formatted, err := Issues(s, nil).Format(false)
+
+	if err != nil || !slices.Equal(formatted.Paths, []string{".capcom/issues/fix-parser.md"}) {
+		t.Fatalf("Format = %+v, %v; want fix-parser.md rewritten and login-flow.md skipped", formatted, err)
+	}
+	assertMissing(t, gonePath)
+}
+
+func TestFormat_NodeFileGoneBeforeItsRecheck_IsSkippedAndNotListed(t *testing.T) {
+	s := newStore(t)
+	gonePath := writeNodeFile(t, s.IssuesDir(), "fix-parser.md", unformattedIssue)
+	setBeforeRecheck(t, func(path string) {
+		if path == gonePath {
+			if err := os.Remove(gonePath); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+
+	formatted, err := Issues(s, nil).Format(false)
+
+	if err != nil || len(formatted.Paths) != 0 {
+		t.Fatalf("Format = %+v, %v; want fix-parser.md skipped", formatted, err)
+	}
+	assertMissing(t, gonePath)
 }
 
 func TestFormat_Check_ListsTheFileAndWritesNothing(t *testing.T) {

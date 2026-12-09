@@ -2,6 +2,8 @@ package nodestore
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 
 	"github.com/airiclenz/capcom/internal/nodefile"
 )
@@ -24,11 +26,12 @@ type Formatted struct {
 //
 // A tree problem, and a file that does not parse or validate, is a warning and the file is left
 // alone. A tree that cannot be loaded at all fails as it is, its files relative to the working
-// tree root; a node file that cannot be read, or that nodefile.ReadRegularFile refuses unread (not
-// a regular file, or larger than 1 MiB), fails with a *FileError at it. Right before it rewrites a
-// file it reads the file again: a read failure is a *FileError at it as before, and bytes that are
-// no longer the ones first read fail with a *ConflictError at it with no etags, leaving the newer
-// file as it is. A file removed or moved between the re-read and the write fails with a *FileError
+// tree root; a node file gone since the load, moved or removed by another session, is skipped, and
+// one that cannot be read otherwise, or that nodefile.ReadRegularFile refuses unread (not a regular
+// file, or larger than 1 MiB), fails with a *FileError at it. Right before it rewrites a file it
+// reads the file again: a file gone by then is skipped and not listed, any other read failure is a
+// *FileError at it as before, and bytes that are no longer the ones first read fail with a
+// *ConflictError at it with no etags, leaving the newer file as it is. A file removed or moved between the re-read and the write fails with a *FileError
 // at it and is not recreated; any other failed write is returned as it is. Files rewritten before a
 // failure stay rewritten; an edit landing between the re-read and the write is still overwritten.
 func (k *Kind[T]) Format(isCheck bool) (Formatted, error) {
@@ -44,6 +47,9 @@ func (k *Kind[T]) Format(isCheck bool) (Formatted, error) {
 	for _, node := range nodes.Nodes() {
 		path := k.relative(node.Path)
 		data, err := nodefile.ReadRegularFile(node.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return Formatted{}, k.fileError(node.Path, err)
 		}
@@ -62,8 +68,12 @@ func (k *Kind[T]) Format(isCheck bool) (Formatted, error) {
 			continue
 		}
 		if !isCheck {
-			if err := k.formatRecheck(node.Path, data); err != nil {
+			isGone, err := k.formatRecheck(node.Path, data)
+			if err != nil {
 				return Formatted{}, err
+			}
+			if isGone {
+				continue
 			}
 			if _, err := k.write(node.Path, node.ID, parsed, replaceFile); err != nil {
 				return Formatted{}, err
@@ -74,16 +84,21 @@ func (k *Kind[T]) Format(isCheck bool) (Formatted, error) {
 	return formatted, nil
 }
 
-// formatRecheck reads the node file at path again right before Format rewrites it, failing as
-// Format documents when it cannot be read or no longer holds data, the bytes Format first read.
-func (k *Kind[T]) formatRecheck(path string, data []byte) error {
+// formatRecheck reads the node file at path again right before Format rewrites it, and reports
+// whether the file is gone, moved or removed by another session since Format first read it. It
+// fails as Format documents when the file cannot be read otherwise or no longer holds data, the
+// bytes Format first read.
+func (k *Kind[T]) formatRecheck(path string, data []byte) (bool, error) {
 	beforeRecheck(path)
 	current, err := nodefile.ReadRegularFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
 	if err != nil {
-		return k.fileError(path, err)
+		return false, k.fileError(path, err)
 	}
 	if !bytes.Equal(current, data) {
-		return k.changedError(path, nil)
+		return false, k.changedError(path, nil)
 	}
-	return nil
+	return false, nil
 }

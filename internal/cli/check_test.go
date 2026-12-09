@@ -585,6 +585,51 @@ func TestCheck_ClosedRootInUse_SameIDInBothRoots_ReportsItAndMovesNothing(t *tes
 	}
 }
 
+func TestCheck_ClosedRootInUse_MoveStoppedAfterItsLink_ReportsBothNamesAndMovesNothing(t *testing.T) {
+	tests := []struct {
+		name   string
+		open   map[string]string
+		closed map[string]string
+		from   string
+		to     string
+	}{
+		{
+			"a close", map[string]string{"task.md": readIssue("Task", "open", "", "")}, nil,
+			".capcom/issues/task.md", ".capcom/issues-closed/task.md",
+		},
+		{
+			"a reopen", nil, map[string]string{"task.md": readIssue("Task", "done", "", "")},
+			".capcom/issues-closed/task.md", ".capcom/issues/task.md",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := newClosedRootStore(t, test.open, test.closed)
+			from, to := filepath.Join(root, filepath.FromSlash(test.from)), filepath.Join(root, filepath.FromSlash(test.to))
+			if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// A move killed between its link and its removal leaves the file under both names.
+			if err := os.Link(from, to); err != nil {
+				t.Skipf("no hard links here: %v", err)
+			}
+
+			stdout, _, exitCode := runCLI(t, root, "check")
+
+			if exitCode != ExitError || strings.Contains(stdout, "moved:") || strings.Contains(stdout, "already here") ||
+				!strings.Contains(stdout, test.from+`: duplicate id "task": the same file as `+test.to) ||
+				!strings.Contains(stdout, test.to+`: duplicate id "task": the same file as `+test.from) {
+				t.Errorf("check = %d, stdout:\n%s\nwant 1, both names reported as one file and no move", exitCode, stdout)
+			}
+			for _, path := range []string{from, to} {
+				if _, err := os.Lstat(path); err != nil {
+					t.Errorf("Lstat(%s) = %v, want both names left in place", path, err)
+				}
+			}
+		})
+	}
+}
+
 func TestCheck_ClosedRootInUse_CleanStore_ExitsZeroWithNoOutput(t *testing.T) {
 	root := newClosedRootStore(t,
 		map[string]string{"open-task.md": readIssue("Open task", "open", "", "")},

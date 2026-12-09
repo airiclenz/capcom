@@ -99,6 +99,57 @@ func TestCreate_FilePlantedAfterTheClaimCheck_FailsAsTakenAndKeepsIt(t *testing.
 	}
 }
 
+// removingReadFS is the disk, except that it removes the file at path right before its read
+// number removeAt, counting from 1 in reads, as another session moving the file away would.
+type removingReadFS struct {
+	nodefile.Disk
+	path     string
+	removeAt int
+	reads    *int
+}
+
+// ReadRegularFile reads path from the disk, first removing it when it is f.path at read f.removeAt.
+func (f removingReadFS) ReadRegularFile(path string) ([]byte, error) {
+	if path == f.path {
+		*f.reads++
+		if *f.reads == f.removeAt {
+			if err := os.Remove(path); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return nodefile.ReadRegularFile(path)
+}
+
+func TestCreate_NodeFileGoneBeforeARead_WritesTheNode(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		removeAt int
+	}{
+		{"gone before the Tree load reads it", 1},
+		{"gone before the claim reads it again", 2},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			gone := writeNodeFile(t, s.IssuesDir(), "other-node.md", canonicalIssue)
+			reads := 0
+			issues := Issues(s, nil).WithFS(removingReadFS{path: gone, removeAt: test.removeAt, reads: &reads})
+
+			written, problems, err := issues.Create(newIssueID, "", buildIssue(t, "open"))
+
+			if err != nil || len(problems) != 0 || written.Path != ".capcom/issues/parser-fix.md" {
+				t.Fatalf("Create = %+v, %v, %v; want parser-fix.md written with no problems", written, problems, err)
+			}
+			if reads != test.removeAt {
+				t.Errorf("other-node.md read %d times, want %d: the last read finds it gone", reads, test.removeAt)
+			}
+		})
+	}
+}
+
 func TestCreate_ParentByAlias_WritesIntoItsChildrenDirectory(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

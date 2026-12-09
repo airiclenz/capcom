@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/airiclenz/capcom/internal/config"
+	"github.com/airiclenz/capcom/internal/issue"
 	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/tree"
@@ -215,6 +216,104 @@ func TestRelocate_NothingToMove_ReportsFalseAndLeavesTheFile(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRelocate_FileGoneSinceTheCallerFoundIt_ReportsFalse(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t, map[string]string{"task.md": closedRefIssue}, nil, nil)
+	path := filepath.Join(s.IssuesDir(), "task.md")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	written, isMoved, err := Issues(s, nil).Relocate(path)
+
+	if err != nil || isMoved || written != (Written{}) {
+		t.Errorf("Relocate = %+v, %v, %v; want no move and no error", written, isMoved, err)
+	}
+	assertMissing(t, filepath.Join(s.IssuesClosedDir(), "task.md"))
+}
+
+// movingReadFS is the disk, except that right after its first read of the file at path it moves
+// the file to to, or removes it when to is "", as another session's close or removal would.
+type movingReadFS struct {
+	nodefile.Disk
+	path    string
+	to      string
+	isMoved *bool
+}
+
+// ReadRegularFile reads path from the disk, then moves or removes it when it is f.path read first.
+func (f movingReadFS) ReadRegularFile(path string) ([]byte, error) {
+	data, err := nodefile.ReadRegularFile(path)
+	if path != f.path || *f.isMoved {
+		return data, err
+	}
+	*f.isMoved = true
+	if f.to == "" {
+		return data, errors.Join(err, os.Remove(path))
+	}
+	return data, errors.Join(err, nodefile.MoveFileExclusive(path, f.to))
+}
+
+// dependentMovedAfterTheLoad returns the issue Kind of a store at the closed-root format holding
+// target and session-work, which depends on it, whose file another session moves to the closed
+// root right after the Tree load reads it, or removes when isRemoved; and the path it moves to.
+func dependentMovedAfterTheLoad(t *testing.T, target string, isRemoved bool) (*Kind[issue.Issue], string) {
+	t.Helper()
+	s := newClosedRootStore(t, map[string]string{
+		target + ".md":    plainIssue,
+		"session-work.md": strings.Replace(plainIssue, "---\n", "---\ndeps: ["+target+"]\n", 1),
+	}, nil, nil)
+	moved := filepath.Join(s.IssuesClosedDir(), "session-work.md")
+	to := moved
+	if isRemoved {
+		to = ""
+	}
+	isMoved := false
+	fsys := movingReadFS{path: filepath.Join(s.IssuesDir(), "session-work.md"), to: to, isMoved: &isMoved}
+	return Issues(s, nil).WithFS(fsys), moved
+}
+
+func TestMove_ClosedRootInUse_DependentMovedToTheClosedRootAfterTheLoad_RewritesItThere(t *testing.T) {
+	t.Parallel()
+	issues, moved := dependentMovedAfterTheLoad(t, "login-flow", false)
+
+	_, _, err := issues.Move("login-flow", Destination{ID: "auth-flow"}, "")
+
+	if err != nil {
+		t.Fatalf("Move: %v", err)
+	}
+	if got := readFile(t, moved); !strings.Contains(got, "deps: [auth-flow]\n") {
+		t.Errorf("session-work.md in the closed root =\n%s\nwant its deps renamed", got)
+	}
+}
+
+func TestRemove_ClosedRootInUse_DependentMovedOrRemovedAfterTheLoad(t *testing.T) {
+	t.Parallel()
+	t.Run("moved to the closed root: its deps dropped there", func(t *testing.T) {
+		t.Parallel()
+		issues, moved := dependentMovedAfterTheLoad(t, "fix-parser", false)
+
+		removed, _, err := issues.Remove("fix-parser", "", true)
+
+		if err != nil || !slices.Equal(removed.Dropped[RefDeps], []string{"session-work"}) {
+			t.Fatalf("Remove = %+v, %v; want session-work's dep dropped", removed, err)
+		}
+		if got := readFile(t, moved); strings.Contains(got, "fix-parser") {
+			t.Errorf("session-work.md in the closed root =\n%s\nwant its dep on fix-parser dropped", got)
+		}
+	})
+	t.Run("gone from both roots: no dependent", func(t *testing.T) {
+		t.Parallel()
+		issues, _ := dependentMovedAfterTheLoad(t, "fix-parser", true)
+
+		removed, _, err := issues.Remove("fix-parser", "", false)
+
+		if err != nil || len(removed.Dropped) != 0 {
+			t.Errorf("Remove = %+v, %v; want it removed with nothing dropped", removed, err)
+		}
+	})
 }
 
 // brokenNote is the content of a Note file that does not parse.

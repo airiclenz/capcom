@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- On a format 7 store, a command no longer fails when another session closes, reopens or removes an issue while it reads the store. A file gone since its directory was listed is read again once, then left out with the issues below it, and `capcom mv` and `capcom rm` rewrite a dependent issue at the folder it moved to. Before, the command exited 1 with `<path>: lstat <path>: no such file or directory`. A move in flight, which briefly links one file under both folders, no longer reads as a duplicate id. `capcom check` still reports the move when it stopped between its link and its remove, at both names, with the hint to remove the name in the wrong folder (`duplicate id "<id>": the same file as <other>, under a second name, …`), and moves neither.
+
 ## [0.18.0] - 2026-12-09
 
 - `go run ./cmd/release dist` no longer empties part of the checkout when `--out` names a directory inside the source tree: an `--out` that is the tree, holds it or lies inside it is refused before anything is deleted (`--out <dir> overlaps the source tree <src> and would be emptied: use <src>/dist or a directory outside the tree`), and only the default `<src>/dist`, however spelled, may be emptied. Before, a mistyped `--out docs` or `--out .git` deleted that directory before any archive was written.

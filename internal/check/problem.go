@@ -47,7 +47,9 @@ func addKeysFormatTooOld[T any](
 // loadTree loads the tree stored across roots, recording each of its load problems with every file it names
 // relative to the working tree root, and returns what could be placed. A repeated id is recorded
 // as the index warns it, through diagnose.NameClashes: one problem for every file of the id, each
-// naming another. noun names one node of the kind, "issue" or "Note", as tree.Load takes it.
+// naming another. So is each name of a file the walk found under two names, the walk keeping one
+// (tree.Tree.LinkedCopies), with a message saying so (linkedNameMessage). noun names one node of
+// the kind, "issue" or "Note", as tree.Load takes it.
 // aliases is called concurrently, on tree.LoadParallel's goroutines, so it must be safe for that;
 // loadTree records the load problems after it returns. aliasesLine returns the line of the aliases
 // key in the file at a path aliases parsed, or 0; an alias problem cites it, as the index's
@@ -60,8 +62,15 @@ func (c *checker) loadTree(
 ) (*tree.Tree, error) {
 	loaded, err := tree.LoadParallel(roots, noun, aliases)
 	var problems tree.Errors
-	if !errors.As(err, &problems) {
+	if err != nil && !errors.As(err, &problems) {
 		return loaded, err
+	}
+	// Recorded first, as the repeated ids are, both names of a linked pair come before their other
+	// problems at the same line.
+	for _, linked := range loaded.LinkedCopies() {
+		name, other := c.store.Relative(linked.Node.Path), c.store.Relative(linked.Of)
+		c.add(name, 0, diagnose.Duplicate, linkedNameMessage(linked.Node.ID, other))
+		c.add(other, 0, diagnose.Duplicate, linkedNameMessage(linked.Node.ID, name))
 	}
 	var conflicts []tree.Conflict
 	var others tree.Errors
@@ -104,6 +113,16 @@ func (c *checker) loadTree(
 func isRepeatedID(problem *tree.Error) bool {
 	kind, isKnown := diagnose.TreeKind(problem)
 	return isKnown && kind == diagnose.Duplicate && problem.Alias == "" && problem.Other != ""
+}
+
+// linkedNameMessage words the problem of one name of a node file the walk found under two names,
+// one file, the node id, whose other name is other: a move between roots of the tree stopped
+// between its link and its removal leaves it so, and removing the name in the wrong root ends the
+// move.
+func linkedNameMessage(id string, other string) string {
+	return fmt.Sprintf("%v id %q: the same file as %s, under a second name, as a move between roots "+
+		"stopped after its link leaves it; remove the name in the root its status does not belong in",
+		tree.ErrDuplicate, id, other)
 }
 
 // kindCode is the Problem code of a problem of kind: a repeated alias is a duplicate, and every

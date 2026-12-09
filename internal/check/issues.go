@@ -20,7 +20,8 @@ import (
 // below the store format that keeps closed issues apart (store.Store.ClosedRootInUse). It reads the
 // files and never the index, and leaves alone every file Run reports a problem for that leaves its
 // root unknown: one that does not parse or whose status the config does not declare, one whose id
-// another file also has, in either root, and one below a directory without its node file. The load
+// another file also has, in either root, one whose file is also under a second name in the other
+// root (tree.Tree.LinkedCopies), and one below a directory without its node file. The load
 // problems of the tree are Run's to report, not failures here.
 //
 // Heal writes, as Rejoin does, so only the commands that may move a file call it, ahead of Run:
@@ -36,9 +37,18 @@ func Heal(s *store.Store) ([]nodestore.Written, error) {
 	if err != nil && !errors.As(err, &problems) {
 		return nil, err
 	}
+	// A file under two names, a move between roots stopped after its link, is Run's to report: its
+	// right root is the user's to choose.
+	isLinked := map[string]bool{}
+	for _, linked := range loaded.LinkedCopies() {
+		isLinked[linked.Of] = true
+	}
 	issues := nodestore.Issues(s, nil)
 	var moves []nodestore.Written
 	for _, node := range loaded.Nodes() {
+		if isLinked[node.Path] {
+			continue
+		}
 		written, isMoved, err := issues.Relocate(node.Path)
 		if err != nil {
 			return moves, err

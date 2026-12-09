@@ -2,10 +2,13 @@ package tree_test
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
+	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/tree"
 )
 
@@ -134,6 +137,188 @@ func TestLoad_TwoRoots_SameIDInBoth_IsADuplicateNamingBothFiles(t *testing.T) {
 	}
 	if nodes := loaded.Nodes(); len(nodes) != 0 {
 		t.Errorf("Nodes = %v, want none: both files are left out", nodes)
+	}
+}
+
+func TestLoad_TwoRoots_FileGoneFromTheOldRootBeforeItsRead_IsFoundInTheNewRoot(t *testing.T) {
+	t.Parallel()
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "login-flow.md")
+	writeNodes(t, closedRoot, "login-flow.md")
+	oldPath := filepath.Join(openRoot, "login-flow.md")
+	// Removes the open root's copy between the walk's listing and its read, as a close ends its move.
+	removingRead := func(path string) ([]string, error) {
+		if path == oldPath {
+			if err := os.Remove(path); err != nil {
+				return nil, err
+			}
+		}
+		_, err := os.ReadFile(path)
+		return nil, err
+	}
+
+	loaded, err := tree.Load([]string{openRoot, closedRoot}, "issue", removingRead)
+
+	if err != nil {
+		t.Fatalf("Load = %v, want no duplicate id", err)
+	}
+	node, err := loaded.Resolve("login-flow")
+	if want := filepath.Join(closedRoot, "login-flow.md"); err != nil || node.Path != want {
+		t.Errorf("Resolve(login-flow) = %+v, %v; want the node at %s", node, err, want)
+	}
+}
+
+func TestWalk_TwoRoots_OneFileLinkedIntoBoth_IsListedOnceAndNoDuplicate(t *testing.T) {
+	t.Parallel()
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "login-flow.md")
+	oldPath := filepath.Join(openRoot, "login-flow.md")
+	if err := os.MkdirAll(closedRoot, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	// A move between roots links the file at its new path before it removes the old one.
+	if err := os.Link(oldPath, filepath.Join(closedRoot, "login-flow.md")); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+
+	nodes, problems, walkErr := tree.Walk([]string{openRoot, closedRoot})
+	loaded, loadErr := tree.Load([]string{openRoot, closedRoot}, "issue", nil)
+
+	if walkErr != nil || problems != nil || len(nodes) != 1 || nodes[0].Path != oldPath {
+		t.Errorf("Walk = %v, %v, %v; want the one node at %s", nodes, problems, walkErr, oldPath)
+	}
+	if loadErr != nil {
+		t.Fatalf("Load = %v, want no duplicate id", loadErr)
+	}
+	if node, err := loaded.Resolve("login-flow"); err != nil || node.Path != oldPath {
+		t.Errorf("Resolve(login-flow) = %+v, %v; want the node at %s", node, err, oldPath)
+	}
+}
+
+func TestLoad_TwoRoots_FileMovedBetweenTheWalkAndItsRead_IsFoundWhereItWent(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		isLinked bool
+	}{
+		{"the walk listed the old name alone", false},
+		{"the walk listed both names of the one file", true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			openRoot, closedRoot := twoRoots(t)
+			writeNodes(t, openRoot, "login-flow.md")
+			oldPath := filepath.Join(openRoot, "login-flow.md")
+			newPath := filepath.Join(closedRoot, "login-flow.md")
+			if err := os.MkdirAll(closedRoot, 0o755); err != nil {
+				t.Fatalf("MkdirAll: %v", err)
+			}
+			if test.isLinked {
+				if err := os.Link(oldPath, newPath); err != nil {
+					t.Skipf("no hard links here: %v", err)
+				}
+			}
+			// The move ends right before the first read of the old name: the link, then the removal.
+			moveOnRead := func(path string) ([]string, error) {
+				if path == oldPath {
+					if !test.isLinked {
+						if err := os.Link(oldPath, newPath); err != nil {
+							return nil, err
+						}
+					}
+					if err := os.Remove(oldPath); err != nil {
+						return nil, err
+					}
+				}
+				_, err := os.ReadFile(path)
+				return nil, err
+			}
+
+			loaded, err := tree.Load([]string{openRoot, closedRoot}, "issue", moveOnRead)
+
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if node, err := loaded.Resolve("login-flow"); err != nil || node.Path != newPath {
+				t.Errorf("Resolve(login-flow) = %+v, %v; want the node at %s", node, err, newPath)
+			}
+		})
+	}
+}
+
+// sharedIDFS is the disk, except that an Lstat of alias answers with the Lstat of target, as a
+// file system that gives no file a unique id makes two files look like one.
+type sharedIDFS struct {
+	nodefile.Disk
+	alias  string
+	target string
+}
+
+// Lstat returns os.Lstat of path, or of f.target when path is f.alias.
+func (f sharedIDFS) Lstat(path string) (fs.FileInfo, error) {
+	if path == f.alias {
+		path = f.target
+	}
+	return os.Lstat(path)
+}
+
+func TestLoad_TwoRoots_SameFileByLstat_IsOneNodeOnlyWhenTheBytesMatch(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		closed       string
+		wantProblems int
+	}{
+		{"the same bytes: one file under two names", "x\n", 0},
+		{"other bytes: two files", "y\n", 1},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			openRoot, closedRoot := twoRoots(t)
+			writeNodes(t, openRoot, "login-flow.md")
+			writeNodes(t, closedRoot, "login-flow.md")
+			closedPath := filepath.Join(closedRoot, "login-flow.md")
+			if err := os.WriteFile(closedPath, []byte(test.closed), 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+			fsys := sharedIDFS{alias: closedPath, target: filepath.Join(openRoot, "login-flow.md")}
+
+			_, err := tree.LoadContentFS(fsys, []string{openRoot, closedRoot}, "issue", nil)
+
+			var problems tree.Errors
+			errors.As(err, &problems)
+			if len(problems) != test.wantProblems || (err != nil && problems == nil) {
+				t.Errorf("LoadContentFS = %v, want %d duplicate id problems", err, test.wantProblems)
+			}
+		})
+	}
+}
+
+func TestWalk_TwoRoots_ReopenBetweenTheRootListings_StartsOverAndFindsIt(t *testing.T) {
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, closedRoot, "login-flow.md")
+	writeNodes(t, openRoot, "other.md")
+	isMoved := false
+	// The reopen lands after the open root is listed and before the closed root is.
+	tree.SetReadDir(t, func(path string) ([]fs.DirEntry, error) {
+		if path == closedRoot && !isMoved {
+			isMoved = true
+			if err := os.Rename(filepath.Join(closedRoot, "login-flow.md"), filepath.Join(openRoot, "login-flow.md")); err != nil {
+				return nil, err
+			}
+		}
+		return os.ReadDir(path)
+	})
+
+	nodes, problems, err := tree.Walk([]string{openRoot, closedRoot})
+
+	if err != nil || problems != nil {
+		t.Fatalf("Walk = %v, %v; want no failure and no problem", problems, err)
+	}
+	if got, want := ids(nodes), []string{"login-flow", "other"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Walk ids = %v, want %v: the reopened issue found in the open root", got, want)
 	}
 }
 

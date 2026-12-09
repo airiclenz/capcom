@@ -245,6 +245,38 @@ func TestClaimant_NilRecover_SkipsUnparsed(t *testing.T) {
 	}
 }
 
+func TestClaimant_FileGoneSinceTheLoad_HoldsNoName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeNodes(t, dir, "auth-flow.md", "stray/other.md")
+	gone := []string{filepath.Join(dir, "auth-flow.md"), filepath.Join(dir, "stray", "other.md")}
+	isLoaded := false
+	// Once the load is done, removes each file right before its read, as another session's move
+	// would.
+	removingRead := func(path string) ([]string, error) {
+		if isLoaded {
+			if err := os.Remove(path); err != nil {
+				return nil, err
+			}
+		}
+		_, err := os.ReadFile(path)
+		return nil, err
+	}
+	loaded := loadAllowingProblems(t, dir, removingRead)
+	isLoaded = true
+
+	_, found, err := loaded.Claimant("login", "", removingRead)
+
+	if err != nil || found {
+		t.Errorf("Claimant(login) found = %t, err = %v; want no claim and no failure", found, err)
+	}
+	for _, path := range gone {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("Lstat(%s) err = %v, want the file read and gone", path, err)
+		}
+	}
+}
+
 func TestClaimant_AliasFuncError_ReturnedUnchanged(t *testing.T) {
 	t.Parallel()
 	failure := errors.New("cannot read aliases")

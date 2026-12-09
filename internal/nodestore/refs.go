@@ -1,7 +1,9 @@
 package nodestore
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -293,12 +295,46 @@ func (k *Kind[T]) renameOwnRefs(own T, names []string, newID string) T {
 	return own
 }
 
+// readOtherNodeFile reads the node file at path, another node's than the one moved or removed, and
+// returns the path it was read at with its bytes. A file gone from path, which another session
+// moved to another root of the Kind's tree since the load, is read at its mirrored path in each
+// other root in turn; one gone from every root fails with the first read's error, which wraps
+// fs.ErrNotExist.
+func (k *Kind[T]) readOtherNodeFile(path string) (string, []byte, error) {
+	data, err := nodefile.ReadRegularFile(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return path, data, err
+	}
+	for _, root := range k.roots {
+		relative, isBelow := relativeBelow(root, path)
+		if !isBelow {
+			continue
+		}
+		for _, other := range k.roots {
+			if filepath.Clean(other) == filepath.Clean(root) {
+				continue
+			}
+			moved := filepath.Join(other, relative)
+			movedData, movedErr := nodefile.ReadRegularFile(moved)
+			if !errors.Is(movedErr, fs.ErrNotExist) {
+				return moved, movedData, movedErr
+			}
+		}
+	}
+	return path, nil, err
+}
+
 // planRefRewrite reads the node file at path, another node's than the renamed one, and returns its
 // rewrite with its reference fields renamed from names to newID, or nil when none of its entries
-// is one of names. A file that does not parse, or that nodefile.ReadRegularFile refuses unread, is
-// reported unread instead; any other read failure is returned.
+// is one of names. A file another session moved to another root since the load is read, and
+// rewritten, where it went (readOtherNodeFile); one gone from every root holds nothing to rename. A
+// file that does not parse, or that nodefile.ReadRegularFile refuses unread, is reported unread
+// instead; any other read failure is returned.
 func (k *Kind[T]) planRefRewrite(path string, names []string, newID string) (*tree.Rewrite, bool, error) {
-	data, err := nodefile.ReadRegularFile(path)
+	path, data, err := k.readOtherNodeFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
 	if isRefusedRead(err) {
 		return nil, true, nil
 	}
@@ -420,7 +456,7 @@ func (k *Kind[T]) planNodeRemoval(nodes *tree.Tree, node tree.Node, ifMatch stri
 			dependents = append(dependents, other)
 		}
 		rewrites = append(rewrites, *rewrite)
-		removal.rewritten = append(removal.rewritten, other.Path)
+		removal.rewritten = append(removal.rewritten, rewrite.Path)
 	}
 
 	if len(dependents) > 0 && !shouldDropDeps {
@@ -435,11 +471,16 @@ func (k *Kind[T]) planNodeRemoval(nodes *tree.Tree, node tree.Node, ifMatch stri
 
 // planRefDrop reads the node file at path, another node's than the removed one, and returns its
 // rewrite without the entries of its reference fields that are one of names, with the fields
-// those entries were dropped from, or nil when none of its entries is one of names. A file that
-// does not parse, or that nodefile.ReadRegularFile refuses unread, is reported unread instead; any
-// other read failure is returned.
+// those entries were dropped from, or nil when none of its entries is one of names. A file another
+// session moved to another root since the load is read, and rewritten, where it went
+// (readOtherNodeFile); one gone from every root holds nothing to drop. A file that does not parse,
+// or that nodefile.ReadRegularFile refuses unread, is reported unread instead; any other read
+// failure is returned.
 func (k *Kind[T]) planRefDrop(path string, names []string) (*tree.Rewrite, []refField[T], bool, error) {
-	data, err := nodefile.ReadRegularFile(path)
+	path, data, err := k.readOtherNodeFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, false, nil
+	}
 	if isRefusedRead(err) {
 		return nil, nil, true, nil
 	}

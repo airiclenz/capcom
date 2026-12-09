@@ -316,8 +316,9 @@ func applyMove(move *tree.Move) ([]error, error) {
 // finds nothing wrong with it. A file that does not parse gives the aliases tree.ReadAliases still
 // recovers from its raw frontmatter; the index reports it. A file nodefile.ReadRegularFile refuses
 // (not a regular file, or larger than 1 MiB) is left out unread, as the walk leaves one out. A file
-// that cannot be read otherwise fails with a *tree.Error naming path as it was given. The file is
-// read through the Kind's FS (WithFS).
+// that cannot be read otherwise fails with a *tree.Error naming path as it was given, which wraps
+// fs.ErrNotExist for a file gone since its directory was read, so the Tree load leaves it out. The
+// file is read through the Kind's FS (WithFS).
 func (k *Kind[T]) ReadContent(path string) (tree.Content, error) {
 	reading, err := k.reader.ReadFS(k.fsys, path, k.relative(path))
 	if err != nil {
@@ -337,7 +338,8 @@ func (k *Kind[T]) ReadContent(path string) (tree.Content, error) {
 // recovers from the raw frontmatter of a node file at path that does not parse, and none for one
 // that parses, whose Aliases ReadContent returns. A file nodefile.ReadRegularFile refuses gives none, as
 // for ReadContent. A file that cannot be read otherwise fails with a *tree.Error naming path as it
-// was given. The file is read through the Kind's FS (WithFS).
+// was given, which wraps fs.ErrNotExist for a file gone since the load, so tree.Tree.Claimant finds
+// no claim in it. The file is read through the Kind's FS (WithFS).
 func (k *Kind[T]) RecoverAliases(path string) ([]string, error) {
 	data, err := k.fsys.ReadRegularFile(path)
 	if isRefusedRead(err) {

@@ -1215,6 +1215,57 @@ func TestHeal_MisplacedIssues_MovesEachToTheRootItBelongsIn(t *testing.T) {
 	}
 }
 
+// linkFile gives the file from, below root, the second name to, as a move between roots does
+// before it removes the old name, skipping the test where the file system has no hard links.
+func linkFile(t *testing.T, root string, from string, to string) {
+	t.Helper()
+	target := filepath.Join(root, filepath.FromSlash(to))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.Link(filepath.Join(root, filepath.FromSlash(from)), target); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+}
+
+func TestHealAndRun_MoveStoppedAfterItsLink_MovesNothingAndReportsBothNames(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		from    string
+		to      string
+	}{
+		{"a close", issueFile(""), issues + "task.md", issuesClosed + "task.md"},
+		{"a reopen", doneIssueFile(""), issuesClosed + "task.md", issues + "task.md"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := newRepo(t)
+			writeFiles(t, root, map[string]string{".capcom/config.yaml": closedRootConfig, test.from: test.content})
+			linkFile(t, root, test.from, test.to)
+
+			moves, err := check.Heal(openStore(t, root))
+			problems := runCheck(t, root)
+
+			if err != nil || len(moves) != 0 {
+				t.Errorf("Heal = %+v, %v; want no move: the pair is the user's to settle", moves, err)
+			}
+			want := []string{issuesClosed + "task.md:0:duplicate", issues + "task.md:0:duplicate"}
+			if got := locations(t, problems); !reflect.DeepEqual(got, want) {
+				t.Fatalf("problems = %v, want %v", got, want)
+			}
+			for _, problem := range problems {
+				if !strings.Contains(problem.Message, "the same file as") ||
+					strings.Contains(problem.Message, "left out") {
+					t.Errorf("message = %q, want it to name the second name and leave nothing out", problem.Message)
+				}
+			}
+			assertFile(t, root, test.from, true)
+			assertFile(t, root, test.to, true)
+		})
+	}
+}
+
 func TestHeal_NothingToMove_MovesNothing(t *testing.T) {
 	tests := []struct {
 		name  string

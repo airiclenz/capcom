@@ -31,25 +31,46 @@ func DuplicateIDDirectoryError(dir, id string) *Error {
 	return &Error{Path: dir, Err: &invalidIDDirectoryError{name: id, reason: duplicateReason}}
 }
 
-// readContentFacts returns the FileFact of every node, in the same order, each node read with
+// contentFacts is what readContentFacts read of the walked nodes.
+type contentFacts struct {
+	// nodes are the nodes still present, in walk order.
+	nodes []Node
+	// facts holds the FileFact of each of nodes, in the same order.
+	facts []FileFact
+	// rejected are the problems of the aliases CheckAliases rejects in the files that parse, in
+	// node order.
+	rejected Errors
+	// failures holds the error content returned for a node whose read failed, by its index in
+	// nodes.
+	failures map[int]error
+	// isGoneMet reports whether some node's read found its file gone.
+	isGoneMet bool
+}
+
+// readContentFacts returns the nodes still present and the FileFact of each, each node read with
 // content. A node that parses has its Aliases set, and its fact claims the ones CheckAliases
 // passes; one with an alias CheckAliases rejects is unusable. A node that does not parse keeps nil
 // Aliases, and its fact claims the recovered aliases CheckAliases passes, their problems left
-// unreported. It returns the problems of the aliases CheckAliases rejects in the files that parse,
-// in node order, each naming the node by noun, and the error content returned for each node, by
-// index; a node whose read failed claims its id alone. A nil content reads none and leaves every
-// fact UnreadFile. nodeRoots holds the root of each node, its fact's Root.
-func readContentFacts(
-	nodes []Node,
-	nodeRoots []string,
-	noun string,
-	content ContentFunc,
-) ([]FileFact, Errors, map[int]error) {
-	facts := make([]FileFact, 0, len(nodes))
-	var rejected Errors
-	failures := map[int]error{}
-	for i := range nodes {
-		node := &nodes[i]
+// unreported, each rejected alias of a file that parses a problem naming the node by noun. A node
+// whose read fails with an error wrapping fs.ErrNotExist is gone since its directory was read,
+// moved to another root or removed by another session: it is left out, and so is every node below
+// it, unread, unless a node of the same id is still present, so no node is left below a parent the
+// tree does not hold. A node whose read failed otherwise claims its id alone. A nil content reads
+// none, keeps every node and leaves every fact UnreadFile. nodeRoots holds the root of each node,
+// its fact's Root. nodes are in walk order, each parent before the nodes below it.
+func readContentFacts(nodes []Node, nodeRoots []string, noun string, content ContentFunc) contentFacts {
+	read := contentFacts{
+		nodes:    make([]Node, 0, len(nodes)),
+		facts:    make([]FileFact, 0, len(nodes)),
+		failures: map[int]error{},
+	}
+	presentIDs := map[string]bool{}
+	goneIDs := map[string]bool{}
+	for i, node := range nodes {
+		if goneIDs[node.ParentID] && !presentIDs[node.ParentID] {
+			goneIDs[node.ID] = true
+			continue
+		}
 		fact := FileFact{
 			Key:      node.Path,
 			ID:       node.ID,
@@ -60,26 +81,30 @@ func readContentFacts(
 			IsUsable: true,
 			Origin:   WalkOrigin,
 		}
-		if content == nil {
-			facts = append(facts, fact)
-			continue
+		if content != nil {
+			nodeContent, err := content(node.Path)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				read.isGoneMet = true
+				goneIDs[node.ID] = true
+				continue
+			case err != nil:
+				read.failures[len(read.facts)] = err
+			default:
+				kept, problems := CheckAliases(node.Path, noun, node.ID, nodeContent.Aliases)
+				fact.Aliases, fact.Parse = kept, nodeContent.Parse
+				fact.IsUsable = nodeContent.IsUsable && len(problems) == 0
+				if nodeContent.Parse == ParsedFile {
+					node.Aliases = nodeContent.Aliases
+					read.rejected = append(read.rejected, problems...)
+				}
+			}
 		}
-		read, err := content(node.Path)
-		if err != nil {
-			failures[i] = err
-			facts = append(facts, fact)
-			continue
-		}
-		kept, problems := CheckAliases(node.Path, noun, node.ID, read.Aliases)
-		fact.Aliases, fact.Parse = kept, read.Parse
-		fact.IsUsable = read.IsUsable && len(problems) == 0
-		if read.Parse == ParsedFile {
-			node.Aliases = read.Aliases
-			rejected = append(rejected, problems...)
-		}
-		facts = append(facts, fact)
+		presentIDs[node.ID] = true
+		read.nodes = append(read.nodes, node)
+		read.facts = append(read.facts, fact)
 	}
-	return facts, rejected, failures
+	return read
 }
 
 // ClaimOnlyFacts is the one builder of the facts of the files a walk refuses that still claim
@@ -259,9 +284,11 @@ type Claim struct {
 //
 // A file whose path is except is skipped; "" skips none. Below an orphan directory, the files
 // ListOrphanFiles lists are searched: one that is not a regular file holds its id alone and is
-// never read. recover may be nil, which skips step 4. It reports false when no file holds name. An
-// AliasFunc error comes back unchanged, and so does the first failure ListOrphanFiles reports for
-// an orphan directory.
+// never read. recover may be nil, which skips step 4. It reports false when no file holds name. A
+// file gone since the load, moved to another root or removed by another session, holds no name by
+// its aliases: an AliasFunc error wrapping fs.ErrNotExist is no failure. Any other AliasFunc error
+// comes back unchanged, and so does the first failure ListOrphanFiles reports for an orphan
+// directory.
 func (t *Tree) Claimant(name string, except string, recover AliasFunc) (Claim, bool, error) {
 	if claim, found := t.liveClaim(name, except); found {
 		return claim, true, nil
@@ -418,12 +445,16 @@ func unparsedClaimOf(path string, err error) (Claim, bool, error) {
 }
 
 // holdsAlias reports whether aliases reads name among the Aliases of the file at path. A nil
-// aliases reads none.
+// aliases reads none, and so does one failing with an error wrapping fs.ErrNotExist: the file is
+// gone since the tree was loaded, moved to another root or removed by another session.
 func holdsAlias(aliases AliasFunc, path string, name string) (bool, error) {
 	if aliases == nil {
 		return false, nil
 	}
 	names, err := aliases(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}

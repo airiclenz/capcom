@@ -27,7 +27,8 @@ const hiddenPrefix = "."
 const rootParentID = ""
 
 // AliasFunc returns the Aliases recorded in the node file at path. Its error is returned from
-// Load unchanged, so it should name the file itself.
+// Load unchanged, so it should name the file itself; one wrapping fs.ErrNotExist instead says the
+// file is gone, which Load leaves out.
 type AliasFunc func(path string) ([]string, error)
 
 // Content is what a ContentFunc reads of one node file.
@@ -44,7 +45,8 @@ type Content struct {
 }
 
 // ContentFunc reads the node file at path for LoadContent. Its error is returned from LoadContent
-// unchanged, so it should name the file itself.
+// unchanged, so it should name the file itself; one wrapping fs.ErrNotExist instead says the file
+// is gone, which LoadContent leaves out.
 type ContentFunc func(path string) (Content, error)
 
 // Node is one node of a Tree. Its fields are read-only.
@@ -92,6 +94,19 @@ type Tree struct {
 	// orphanDirs are the Paths of the ErrOrphanDirectory problems Load reported that lie under no
 	// other such directory, ordered by path.
 	orphanDirs []string
+	// linkedCopies are the node files the walk left out as a second name of a file it kept.
+	linkedCopies []LinkedCopy
+}
+
+// LinkedCopy is a node file the walk left out because it is the same file, by their Lstats, as
+// another node file of its id that the walk kept: one file under two names, as a move between roots
+// (nodefile.MoveFileExclusive) leaves it for an instant after its link and before its removal, and
+// for good when it is killed in between.
+type LinkedCopy struct {
+	// Node is the node file left out.
+	Node Node
+	// Of is the path of the node file the walk kept, which Node is another name of.
+	Of string
 }
 
 // Load reads the tree stored across roots, as Walk walks them; roots holds at least one directory,
@@ -115,7 +130,12 @@ type Tree struct {
 // directory at the mirrored path in every root, whichever root holds the file. LeftOut
 // returns the node files left out for a repeated id. A directory that cannot be read or Lstat and
 // an AliasFunc error stop the load and return no tree; the AliasFunc error comes back unchanged. A
-// child directory gone since its parent was read walks as empty.
+// child directory gone since its parent was read walks as empty. A node file gone since its
+// directory was read, its AliasFunc failing with an error wrapping fs.ErrNotExist because another
+// session moved it to another root or removed it, is no problem and no failure: Load walks and
+// reads the tree once more, so a file moved to another root is found there, and a file the second
+// read finds gone too is left out with every node below it, unless a node of the same id is still
+// in the tree.
 //
 // aliases is called for every node file, one left out for a repeated id or below one included. Such
 // a file's aliases are checked as any other file's and never mapped; one that a kept file also
@@ -199,38 +219,59 @@ func load(
 	aliases AliasFunc,
 	workers int,
 ) (*Tree, error) {
+	loaded, isGoneMet, err := loadOnce(fsys, roots, noun, content, aliases, workers)
+	if isGoneMet {
+		// A node file went between the walk and its read, most likely moved to another root by
+		// another session: a second walk finds it where it went.
+		loaded, _, err = loadOnce(fsys, roots, noun, content, aliases, workers)
+	}
+	return loaded, err
+}
+
+// loadOnce is one walk and read of load, which also reports whether a node file was found gone
+// at its read (readContentFacts).
+func loadOnce(
+	fsys nodefile.FS,
+	roots []string,
+	noun string,
+	content ContentFunc,
+	aliases AliasFunc,
+	workers int,
+) (*Tree, bool, error) {
 	walker, err := walkTree(fsys, roots)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	nodes, problems := walker.nodes, walker.problems
-	prereadContent := preread(nodes, content, workers)
-	facts, rejected, failures := readContentFacts(nodes, walker.nodeRoots, noun, prereadContent)
+	problems := walker.problems
+	prereadContent := preread(walker.nodes, content, workers)
+	read := readContentFacts(walker.nodes, walker.nodeRoots, noun, prereadContent)
+	nodes, facts := read.nodes, read.facts
 	facts = append(facts, claimOnlyFacts(fsys, problems, noun, content)...)
 	membership := DecideMembership(facts)
 	repeatedDirs := mirroredDirs(membership.RepeatedIDDirs, roots)
 	dirProblems, err := repeatedIDDirProblems(fsys, repeatedDirs)
 	if err != nil {
-		return nil, err
+		return nil, read.isGoneMet, err
 	}
-	if err := firstAliasFailure(membership, failures); err != nil {
-		return nil, err
+	if err := firstAliasFailure(membership, read.failures); err != nil {
+		return nil, read.isGoneMet, err
 	}
 
 	tree := newTree(roots, aliases, nodes, facts, membership)
 	tree.fsys = fsys
+	tree.linkedCopies = walker.linkedCopies
 	// Appended in this order, a file's repeated id comes before its rejected aliases, and those
 	// before its alias conflicts, once the problems are sorted by path.
 	problems = append(problems, conflictErrors(membership.IDConflicts)...)
 	problems = append(problems, dirProblems...)
-	problems = append(problems, rejected...)
+	problems = append(problems, read.rejected...)
 	problems = append(problems, conflictErrors(membership.AliasConflicts)...)
 	if len(problems) > 0 {
 		sort.SliceStable(problems, func(i, j int) bool { return problems[i].Path < problems[j].Path })
 		tree.orphanDirs = outermostOrphanDirs(problems)
-		return tree, problems
+		return tree, read.isGoneMet, problems
 	}
-	return tree, nil
+	return tree, read.isGoneMet, nil
 }
 
 // contentRead is what a ContentFunc returned for one node file.
@@ -375,6 +416,13 @@ func (t *Tree) Nodes() []Node {
 // file of a repeated id lists as an unusable claim.
 func (t *Tree) LeftOut() []Node {
 	return append([]Node(nil), t.leftOut...)
+}
+
+// LinkedCopies returns the node files the walk left out as a second name of a node file it kept, in
+// walk order. Neither Nodes nor LeftOut holds them, and no problem names them: a reader sees the
+// node once, under the name kept. A caller that must not hide them, capcom check, reads them here.
+func (t *Tree) LinkedCopies() []LinkedCopy {
+	return append([]LinkedCopy(nil), t.linkedCopies...)
 }
 
 // ChildrenOf returns the nodes directly below the node id, ordered by id; id "" returns the
