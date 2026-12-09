@@ -3,6 +3,7 @@ title: Keep closed issues in .capcom/issues-closed/, moved automatically on clos
 status: open
 type: feature
 priority: 2
+plan: 2026-12-09 - 00 - closed-issues-dir-plan
 created: 2026-12-09T13:16:38Z
 ---
 
