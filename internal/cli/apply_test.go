@@ -446,6 +446,39 @@ func TestApply_ClosedRootInUse_WriteThenClose_WarnsAtTheMovedPath(t *testing.T) 
 	}
 }
 
+func TestApply_ClosedRootInUse_LogDroppingCommentsThenClose_WarnsAtTheMovedPath(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "applied", args: []string{"apply", applyFile}},
+		{name: "dry run", args: []string{"apply", applyFile, "--dry-run"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := newClosedRootApplyStore(t)
+			writeIssueFiles(t, root, map[string]string{
+				"other.md": readIssue("Other", "open", "# a reviewer's comment\n", "\nThe other.\n"),
+			})
+			writeApplyFile(t, root, "- op: log\n  id: other\n  text: found the cause\n"+closeTwo)
+
+			stdout, stderr, exitCode := runCLI(t, root, test.args...)
+
+			if exitCode != ExitOK || stderr != "" {
+				t.Fatalf("exit = %d, stderr = %q; want 0 and nothing on stderr", exitCode, stderr)
+			}
+			want := "warning: .capcom/issues-closed/other.md: frontmatter comments are not kept; " +
+				"capcom writes frontmatter in canonical form"
+			if !strings.Contains(stdout, want) {
+				t.Errorf("stdout = %q; want it to contain %q", stdout, want)
+			}
+			if stale := ".capcom/issues/"; strings.Contains(stdout, stale) {
+				t.Errorf("stdout = %q; want no warning naming a path below %q", stdout, stale)
+			}
+		})
+	}
+}
+
 func TestApply_ClosedRootInUse_FailingThirdOperation_MovesNeither(t *testing.T) {
 	root := newClosedRootApplyStore(t)
 	writeApplyFile(t, root, closeTwo+"- op: update\n  id: no-such-issue\n  priority: 1\n")

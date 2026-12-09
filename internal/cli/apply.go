@@ -269,11 +269,16 @@ func (a *app) commitBatch(overlay *stage.Overlay, outcome batch.Outcome) error {
 // git conflict marker a written file holds as overlay stages it (app.conflictMarkerWarnings), so a
 // dry run warns of it too. Each names, and the marker check reads, the file at the path it has
 // once the whole batch ran, which a later close of the batch may have moved to the closed issues'
-// root. It adds the frontmatter comments the writes dropped to the write warnings.
+// root. It adds the frontmatter comments the writes dropped to the write warnings, each naming the
+// file at that path too.
 func (a *app) batchWarnings(overlay *stage.Overlay, outcome batch.Outcome) []string {
 	finalPaths := make(map[string]string, len(outcome.Results))
 	for _, result := range outcome.Results {
 		finalPaths[result.ID] = result.Path
+	}
+	movedTo := make(map[string]string, len(outcome.Results))
+	for _, result := range outcome.Results {
+		movedTo[result.Path] = finalPaths[result.ID]
 	}
 	var warnings []string
 	addOnce := func(found ...string) {
@@ -291,7 +296,7 @@ func (a *app) batchWarnings(overlay *stage.Overlay, outcome batch.Outcome) []str
 		path := finalPaths[result.ID]
 		addOnce(missingPlanWarnings(path, result.MissingPlan)...)
 		addOnce(a.conflictMarkerWarnings(overlay.ReadRegularFile, path)...)
-		a.warnDroppedComments(result.Effects)
+		a.warnDroppedCommentsAt(result.Effects, movedTo)
 	}
 	return warnings
 }

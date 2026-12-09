@@ -119,7 +119,17 @@ func (a *app) noteKindWrite(kind idKind, ids ...string) {
 // warnDroppedComments adds droppedCommentsWarning to the command's write warnings for each file
 // whose frontmatter comments the write dropped, and nothing when it dropped none.
 func (a *app) warnDroppedComments(effects nodestore.Effects) {
+	a.warnDroppedCommentsAt(effects, nil)
+}
+
+// warnDroppedCommentsAt is warnDroppedComments naming each file at the path movedTo maps it to,
+// where it maps it: a file a later write of the same batch moved, such as a close to the closed
+// issues' root, is named where it ends up.
+func (a *app) warnDroppedCommentsAt(effects nodestore.Effects, movedTo map[string]string) {
 	for _, path := range effects.DroppedComments.Paths() {
+		if moved, isMoved := movedTo[path]; isMoved {
+			path = moved
+		}
 		a.writeWarnings = append(a.writeWarnings, fmt.Sprintf(droppedCommentsWarning, path))
 	}
 }
