@@ -3,6 +3,7 @@ title: Test agenteval reading issues from both roots
 status: open
 type: task
 priority: 3
+plan: 2026-12-09 - 01 - pre-release-fixes-plan
 created: 2026-12-09T17:18:22Z
 ---
 
