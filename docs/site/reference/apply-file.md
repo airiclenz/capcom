@@ -41,7 +41,12 @@ the commands:
 - `standing` and `no-standing` cannot be combined.
 - A `close` without `status` moves the Issue to the first status of the `done` category; a `status`
   it gives must be in the `done` or `dropped` category. Closing an Issue that is already Closed
-  fails the batch.
+  fails the batch. From store format 7 a `close` moves the Issue's file to
+  `.capcom/issues-closed/`, as `capcom close` does (see
+  [Closed issues](file-format.md#closed-issues)).
+- A write that would leave a key the store's format does not hold yet, such as `standing: true`
+  below format 5, fails the batch, as the command fails; raise the format with `capcom upgrade`
+  first.
 - A key given twice in one entry, or a key the operation does not take, is refused. So is a key
   given under both its names, `label` with `labels` or `dep` with `deps`: the refusal names both.
 
@@ -80,8 +85,10 @@ A file that changed on disk while the batch ran fails the batch the same way, wi
 and a file that appeared where the batch creates one fails it with `exists`.
 
 The warnings of the writes come once each, as their commands give them: an Issue created with no
-body, say. A [Tree lock](../concepts/tree-locks.md) held by another session warns once for the
-whole batch, and only after the batch is written, unless every Issue the batch writes is the one
+body, say, or a body that holds a git conflict marker line, which warns once per marker as
+`capcom check` words it (`<path>:<line>: git conflict marker "<<<<<<< HEAD"; resolve the conflict
+and delete the markers`), on a dry run too. A [Tree lock](../concepts/tree-locks.md) held by
+another session warns once for the whole batch, and only after the batch is written, unless every Issue the batch writes is the one
 the lock is held for. A batch applied from the lock's
 [holder process](../concepts/tree-locks.md#the-holder-process) adds no lock warning and renews
 the lock's heartbeat.

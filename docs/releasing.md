@@ -75,7 +75,10 @@ Keep the notes file outside the repository, so it never dirties the tree the gat
 - `dist [--src DIR] [--out DIR]` cross-builds linux, darwin and windows on amd64 and arm64 into
   `capcom_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) plus `SHA256SUMS`, by default under
   `dist/` (ignored by git). The archives are byte-identical across runs over the same commit.
-  `publish` runs the same build itself, in a fresh clone at the tag.
+  `--out` is emptied first, so `dist` refuses, before it deletes anything, an `--out` that is the
+  source tree, holds it or lies inside it; the default `<src>/dist` is the one exception. Use
+  `<src>/dist` or a directory outside the tree. `publish` runs the same build itself, in a fresh
+  clone at the tag.
 - `status [vX.Y.Z] [--json]` is read-only apart from fetching origin. It exits 0 when the gate
   clears and 1 when it is blocked or a check could not run, printing its report either way.
 - `prepare vX.Y.Z` commits `chore(release): cut vX.Y.Z`, which inserts `## [X.Y.Z] - <today>` in
@@ -114,7 +117,10 @@ release is done too, the gate is not consulted at all.
 
 You never tag. `VERSION` holds a bare `X.Y.Z` and the tag is `v` + VERSION: when a push to `main`
 changes `VERSION`, the `tag-on-version-bump` workflow creates the annotated tag on that commit.
-`publish` waits for it.
+`publish` waits for it, looking at origin's tags until the tag appears or `--tag-timeout` passes.
+One or two failed looks in a row are polled through; a third fails the step with
+`list origin's tags: <error>`. A wait that times out after a failed look names that error. Either
+way, check the workflow's run for the push, then run `publish` again.
 
 ## Resuming a failed publish
 

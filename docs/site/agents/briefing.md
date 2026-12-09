@@ -52,12 +52,12 @@ Section by section:
     [holder process](../concepts/tree-locks.md#the-holder-process), so it is this session's own:
     its capcom writes stay silent and renew the heartbeat, and `capcom lock touch`, `release` and
     `check` need no token.
-
-  A store whose `config.yaml` declares no doing status leaves `capcom start` out of these lines,
-  since `capcom start` cannot claim an Issue there.
   - `invalid`: its lock record does not parse, so `capcom lock acquire` fails; ask the user before
     `capcom lock break` frees it.
   - `unreadable`: its lock record cannot be read; ask the user before editing the worktree.
+
+  A store whose `config.yaml` declares no doing status leaves `capcom start` out of these lines,
+  since `capcom start` cannot claim an Issue there.
 
   A record a removed linked worktree left behind is orphaned: it holds no lock, and it is listed
   after the held locks as `<key>: free (orphaned record of a removed worktree)`, not counted.
@@ -94,7 +94,8 @@ People can run it too: it is a quick answer to "where were we?" when coming back
 ## It never fails
 
 `capcom prime` is built to run unattended in a hook, so it always exits 0. A part it cannot read
-becomes a `warning:` line and the rest of the Briefing is still printed. A store written by a newer
+becomes a `warning:` line, printed before the Briefing, and the rest of the Briefing is still
+printed. A store written by a newer
 capcom than the one installed is reported the same way, as one `warning: store:` line, where every
 other command fails.
 
@@ -114,6 +115,10 @@ with kind `prime`. Its `data` holds:
 | `check_problems` | the number of problems `capcom check` finds |
 
 The Elsewhere entries sit in the envelope's top-level `elsewhere` array, as for every command.
+
+`capcom prime --additional-context` prints the plain-text Briefing wrapped in one JSON object,
+`{"additionalContext": "<text>"}`, the shape a GitHub Copilot `sessionStart` hook reads (see
+[GitHub Copilot hooks](agent-setup.md#github-copilot-hooks)). It cannot be combined with `--json`.
 
 ## Next
 

@@ -78,8 +78,11 @@ one list per group: `closed`, `filed`, `status_changed`, `log`, `notes_added`, `
 `capcom upgrade` gives kind `upgrade` with `data` an object: `from` and `to` (the store format
 config.yaml declared before and after the run, the same when it changed nothing), `changed` (`true`
 when it raised the format) and `adds`, one item per format it added, each with `format` and `adds`
-(what that format brings), `[]` when it changed nothing. `agents` is `refreshed` when the run
-rewrote a capcom block that the raise left out of date, and absent otherwise.
+(what that format brings), `[]` when it changed nothing. `moved` lists the ids of the closed Issues
+a raise to format 7 moved to `.capcom/issues-closed/`, `[]` when none, and `gitattributes` is
+`true` when the run added the merge driver line for that root to `.gitattributes`. `agents` is
+`refreshed` when the run rewrote a capcom block that the raise left out of date, and absent
+otherwise. A `.gitattributes` the run could not read or write is one of the `warnings`.
 
 `capcom export --html` gives kind `export` with `data` an object: `dir` (the absolute directory
 the site was written to) and `pages` (the number of HTML pages written, the `.capcom-export` marker
@@ -149,6 +152,13 @@ In plain text each warning is a `warning:` line printed before the command's res
 `head` or `tail` pipeline neither hides nor splits it; `elsewhere:` lines and a partial result's
 failure come after the result.
 
+At store format 7, `capcom check` reports each Issue it moves to the right root as a warning,
+`moved: <id> -> <path>`, so its `data` stays the list of problems; a merge it resolves adds a
+`merged: <id> -> <path>` warning and a hint to stage and commit (see
+[Closed issues](file-format.md#closed-issues)). A command that moves an Issue between roots, such
+as `close`, `reopen` or `upgrade`, warns of a Note whose refs it could not check and of an emptied
+directory it could not remove.
+
 A file capcom cannot read (a bad issue file, say) is reported as a warning by every command that
 reads the store, until it is fixed; the rest of the store stays usable. How each problem with a
 file is worded and located is described under
@@ -171,6 +181,10 @@ A command that fails on part of its work keeps its own `kind` and sets both `dat
 $ capcom close nosuch --reason x --json
 {"schema":1,"kind":"close","data":[{"id":"nosuch","outcome":"not_found","now_ready":[]}],"error":{"code":"not_found","message":"id \"nosuch\" not found","hint":"capcom search <text>"},"elsewhere":[],"warnings":[]}
 ```
+
+`capcom show` and `capcom know show` do the same, with one id or several: they keep kind `issue` or
+`note`, `data` lists the Issues or Notes found (`[]` when none is), and `error` reports the ids that
+named nothing.
 
 A refusal of a status rule is `invalid`; closing or claiming a Standing Parent, say:
 

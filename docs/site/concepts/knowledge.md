@@ -45,6 +45,11 @@ path: .capcom/knowledge/auth/token-refresh.md
 etag: 78cca05e38ddee8c
 ```
 
+`--body <text>` gives the new Note its markdown body, taken literally; `--body-file <path>` reads it
+from a file instead (`-` reads standard input). On `capcom know update`, `--body` replaces the whole
+body, and `--body-append` adds to it. See [`capcom know add`](../reference/cli/capcom_know_add.md)
+and [`capcom know update`](../reference/cli/capcom_know_update.md).
+
 Notes are meant to be edited by hand as well as through capcom. After a hand edit, run
 `capcom check` to validate the files and `capcom fmt` to put them back in canonical form. The
 scripted path is `capcom know update`, `know mv` and `know rm`, which take `--if-match <etag>` so
@@ -233,7 +238,7 @@ repository's own rule wins.
 Two Labels mark a seeded Note:
 
 ```yaml
-labels: [seed:baseline, seed-text:0.17.0:92fb654fbd39]
+labels: [seed:baseline, seed-text:<version>:<hash>]
 ```
 
 `seed:<root id>` says the Note came from the base set. `seed-text:<version>:<hash>` holds the

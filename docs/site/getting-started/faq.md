@@ -39,14 +39,25 @@ code, that an agent opens one at a time with `capcom know tree` and `capcom know
 instead of reading one huge instructions file. Each Note names the files and symbols it talks
 about, and `capcom know verify` flags a Note whose files or symbols are gone. An agent's own
 memory stays private to one machine; Knowledge is shared by everyone who clones the repository.
-See [Knowledge](../concepts/knowledge.md).
+`capcom know seed` gives you a starting set: rules that hold in any repository, on secrets,
+destructive actions and what done means. See [Knowledge](../concepts/knowledge.md).
+
+## Where do closed issues go?
+
+Closing an Issue moves its file to the same path under `.capcom/issues-closed/`, and reopening it
+moves the file back, so `.capcom/issues/` holds only the open work. This holds from store format
+7, which `capcom init` creates. An older store keeps closed Issues in `.capcom/issues/` until
+`capcom upgrade` raises it to format 7, which moves them. See
+[Closed](../concepts/issues.md#closed).
 
 ## Can two agents work in the same repository at once?
 
 Yes. An agent claims the working tree with `capcom start <id>` while it works an Issue, or with
 `capcom lock acquire` for other edits, and every other session sees who holds the Tree lock, why
-and since when. Each git worktree has its own lock, so agents can work side by side in separate
-worktrees. See [Tree locks](../concepts/tree-locks.md).
+and since when. The holder's own capcom writes keep the lock fresh; a write from another session
+still lands but warns, so that agent knows to ask the user before writing more. Each git worktree
+has its own lock, so agents can work side by side in separate worktrees. See
+[Tree locks](../concepts/tree-locks.md).
 
 ## Does capcom need a server, an account or a database?
 
@@ -63,8 +74,11 @@ without a conflict. Run `capcom check` after a merge. See
 
 ## Can CI check the issue files?
 
-Yes. `capcom check` reports problems as `path:line: message` and `capcom fmt --check` reports
-files out of canonical form; both exit non-zero on a problem and write nothing.
+Yes. `capcom check` reports problems as `path:line: message`, `capcom fmt --check` reports
+files out of canonical form, and `capcom agents --check` reports a stale capcom block in
+`AGENTS.md`. Each exits non-zero on a problem. The two `--check` commands write nothing;
+`capcom check` writes only to put an Issue file in the folder its status calls for, after a hand
+edit or a merge left it in the wrong one, and prints a line for each.
 
 ## Will a capcom upgrade break my scripts or my store?
 

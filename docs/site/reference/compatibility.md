@@ -1,6 +1,6 @@
 ---
 title: "Compatibility"
-description: "What capcom keeps stable from one release to the next: the store files, the --json and --kv output, the exit codes and error codes, and how something stable is retired. Each promise names the test that holds it."
+description: "What capcom keeps stable from one release to the next, each promise with the test that holds it: the store files and store formats, the --json and --kv output, the exit codes and error codes, and how something stable is retired."
 sidebar: { order: 5 }
 ---
 
@@ -27,8 +27,34 @@ The files under `.capcom/` are described in the [File format](file-format.md) re
   than the binary reads fails every command with `store format <n> is newer than this capcom reads`,
   except `capcom prime`, which reports it as a warning and exits 0. Test:
   `TestFormatFixture_NewerFormatRefused`.
+- **A store keeps its layout until it is raised.** Below format 7 every Issue stays under
+  `.capcom/issues/`, closed ones included; from format 7 a close moves the file to
+  `.capcom/issues-closed/`. Raising a store to format 7 moves its closed Issues for you. Tests:
+  `TestFormatFixture_Close_LandsInTheRootOfTheFormat`,
+  `TestUpgrade_AcrossFormatSeven_MovesEveryClosedIssueToTheClosedRoot`.
 - **The CHANGELOG names each format bump** (policy): the new format, what it adds, and that earlier
   releases cannot read a store raised to it.
+
+### Store formats
+
+Each store format adds to the one before it. A capcom release that reads at most format
+`n - 1` refuses a store at format `n`, so raise a shared store only once everyone who works on it
+runs a capcom that reads the new format. `capcom upgrade` prints which releases can no longer read
+the store.
+
+| Format | Adds |
+| --- | --- |
+| 1 | The first format: Issue files, Note files and `config.yaml`. A store without a `format` key is at format 1. |
+| 2 | The `related` key in Issue files. |
+| 3 | The `retired` and `superseded-by` keys in Note files. |
+| 4 | The `agents.guides` key in `config.yaml`. |
+| 5 | The `standing` key in Issue files. |
+| 6 | The `agents.file` key in `config.yaml`. |
+| 7 | Closed Issues live in `.capcom/issues-closed/`. |
+
+`capcom init` creates stores at format 7, so a release that reads at most format 6 refuses a store
+made by a current `capcom init`. An existing store stays at the format its `config.yaml` declares
+until you run `capcom upgrade`.
 
 ## JSON and KV output
 

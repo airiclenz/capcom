@@ -105,6 +105,14 @@ file has. The same id in both roots, which a merge can leave behind, is a `dupli
 like any other, both files left out, and check never resolves it: keep one file, carry over what
 the other adds, and delete the other.
 
+A move links the file under its new name before it removes the old one, so for a moment one file
+sits in both roots under two names. Commands read it as one issue, not as a duplicate id, and an
+issue whose file another session moves or removes while a command reads the store is read again
+once at its new place, or else left out with the issues below it. A move that stopped between its
+link and its remove leaves both names behind: `capcom check` reports each name as a `duplicate id`
+problem (`duplicate id "<id>": the same file as <other>, under a second name, ...`) and moves
+neither. Remove the name in the root the issue's status does not belong in.
+
 One such case check does resolve, while the merge is still in progress. A close on one branch and an
 edit of the same issue on the other leave it in both roots when git does not pair the close's move
 as a rename: git stops on a modify/delete conflict and keeps the edited copy at the old path,
@@ -546,8 +554,14 @@ holds but is rarely the answer, such as a decision record's rejected options. `c
 leaves out a background Note and every Note below it unless `--background` is given, and starts
 from a background Note named directly; `--background` and `--retired` are independent.
 `capcom know show`, `capcom know show --with-children` and `capcom know search` treat it like any
-other Note. The Managed block in AGENTS.md leaves out a background top-level Note. Every other
-Label is free-form and has no effect on what capcom does.
+other Note. The Managed block in AGENTS.md leaves out a background top-level Note.
+
+Two more Labels mark a Note that `capcom know seed` added from the base set capcom ships (see
+[The base set](../concepts/knowledge.md#the-base-set-know-seed)): `seed:<root id>`, the id of the
+set's root Note, and `seed-text:<version>:<hash>`, the capcom version that wrote the Note and a
+12-digit hash of its title and body. `capcom know seed` reads them to tell a Note still as it was
+seeded from one that was edited, and `capcom check` warns of a seeded Note capcom now ships a newer
+text for. Every other Label is free-form and has no effect on what capcom does.
 
 Notes may be edited by hand, in any editor, or changed through capcom's write verbs (ADR 0010).
 `capcom check` and `capcom fmt --check` are the validators of a hand edit: `check` reports a file

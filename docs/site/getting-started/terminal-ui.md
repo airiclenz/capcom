@@ -166,6 +166,13 @@ described under [The state file](../reference/file-format.md#the-state-file).
 On the Ready and Issues tabs the Statuses line up in one column and the priorities in another, at
 every depth of the Tree, so they stay put as you scroll.
 
+### Priority colours
+
+Each priority has its own colour, in every row that shows it and in the detail header: P0 red and
+bold, P1 amber, P2 (the default) in the terminal's own colour, P3 muted and P4 dimmer still. Under
+`NO_COLOR` nothing is coloured and P0 stays bold. The colours can be changed per priority in the
+[Theme](#theme).
+
 Both trees open collapsed to the top level. Selecting an id, from the command line or by following
 a link, expands its ancestors; a hidden one (a Closed Issue, a Retired or Background Note) shows
 muted, with its ancestors, for as long as it stays selected.

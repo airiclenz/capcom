@@ -107,6 +107,19 @@ The Id is the file name without `.md`, and it is never written inside the file. 
 takes an Id also accepts an Alias or a prefix that matches exactly one Id, so `capcom show sess`
 finds `session-refresh` when nothing else starts with `sess`.
 
+An Id that breaks a rule is refused, and the message names the rule it broke:
+
+```console
+$ capcom create --id one-two-three-four-five --title "Too long"
+capcom: invalid id "one-two-three-four-five": 5 words, at most 4
+hint: capcom create --help
+```
+
+The other rules read `upper-case letter "X"; ids are lower-case`,
+`character "_" not allowed; use a-z, 0-9 and hyphens`,
+`empty word; join words with single hyphens` (a leading, trailing or doubled hyphen) and
+`longer than 40 characters`. See [Ids](../reference/file-format.md#ids).
+
 ## Alias
 
 An **Alias** is a former Id that still resolves to its Issue, kept so that old citations in
@@ -136,6 +149,31 @@ created: 2026-10-13T18:54:28Z
 An Issue may have any number of Aliases, and no Id may reuse one. Imports use them too: an Issue
 brought over from another tracker keeps its old identifier as an Alias (see
 [Migrating from beads](../getting-started/migrating-from-beads.md)).
+
+## Find and read an Issue
+
+`capcom show <id>` prints an Issue in full: its fields, its body and its Log. Two flags print
+less:
+
+- `--brief` prints the fields only, without the body and the Log.
+- `--section <heading>` prints the fields and only the body sections you name, so
+  `capcom show login-copy --section acceptance` reads its `## Acceptance` section alone. The
+  heading matches without regard to case or its `#` marks, and the flag repeats.
+
+`capcom list <id>...` answers the status of several Ids in one call, one line each, closed Issues
+included. An Id no Issue has prints `not found`, so the same call tells you whether an Id is still
+free:
+
+```console
+$ capcom list login-copy rate-limit
+login-copy  done  P2  Reword the login errors
+rate-limit  not found
+```
+
+`capcom search <word>...` finds Issues by the words of their title and body, and by the words of
+their Id, its parts between hyphens; a hit on the Id alone ranks last. See
+[`capcom show`](../reference/cli/capcom_show.md), [`capcom list`](../reference/cli/capcom_list.md)
+and [`capcom search`](../reference/cli/capcom_search.md).
 
 ## Status and Status category
 
@@ -248,6 +286,12 @@ you: keep one file, carry over what the other adds, and delete the other. The on
 merge still in progress that git stopped on a Close on one branch and an edit on the other: there
 check merges the two copies itself (see
 [Check the store after a merge](branches-and-merging.md#check-the-store-after-a-merge)).
+
+A move links the file into its new directory, then removes the old name. A command that reads the
+store while another session closes, reopens or removes an Issue does not fail: a file that went
+away while it read is read again once, or else left out. A move that stopped between its two
+steps leaves one file under both names; `capcom check` reports it as `duplicate id "<id>": the same file as <other>, under a second name`,
+moves neither, and asks you to remove the name in the directory its status does not belong in.
 
 This holds from store format 7, the format `capcom init` creates. A store at format 6 or below keeps
 every Issue under `.capcom/issues/`; `capcom upgrade` raises it to format 7 and moves every Closed

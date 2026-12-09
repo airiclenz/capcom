@@ -16,8 +16,8 @@ merge driver for the Log.
 ## Elsewhere
 
 An **Elsewhere** entry is a change to an Issue that exists on another local branch, another
-worktree's branch or a remote-tracking branch, but not on the current branch. `capcom ready` and
-`capcom prime` report these beside their result, and never merge them in:
+worktree's branch or a remote-tracking branch, but not on the current branch. `capcom show`,
+`list`, `ready`, `next` and `prime` report these beside their result, and never merge them in:
 
 ```console
 $ capcom ready
@@ -32,8 +32,11 @@ neither of which `main` has yet. The first line is a warning not to start work s
 already taken. Each entry says whether the branch `added`, modified or `removed` the Issue file
 since it split from the current branch; for a modified file, it gives the Status on that branch.
 An Issue file the branch moved between `.capcom/issues/` and `.capcom/issues-closed/`, as close and
-reopen do from store format 7, is one modified file at its new path, and no change at all when the
-move left its content as it was, as `capcom upgrade` moves a Closed Issue.
+reopen do from store format 7, is one modified file at its new path with its Status on that branch
+(`db-schema: done on fix-login (unmerged)`), and no change at all when the move left its content
+as it was, as `capcom upgrade` moves a Closed Issue. The scan reads both directories on every
+branch, whatever the current store's format, and so does `capcom recap`: an Issue that moved
+between them inside its range is one Issue.
 
 How the scan works:
 
@@ -48,7 +51,7 @@ How the scan works:
   a node file up to: that change is left out of the report, with a warning in its place,
   `branch <branch>: <path>: file is larger than 1 MiB`.
 
-Pass `--no-elsewhere` to `capcom ready` to leave the report out. In `--json` the entries are a
+Pass `--no-elsewhere` to leave the report out. In `--json` the entries are a
 top-level `"elsewhere"` array beside `"data"`, each with `id`, `branch`, `change`, `path` and, for a
 modified file, `status`.
 
@@ -58,7 +61,9 @@ Two branches that each append to the same Issue's [Log](issues.md#log) add lines
 place, so git's ordinary text merge stops on a conflict. capcom ships a git merge driver,
 `capcom merge-driver`, that merges a Log entry by entry instead: it keeps one side's entries in
 order and merges the other side's new entries in by date. The rest of the file merges as usual,
-and a real conflict outside the Log still stops the merge.
+and a real conflict outside the Log still stops the merge. When git gives it no common
+ancestor, as when both branches closed the same Issue and git did not pair the moves as a rename,
+it still keeps every Log entry outside the conflict hunk, so resolving the hunk loses none.
 
 Turn it on once per repository:
 

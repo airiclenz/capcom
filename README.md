@@ -49,7 +49,8 @@ line naming the command that fixes them, so an agent recovers without guessing.
 - **Issues as markdown files.** One file per issue under `.capcom/issues/`, with a short YAML
   header for status, priority, labels and dependencies. Readable ids you choose
   (`login-timeout-race`). Folders make the hierarchy. Closing an issue moves its file to the same
-  path under `.capcom/issues-closed/`, so `.capcom/issues/` holds only the open work.
+  path under `.capcom/issues-closed/`, so `.capcom/issues/` holds only the open work (store
+  format 7, which `capcom init` creates; `capcom upgrade` raises an older store).
 - **Ready-work queue.** `capcom ready` lists the open, unblocked issues, most urgent first.
 - **Dependencies and links.** Make an issue wait for another, or just link related issues.
   `capcom dep graph` draws the dependencies as a Mermaid flowchart.
@@ -89,7 +90,7 @@ line naming the command that fixes them, so an agent recovers without guessing.
 `capcom ui` opens a full-screen terminal UI to browse and update issues and Notes without
 leaving the terminal.
 
-- **Four tabs:** Ready, Issues (a collapsible tree), Knowledge and Closed (the closed issues,
+- **Four tabs:** Issues (a collapsible tree), Ready, Knowledge and Closed (the closed issues,
   newest first), on keys `1` to `4`, each with its count.
 - **Opens where you left off:** it remembers the tab and selection per worktree;
   `capcom ui closed <id>` opens straight on a tab and an issue.
@@ -103,7 +104,8 @@ leaving the terminal.
 - **Split or stacked layout:** side by side on a wide terminal, stacked on a narrow one; `v` or
   the layout button switches, `<` and `>` move the divider, and the choice is kept.
 - **Live refresh:** changes made by agents or other tools show up within a second.
-- **Dark and light themes,** picked from your terminal, with custom colours.
+- **Dark and light themes,** picked from your terminal, with custom colours. Priorities are
+  coloured by urgency: P0 red, P1 amber.
 - **Tree lock badge** in the status bar shows whether another session is editing.
 
 Full guide: [docs/site/getting-started/terminal-ui.md](docs/site/getting-started/terminal-ui.md).
@@ -202,7 +204,7 @@ capcom lock status --all
 # Knowledge
 capcom know add --id release-steps --title "How a release is cut" --ref docs/releasing.md
 capcom know tree
-capcom know show release-steps code-style   # one Note or several
+capcom know show release-steps code-style   # one Note or several, by id, Alias or title
 capcom know search release
 capcom know verify              # Notes whose files or symbols are gone
 capcom know seed                # add the base set of Notes capcom ships; --dry-run writes nothing
@@ -282,9 +284,9 @@ there is no conflict to resolve by hand
 ([details](docs/site/reference/file-format.md#merge-conflicts-in-the-log)).
 
 **Can CI check the issue files?**
-Yes. `capcom check`, `capcom fmt --check` and `capcom agents --check` fail on problems and
-write nothing. A minimal
-GitHub Actions job:
+Yes. `capcom check`, `capcom fmt --check` and `capcom agents --check` fail on problems. The two
+`--check` commands write nothing; `capcom check` writes only to put an issue file a hand edit or a
+merge left in the wrong folder back in the right one. A minimal GitHub Actions job:
 
 ```yaml
 name: capcom

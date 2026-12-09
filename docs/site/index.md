@@ -59,6 +59,8 @@ output, in the [quick start](getting-started/quickstart.md).
 - [Install](getting-started/install.md): Homebrew, Scoop, winget, `go install` or a release
   archive.
 - [Quick start](getting-started/quickstart.md): from `capcom init` to closing your first Issue.
+- [Terminal UI](getting-started/terminal-ui.md): watch and update the Issues and Knowledge with
+  `capcom ui`.
 - [Migrating from beads](getting-started/migrating-from-beads.md): move a repository off `bd`.
 - [capcom compared](getting-started/comparison.md): capcom next to beads, GitHub Issues, Task
   Master and a `TODO.md`.

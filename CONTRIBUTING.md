@@ -29,7 +29,9 @@ Linux and macOS; the Linux job fails when total coverage drops below `COVERAGE_F
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Its lint job runs `staticcheck` and
 `govulncheck` over `./...` at the versions pinned in its `env` block, the same pins as
 `STATICCHECK_VERSION` and `GOVULNCHECK_VERSION` in the `Makefile`; any staticcheck finding or
-reachable vulnerability fails it, and a release needs CI green. On a machine with little memory,
+reachable vulnerability fails it. Its cross job builds `./cmd/capcom` for the six release targets
+(Linux, macOS and Windows on amd64 and arm64) with `CGO_ENABLED=0`, so every release archive keeps
+building. A release needs CI green. On a machine with little memory,
 such as a Raspberry Pi, test one package at a time with `GOMEMLIMIT=2GiB`
 (`GOMEMLIMIT=2GiB make test PKG=./internal/cli/`), and never run `./...` with `-race` (see
 [`AGENTS.md`](AGENTS.md)).
@@ -70,6 +72,11 @@ p < 0.05 by `benchstat`; like the stress tests, it lives apart from `ci.yml`. Ru
 ```sh
 GOMEMLIMIT=2GiB go test -run='^$' -bench='^BenchmarkLog$' -benchtime=1x ./internal/cli
 ```
+
+The agent eval runs a coding agent against capcom on scripted tasks;
+[`.github/workflows/agent-eval.yml`](.github/workflows/agent-eval.yml) runs it weekly and on
+demand, and never blocks a release. How to run it and read its report is in
+[`docs/agent-eval.md`](docs/agent-eval.md).
 
 ## Conventions and tests
 

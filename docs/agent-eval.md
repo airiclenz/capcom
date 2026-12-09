@@ -105,8 +105,10 @@ done. On Unix the agent runs in a process group of its own: a timeout sends the 
 once the agent has returned, timed out or not, whatever it left running is killed, so nothing it
 started outlives its workspace. That reaches past the agent's group to the shell commands an
 `agenteval agent` loop started, each in a group of its own: the harness names a ledger file in
-`AGENTEVAL_PROCESS_GROUPS` (outside the repo), the loop lists each command's group there, and the
-harness kills every listed group still running, even when the loop ignored SIGTERM. Another agent,
+`AGENTEVAL_PROCESS_GROUPS` (outside the repo), the loop writes each command's pgid there when it
+starts the command and `-<pgid>` once that group has no process left, and the harness kills every
+group whose last line lists it as started, each once, even when the loop ignored SIGTERM. So a pgid
+the system reused for a new group after an earlier one ended is still killed. Another agent,
 such as `claude -p`, gets the variable too but lists nothing, so only its own group is killed. Ctrl-C (or SIGTERM) stops the agent the same way and ends the run
 without judging that task or writing a report; a second Ctrl-C kills the harness at once. An agent that ends with a non-zero exit, or is killed, gets a line saying so at the end of
 its transcript; its exit status never judges the task.
@@ -131,7 +133,10 @@ run by an absolute path to another binary is not. From the call log the report c
 The report goes to `--out`. Its header names the date, the capcom version under test and the agent
 command; one table follows, a row per task in the run's order with its Result (`pass` or `fail`),
 Calls, Failed, Repeated failures, Time and, for a failed task, Why. A totals row counts the passed
-tasks and sums the counts and the time. A rerun to the same `--out` replaces the report.
+tasks and sums the counts and the time. A rerun to the same `--out` replaces the report: the
+harness writes it to a temporary file beside `--out` and renames it into place only once it is
+complete, so a failed write leaves an earlier report intact and no stray file behind. An earlier
+report keeps its file mode; a new one is created 0644.
 
 Beside the report, a directory named after it without its extension, plus `.transcripts`
 (`eval.transcripts/` for `--out eval.md`), holds two files per task, both started afresh by each

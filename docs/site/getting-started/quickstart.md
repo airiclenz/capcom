@@ -84,7 +84,33 @@ It never creates either file. The guides it looks after are the `agents.guides` 
 and [Keeping the block in another file](../agents/managed-block.md#keeping-the-block-in-another-file)
 covers `agents.file`.
 
-## 3. File Issues
+## 3. Add starter Knowledge (optional)
+
+`capcom know seed` adds the base set of Knowledge Notes capcom ships: rules that hold in any
+repository, on secrets, destructive and outward actions, untrusted text and what done means.
+
+```console
+$ capcom know seed
+baseline  added
+baseline-dependencies  added
+baseline-destructive-actions  added
+baseline-done-means-verified  added
+baseline-guards  added
+baseline-outside-repo  added
+baseline-outward-actions  added
+baseline-scope  added
+baseline-secrets  added
+baseline-untrusted-text  added
+baseline-writing-notes  added
+refreshed: AGENTS.md
+```
+
+It never changes a Note that exists, and `--dry-run` prints the same lines without writing. The
+block in `AGENTS.md` lists the top of the Knowledge tree, so capcom refreshes it. Edit the Notes
+to fit your project, or skip this step. [The base set](../concepts/knowledge.md#the-base-set-know-seed)
+has the details.
+
+## 4. File Issues
 
 An Issue's id is a readable slug you choose. Its body says what is wrong or wanted, why, and how
 to tell it is done under `## Acceptance`; `--body-file -` reads it from standard input:
@@ -109,7 +135,7 @@ etag: 2eed913e840b77d8
 
 Without a body, `capcom create` still files the Issue and prints a `warning:` line asking for one.
 
-## 4. Find the next piece of work
+## 5. Find the next piece of work
 
 ```console
 $ capcom ready
@@ -120,7 +146,7 @@ first-task  open  P2  Try capcom  -- unblocks 1
 is missing because it depends on `first-task`; `-- unblocks 1` says that closing `first-task` frees
 one other Issue.
 
-## 5. Record progress
+## 6. Record progress
 
 The Log is the append-only part of an Issue: progress, findings and remarks go there, while the
 body stays the statement of the work.
@@ -132,7 +158,7 @@ path: .capcom/issues/first-task.md
 etag: 8c57c550988a0ccc
 ```
 
-## 6. Close the Issue
+## 7. Close the Issue
 
 ```console
 $ capcom close first-task --reason "capcom works in this repo"
@@ -169,7 +195,7 @@ Install capcom and file the first issue.
 
 The Log entry is dated and attributed to the author git would record for a commit.
 
-## 7. Brief a session
+## 8. Brief a session
 
 `capcom prime` is the briefing an agent reads at the start of a session: the ready work, the
 Issues in progress, the Tree lock holders and the health of the store.
@@ -189,7 +215,7 @@ check: no problems
 With the Claude Code, Codex, apogee or GitHub Copilot hooks installed, every session starts with
 this output.
 
-## 8. Commit
+## 9. Commit
 
 Issues are files, so they are committed like code, together with `AGENTS.md` and each guide
 `capcom agents` added `@AGENTS.md` to:
