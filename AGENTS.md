@@ -62,8 +62,10 @@ Each command's flags are in `capcom <cmd> --help`.
 An issue's body says what is wrong or wanted, why, and how to tell it is done (`## Acceptance`),
 readable on its own; a plan says how and in what order.
 
-Where things are: an issue is `.capcom/issues/<id>.md`, and its children sit in the directory
-`.capcom/issues/<id>/` beside it; Notes follow the same shape under `.capcom/knowledge/`.
+Where things are: an open issue is `.capcom/issues/<id>.md`, and its children sit in the
+directory `.capcom/issues/<id>/` beside it; a closed one sits at the same path under
+`.capcom/issues-closed/`, and close and reopen move it. Notes follow the same shape under
+`.capcom/knowledge/`.
 Prefer capcom commands: a capcom write is already validated, so `capcom check` is for after a
 hand edit or a merge.
 
