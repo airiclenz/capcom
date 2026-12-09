@@ -316,3 +316,58 @@ func TestCompute_UnbornHead_IsEmptyWithoutError(t *testing.T) {
 		t.Errorf("Compute on an unborn HEAD = %+v, %v; want an empty report", report, err)
 	}
 }
+
+func TestCompute_IssueClosedIntoTheClosedRoot_IsOneClosedIssue(t *testing.T) {
+	s := newStore(t)
+	boundary := commit(t, s, map[string]string{
+		"issues/epic.md":       issueFile("Epic", "open", ""),
+		"issues/epic/child.md": issueFile("Child", "open", ""),
+	})
+	commit(t, s, map[string]string{
+		"issues/epic/child.md":        "",
+		"issues-closed/epic/child.md": issueFile("Child", "done", "reason: shipped\n"),
+	})
+
+	report, err := Compute(s, boundary)
+
+	want := Report{
+		Closed: []Entry{{ID: "child", Title: "Child", Status: "done", Reason: "shipped"}},
+	}
+	if err != nil || !reflect.DeepEqual(report, want) {
+		t.Errorf("Compute = %+v, %v;\nwant %+v", report, err, want)
+	}
+}
+
+func TestCompute_ClosedIssueMovedUnchanged_ReportsNothing(t *testing.T) {
+	s := newStore(t)
+	shipped := issueFile("Shipped", "done", "reason: shipped\n")
+	boundary := commit(t, s, map[string]string{"issues/shipped.md": shipped})
+	commit(t, s, map[string]string{
+		"issues/shipped.md":        "",
+		"issues-closed/shipped.md": shipped,
+	})
+
+	report, err := Compute(s, boundary)
+
+	if err != nil || !reflect.DeepEqual(report, Report{}) {
+		t.Errorf("Compute = %+v, %v; want an empty report", report, err)
+	}
+}
+
+func TestCompute_IssueReopenedOutOfTheClosedRoot_IsAStatusChange(t *testing.T) {
+	s := newStore(t)
+	boundary := commit(t, s, map[string]string{
+		"issues-closed/back.md": issueFile("Back", "done", "reason: shipped\n"),
+	})
+	commit(t, s, map[string]string{
+		"issues-closed/back.md": "",
+		"issues/back.md":        issueFile("Back", "open", ""),
+	})
+
+	report, err := Compute(s, boundary)
+
+	want := Report{StatusChanged: []Entry{{ID: "back", Title: "Back", Status: "open"}}}
+	if err != nil || !reflect.DeepEqual(report, want) {
+		t.Errorf("Compute = %+v, %v;\nwant %+v", report, err, want)
+	}
+}

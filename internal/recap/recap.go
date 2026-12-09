@@ -79,9 +79,10 @@ type Report struct {
 }
 
 // Compute reports what changed in the issue and Knowledge trees of s between the commit boundary
-// names and HEAD. Each id counts once: a file moved to another parent keeps its id, and a renamed
-// file is paired with its former id through the aliases its HEAD copy lists. An empty boundary
-// compares HEAD with an empty store, so everything at HEAD is new. An unborn HEAD holds nothing.
+// names and HEAD. Each id counts once: a file moved to another parent or between the open and
+// closed issue roots keeps its id, and a renamed file is paired with its former id through the
+// aliases its HEAD copy lists. An empty boundary compares HEAD with an empty store, so everything
+// at HEAD is new. An unborn HEAD holds nothing.
 // Only files whose content differs between the two snapshots are read, and a file larger than
 // 1 MiB, unreadable or unparsable becomes a warning and is left out. Compute fails with an error
 // wrapping ErrUnknownBoundary when boundary names no commit, and with git's error when git fails.
@@ -107,7 +108,7 @@ func Compute(s *store.Store, boundary string) (Report, error) {
 		before: revision{label: boundary, commit: start},
 		after:  revision{label: headRevision, commit: head},
 	}
-	issuesBefore, issuesAfter, err := c.snapshots(s.IssuesDir())
+	issuesBefore, issuesAfter, err := c.snapshots(s.IssuesDir(), s.IssuesClosedDir())
 	if err != nil {
 		return Report{}, err
 	}
@@ -153,31 +154,36 @@ type computation struct {
 	report Report
 }
 
-// snapshots lists the files below dir in the boundary and at HEAD. A dir outside the worktree,
-// which no pathspec can name, holds no file.
-func (c *computation) snapshots(dir string) (before, after snapshot, err error) {
-	pathspec, isInside := store.RelativePath(c.root, dir)
-	if !isInside {
-		return snapshot{}, snapshot{}, nil
+// snapshots lists the files below dirs in the boundary and at HEAD, each end as one snapshot
+// across every dir. The issue tree passes both of its roots whatever the store's format, since
+// either end may keep closed issues apart, so an issue that moved between them is one id. A dir
+// outside the worktree, which no pathspec can name, holds no file.
+func (c *computation) snapshots(dirs ...string) (before, after snapshot, err error) {
+	before, after = snapshot{}, snapshot{}
+	for _, dir := range dirs {
+		pathspec, isInside := store.RelativePath(c.root, dir)
+		if !isInside {
+			continue
+		}
+		if err := c.list(before, c.before, pathspec); err != nil {
+			return nil, nil, err
+		}
+		if err := c.list(after, c.after, pathspec); err != nil {
+			return nil, nil, err
+		}
 	}
-	before, err = c.list(c.before, pathspec)
-	if err != nil {
-		return nil, nil, err
-	}
-	after, err = c.list(c.after, pathspec)
-	return before, after, err
+	return before, after, nil
 }
 
-// list maps the id of every node file below pathspec in end to its file; a second file with an id
-// already seen gets a warning and is left out.
-func (c *computation) list(end revision, pathspec string) (snapshot, error) {
-	files := snapshot{}
+// list adds to files the id of every node file below pathspec in end, mapped to its file; a file
+// with an id files already holds gets a warning and is left out.
+func (c *computation) list(files snapshot, end revision, pathspec string) error {
 	if end.commit == "" {
-		return files, nil
+		return nil
 	}
 	listed, err := gitx.TreeFiles(c.root, end.commit, pathspec)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, file := range listed {
 		id, isNode := nodeID(pathspec, file.Path)
@@ -190,7 +196,7 @@ func (c *computation) list(end revision, pathspec string) (snapshot, error) {
 		}
 		files[id] = file
 	}
-	return files, nil
+	return nil
 }
 
 // readCopies reads, in one git process, the blob of every file a recap may read: each file at HEAD

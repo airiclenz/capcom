@@ -31,13 +31,17 @@ const (
 	noCommitExit = 1
 )
 
-// Change letters of `diff --name-status`.
+// Change letters of `diff --raw`.
 const (
 	changeAdded    = "A"
 	changeDeleted  = "D"
 	changeModified = "M"
 	changeType     = "T"
 )
+
+// rawHeaderFields is how many space-separated fields open one `diff --raw` record: the two modes,
+// the two object names and the change letter.
+const rawHeaderFields = 5
 
 // ErrBlobTooLarge reports a blob ReadBlobs refused to read because git reported it larger than
 // the caller's limit.
@@ -79,6 +83,11 @@ type FileChange struct {
 	// Path is relative to the worktree root, with forward slashes, as git prints it.
 	Path string
 	Kind ChangeKind
+	// Blob is the object name of the file's content on the side that holds it: the merge base's
+	// for Removed, the branch's for Added and Modified. Two changes with the same Blob hold the
+	// same bytes, so a file Removed at one path and Added at another with the same Blob moved
+	// unchanged.
+	Blob string
 }
 
 // Branches lists the local branches of the repository containing dir, including the ones checked
@@ -179,11 +188,12 @@ func IsAncestor(dir, ancestor, descendant string) (bool, error) {
 }
 
 // ChangedFiles lists the files below pathspecs that branch added, modified or removed since its
-// merge base with base (`git diff base...branch`). Renames are not detected: a renamed file is
-// reported as Removed at its old path and Added at its new one. dir must be the worktree root,
-// since pathspecs and the returned paths are relative to it.
+// merge base with base (`git diff base...branch`), each with the object name of its content.
+// Renames are not detected: a renamed file is reported as Removed at its old path and Added at
+// its new one. dir must be the worktree root, since pathspecs and the returned paths are relative
+// to it.
 func ChangedFiles(dir, base, branch string, pathspecs []string) ([]FileChange, error) {
-	args := []string{"diff", "--name-status", "--no-renames", "-z", base + "..." + branch, "--"}
+	args := []string{"diff", "--raw", "--no-abbrev", "--no-renames", "-z", base + "..." + branch, "--"}
 	output, err := run(dir, append(args, pathspecs...)...)
 	if err != nil {
 		return nil, err
@@ -198,13 +208,32 @@ func ChangedFiles(dir, base, branch string, pathspecs []string) ([]FileChange, e
 	}
 	changes := make([]FileChange, 0, len(fields)/2)
 	for i := 0; i < len(fields); i += 2 {
-		kind, isKnown := changeKind(fields[i])
-		if !isKnown {
-			return nil, fmt.Errorf("git diff in %s: unexpected change %q for %s", dir, fields[i], fields[i+1])
+		change, err := parseRawChange(fields[i], fields[i+1])
+		if err != nil {
+			return nil, fmt.Errorf("git diff in %s: %w", dir, err)
 		}
-		changes = append(changes, FileChange{Path: fields[i+1], Kind: kind})
+		changes = append(changes, change)
 	}
 	return changes, nil
+}
+
+// parseRawChange parses one `diff --raw -z` record: its header, such as
+// ":100644 100644 <old object> <new object> M", and the path it names.
+func parseRawChange(header, filePath string) (FileChange, error) {
+	headerFields := strings.Fields(strings.TrimPrefix(header, ":"))
+	if len(headerFields) != rawHeaderFields {
+		return FileChange{}, fmt.Errorf("unexpected change %q for %s", header, filePath)
+	}
+	letter := headerFields[4]
+	kind, isKnown := changeKind(letter)
+	if !isKnown {
+		return FileChange{}, fmt.Errorf("unexpected change %q for %s", letter, filePath)
+	}
+	blob := headerFields[3]
+	if kind == Removed {
+		blob = headerFields[2]
+	}
+	return FileChange{Path: filePath, Kind: kind, Blob: blob}, nil
 }
 
 // isRemoteHead reports whether ref is refs/remotes/<remote>/HEAD, a remote's default branch
@@ -215,7 +244,7 @@ func isRemoteHead(ref string) bool {
 	return isRemote && hasName && remote != "" && name == remoteHeadName
 }
 
-// changeKind maps a `diff --name-status` letter to its kind.
+// changeKind maps a `diff --raw` change letter to its kind.
 func changeKind(letter string) (ChangeKind, bool) {
 	switch letter {
 	case changeAdded:

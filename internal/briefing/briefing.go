@@ -267,7 +267,8 @@ func (b *Briefing) readHealth(s *store.Store) {
 }
 
 // scanElsewhere sets Elsewhere from a scan of the issue tree on other branches, within the
-// store's Elsewhere window. A store outside its worktree has no pathspec, so nothing is scanned.
+// store's Elsewhere window, below both issue roots whatever the store's format. A store outside its
+// worktree has no pathspec, so nothing is scanned.
 func (b *Briefing) scanElsewhere(s *store.Store, now time.Time) {
 	pathspecs := s.IssuesPathspec()
 	if pathspecs == nil {
@@ -278,6 +279,10 @@ func (b *Briefing) scanElsewhere(s *store.Store, now time.Time) {
 		Pathspecs:    pathspecs,
 		Days:         s.Config.Elsewhere.Days,
 		Now:          now,
+		Roots: elsewhere.Roots{
+			Open:   s.Relative(s.IssuesDir()),
+			Closed: s.Relative(s.IssuesClosedDir()),
+		},
 	})
 	b.Elsewhere = report.Entries
 	for _, warning := range report.Warnings {

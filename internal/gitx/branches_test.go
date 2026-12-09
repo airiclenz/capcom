@@ -212,10 +212,11 @@ func TestChangedFiles_RenameIsRemovedPlusAdded_PathspecLimits(t *testing.T) {
 
 	changes, err := ChangedFiles(root, "HEAD", "refs/heads/topic", []string{"issues"})
 
+	movedBlob := blobOf(t, root, "issues/old-name.md")
 	want := []FileChange{
-		{Path: "issues/edited-one.md", Kind: Modified},
-		{Path: "issues/new-name.md", Kind: Added},
-		{Path: "issues/old-name.md", Kind: Removed},
+		{Path: "issues/edited-one.md", Kind: Modified, Blob: revParse(t, root, "topic:issues/edited-one.md")},
+		{Path: "issues/new-name.md", Kind: Added, Blob: movedBlob},
+		{Path: "issues/old-name.md", Kind: Removed, Blob: movedBlob},
 	}
 	if err != nil || !reflect.DeepEqual(changes, want) {
 		t.Errorf("ChangedFiles = %+v, %v\nwant %+v", changes, err, want)

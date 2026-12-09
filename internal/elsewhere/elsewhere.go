@@ -2,9 +2,11 @@
 // 0004). It reads git only, never fetches and never merges: each local or remote-tracking branch
 // whose tip is recent and that holds commits HEAD lacks contributes one Entry per issue file it
 // added, modified or removed since its merge base with HEAD, except a modified file whose branch
-// copy is larger than 1 MiB, which is never read and gets a warning instead. A remote-tracking
-// branch is as fresh as the last fetch. Branches checked out in other worktrees are local branches
-// too and are scanned like any other; uncommitted changes in other worktrees are not.
+// copy is larger than 1 MiB, which is never read and gets a warning instead. An issue file moved
+// between the open and closed issue roots (Roots) is one modified file, or none when the move left
+// its content as it was. A remote-tracking branch is as fresh as the last fetch. Branches checked
+// out in other worktrees are local branches too and are scanned like any other; uncommitted
+// changes in other worktrees are not.
 package elsewhere
 
 import (
@@ -12,6 +14,7 @@ import (
 	"fmt"
 	"path"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +100,102 @@ type Options struct {
 	Days int
 	// Now is the time the window is measured back from.
 	Now time.Time
+	// Roots are the two issue roots an issue file moves between when it closes or reopens; the
+	// zero value scans Pathspecs as given and pairs nothing.
+	Roots Roots
+}
+
+// Roots names the open and closed issue roots, relative to WorktreeRoot with forward slashes.
+// With both set, a scan reads each pathspec below one root at its mirror below the other too,
+// whatever the store format of HEAD, since another branch may hold an issue in either root. It
+// also counts a file a branch removed below one root and added at the same relative path below the
+// other as one move: dropped when the content is unchanged, as capcom upgrade moves a closed issue,
+// and otherwise one Modified entry at the added path, as close and reopen move one.
+type Roots struct {
+	// Open is the root new issues are created in, e.g. ".capcom/issues".
+	Open string
+	// Closed is the root closed issues live in, e.g. ".capcom/issues-closed".
+	Closed string
+}
+
+// isSet reports whether both roots are named, which is when the scan mirrors and pairs.
+func (r Roots) isSet() bool {
+	return r.Open != "" && r.Closed != ""
+}
+
+// mirror returns the slash path filePath has below the other root, and false for a path below
+// neither root or when the roots are not set.
+func (r Roots) mirror(filePath string) (string, bool) {
+	if !r.isSet() {
+		return "", false
+	}
+	if rest, isBelow := cutRoot(filePath, r.Open); isBelow {
+		return r.Closed + rest, true
+	}
+	if rest, isBelow := cutRoot(filePath, r.Closed); isBelow {
+		return r.Open + rest, true
+	}
+	return "", false
+}
+
+// cutRoot returns the part of filePath after root, "" for root itself and starting with "/"
+// otherwise, and false when filePath does not lie at or below root.
+func cutRoot(filePath, root string) (string, bool) {
+	if filePath == root {
+		return "", true
+	}
+	rest, isBelow := strings.CutPrefix(filePath, root+"/")
+	return "/" + rest, isBelow
+}
+
+// withMirrors returns pathspecs followed by the mirror of each one that has a mirror and is not
+// already listed.
+func (r Roots) withMirrors(pathspecs []string) []string {
+	extended := slices.Clone(pathspecs)
+	for _, pathspec := range pathspecs {
+		if mirrored, hasMirror := r.mirror(pathspec); hasMirror && !slices.Contains(extended, mirrored) {
+			extended = append(extended, mirrored)
+		}
+	}
+	return extended
+}
+
+// joinMoves returns changes, in their order, with each move between the roots joined: a Removed
+// file whose mirror is Added counts once, as a Modified change at the added path, or not at all
+// when both hold the same content.
+func (r Roots) joinMoves(changes []gitx.FileChange) []gitx.FileChange {
+	isAdded := map[string]bool{}
+	for _, change := range changes {
+		if change.Kind == gitx.Added {
+			isAdded[change.Path] = true
+		}
+	}
+
+	// formerBlobs maps the added path of each move to the content the removed path held.
+	formerBlobs := map[string]string{}
+	isMovedAway := map[string]bool{}
+	for _, change := range changes {
+		mirrored, hasMirror := r.mirror(change.Path)
+		if change.Kind == gitx.Removed && hasMirror && isAdded[mirrored] {
+			formerBlobs[mirrored] = change.Blob
+			isMovedAway[change.Path] = true
+		}
+	}
+
+	joined := make([]gitx.FileChange, 0, len(changes))
+	for _, change := range changes {
+		if isMovedAway[change.Path] {
+			continue
+		}
+		if formerBlob, isMovedHere := formerBlobs[change.Path]; isMovedHere {
+			if formerBlob == change.Blob {
+				continue
+			}
+			change.Kind = gitx.Modified
+		}
+		joined = append(joined, change)
+	}
+	return joined
 }
 
 // Report is the outcome of a Scan.
@@ -146,6 +245,7 @@ func Scan(options Options) Report {
 		report.warn("list unmerged branches: %v", err)
 		return report
 	}
+	options.Pathspecs = options.Roots.withMirrors(options.Pathspecs)
 	report.scanBranches(options, report.withoutDuplicates(options.WorktreeRoot, unmerged))
 	return report
 }
@@ -319,7 +419,7 @@ func listChanges(options Options, branch gitx.Branch) *branchScan {
 		scan.found.warn("branch %s: %v", branch.Name, err)
 		return scan
 	}
-	for _, change := range changes {
+	for _, change := range options.Roots.joinMoves(changes) {
 		id, isIssue := issueID(change.Path)
 		if !isIssue {
 			continue

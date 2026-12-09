@@ -1490,6 +1490,36 @@ func TestShow_KVWithDivergedBranch_KeepsStatusLast(t *testing.T) {
 	}
 }
 
+func TestShow_BranchClosedTheIssueIntoTheClosedRoot_ReportsItDoneThere(t *testing.T) {
+	root := newClosedRootLoginStore(t)
+	commitFixtureStore(t, root, "issues")
+	runGit(t, root, "checkout", "-q", "-b", "close-login")
+	mustRun(t, root, "close", "login-flow", "--reason", "shipped")
+	commitFixtureStore(t, root, "close login-flow")
+	runGit(t, root, "checkout", "-q", "-")
+
+	stdout, stderr, exitCode := runCLI(t, root, "show", "login-flow")
+
+	want := "elsewhere: login-flow: done on close-login (unmerged)\n"
+	if exitCode != ExitOK || stderr != "" || !strings.HasSuffix(stdout, want) {
+		t.Errorf("exit = %d stderr = %q\nstdout = %q\nwant it to end with %q", exitCode, stderr, stdout, want)
+	}
+}
+
+func TestList_BranchRanTheUpgradeAcrossFormatSeven_ReportsNoMovedIssue(t *testing.T) {
+	root := copyFixtureStore(t, config.FormatBlockFile)
+	runGit(t, root, "checkout", "-q", "-b", "upgrade")
+	mustRun(t, root, "upgrade", "--format", fmt.Sprint(config.FormatClosedDir))
+	commitFixtureStore(t, root, "upgrade")
+	runGit(t, root, "checkout", "-q", "-")
+
+	stdout, stderr, exitCode := runCLI(t, root, "list")
+
+	if exitCode != ExitOK || stderr != "" || strings.Contains(stdout, "elsewhere") {
+		t.Errorf("exit = %d stderr = %q\nstdout = %q\nwant no elsewhere line", exitCode, stderr, stdout)
+	}
+}
+
 func TestReady_UnbornHead_WarnsAndPrintsTheResult(t *testing.T) {
 	root := newDivergedStore(t)
 	runGit(t, root, "checkout", "-q", "--orphan", "fresh")

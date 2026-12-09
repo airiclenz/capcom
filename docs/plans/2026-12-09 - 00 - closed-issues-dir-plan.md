@@ -313,7 +313,13 @@ upgrade golden and `docs/site/reference/cli/`. Add the closed-root line to the r
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/`
 **Commit:** `feat(upgrade): move closed issues when raising the store to format 7`
 
-## 10. Elsewhere and recap see a move as one issue
+## 10. Elsewhere and recap see a move as one issue — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): re-derived from the assumption that `gitx.ChangedFiles` (kept `--no-renames`) gives what pairing needs: it named no content, so a pure move could not be told from a close; it now runs `git diff --raw --no-abbrev` and each FileChange carries `Blob` (the base's object for Removed, the branch's otherwise); `internal/gitx/branches_test.go`'s rename test now also asserts the blobs (path/kind unchanged)
+NOTES (2026-12-09): re-derived from the assumption that `capcom show` must pass mirrored paths (internal/cli/show.go): `elsewhere.Options` instead carries `Roots{Open, Closed}` and Scan mirrors every pathspec below one root into the other and pairs a Removed/Added mirror into one Modified entry at the added path (dropped when the blobs match); show.go is therefore unchanged, and the roots are filled in by `addElsewhere` (internal/cli/output.go, serving show, list, ready, next) and by `briefing.scanElsewhere` (internal/briefing/briefing.go, `capcom prime`), the two callers of `elsewhere.Scan`, both always passing both roots so the closed root is scanned whatever HEAD's format
+NOTES (2026-12-09): pairing is only between the two roots at the mirrored relative path; a move within one root (`capcom mv`) is still removed plus added, as before
+NOTES (2026-12-09): docs/site/concepts/branches-and-merging.md's Elsewhere section does not yet say that a move between the roots is one change; item 13 (not yet done) owns that page
+NOTES (2026-12-09): internal/elsewhere/elsewhere.go is now ~540 lines (it was 440); the Roots type could move to its own file if the package grows
 
 **What:**
 **Goal:** a close or reopen on another branch is reported by Elsewhere as one change to that issue (its

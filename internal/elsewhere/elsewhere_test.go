@@ -18,8 +18,12 @@ import (
 
 const (
 	issuesPathspec = ".capcom/issues"
+	closedPathspec = ".capcom/issues-closed"
 	scanDays       = 30
 )
+
+// bothRoots are the issue roots of a store that keeps closed issues apart.
+var bothRoots = Roots{Open: issuesPathspec, Closed: closedPathspec}
 
 // issueFile is the content of an issue file with the given status.
 func issueFile(status string) string {
@@ -233,6 +237,120 @@ func TestScan_OversizedBranchCopy_WarnsOnceAndReportsNoEntry(t *testing.T) {
 	wantWarnings := []string{"elsewhere: branch big: .capcom/issues/login-flow.md: file is larger than 1 MiB"}
 	if !reflect.DeepEqual(report.Warnings, wantWarnings) {
 		t.Errorf("warnings = %q, want %q", report.Warnings, wantWarnings)
+	}
+}
+
+// moveOnBranch creates branch from HEAD, moves the file at the slash path from (relative to the
+// worktree root) to the slash path to, writing content into it unless content is empty, commits
+// and checks the previous branch out again.
+func moveOnBranch(t *testing.T, root, branch, from, to, content string) {
+	t.Helper()
+	git(t, root, "checkout", "-q", "-b", branch)
+	target := filepath.Join(root, filepath.FromSlash(to))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	git(t, root, "mv", from, to)
+	if content != "" {
+		if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+	}
+	git(t, root, "commit", "-q", "-a", "-m", "move")
+	git(t, root, "checkout", "-q", "-")
+}
+
+// scanBothRoots runs Scan over pathspecs of root at the current time, with bothRoots.
+func scanBothRoots(root string, pathspecs ...string) Report {
+	return Scan(Options{
+		WorktreeRoot: root,
+		Pathspecs:    pathspecs,
+		Days:         scanDays,
+		Now:          time.Now(),
+		Roots:        bothRoots,
+	})
+}
+
+func TestScan_BranchClosesAnIssueIntoTheClosedRoot_ReportsOneChangeWithItsStatus(t *testing.T) {
+	tests := []struct {
+		name      string
+		pathspecs []string
+	}{
+		{"the open root", []string{issuesPathspec}},
+		{"both roots", []string{issuesPathspec, closedPathspec}},
+		{"the issue file in the open root", []string{issuesPathspec + "/login-flow/session-refresh.md"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := newIssueRepo(t)
+			moveOnBranch(t, root, "fix-login",
+				".capcom/issues/login-flow/session-refresh.md",
+				".capcom/issues-closed/login-flow/session-refresh.md",
+				issueFile("done"))
+
+			report := scanBothRoots(root, tt.pathspecs...)
+
+			want := []Entry{{
+				ID:     "session-refresh",
+				Branch: "fix-login",
+				Change: Modified,
+				Status: "done",
+				Path:   ".capcom/issues-closed/login-flow/session-refresh.md",
+			}}
+			if !reflect.DeepEqual(report.Entries, want) || len(report.Warnings) != 0 {
+				t.Errorf("report = %+v\nwant entries %+v and no warnings", report, want)
+			}
+		})
+	}
+}
+
+func TestScan_BranchReopensAnIssueOutOfTheClosedRoot_ReportsItsStatus(t *testing.T) {
+	root := newRepo(t)
+	commitIssues(t, root, map[string]string{"login-flow.md": issueFile("open")})
+	moveOnBranch(t, root, "close-it", ".capcom/issues/login-flow.md", ".capcom/issues-closed/login-flow.md",
+		issueFile("done"))
+	git(t, root, "merge", "-q", "close-it")
+	moveOnBranch(t, root, "reopen-it", ".capcom/issues-closed/login-flow.md", ".capcom/issues/login-flow.md",
+		issueFile("open"))
+
+	report := scanBothRoots(root, issuesPathspec)
+
+	want := []string{"login-flow: open on reopen-it (unmerged)"}
+	if got := entryLines(report); !reflect.DeepEqual(got, want) || len(report.Warnings) != 0 {
+		t.Errorf("entries = %q, warnings %q\nwant %q and no warnings", got, report.Warnings, want)
+	}
+}
+
+func TestScan_BranchMovesAnIssueUnchanged_ReportsNothing(t *testing.T) {
+	root := newRepo(t)
+	commitIssues(t, root, map[string]string{
+		"shipped.md": issueFile("done"),
+		"pending.md": issueFile("open"),
+	})
+	moveOnBranch(t, root, "upgrade", ".capcom/issues/shipped.md", ".capcom/issues-closed/shipped.md", "")
+
+	report := scanBothRoots(root, issuesPathspec)
+
+	if len(report.Entries) != 0 || len(report.Warnings) != 0 {
+		t.Errorf("report = %+v; want no entries and no warnings", report)
+	}
+}
+
+func TestScan_WithoutRoots_AMoveIsRemovedPlusAdded(t *testing.T) {
+	root := newIssueRepo(t)
+	moveOnBranch(t, root, "fix-login",
+		".capcom/issues/login-flow.md", ".capcom/issues-closed/login-flow.md", issueFile("done"))
+
+	report := Scan(Options{
+		WorktreeRoot: root,
+		Pathspecs:    []string{issuesPathspec, closedPathspec},
+		Days:         scanDays,
+		Now:          time.Now(),
+	})
+
+	want := []string{"login-flow: added on fix-login (unmerged)", "login-flow: removed on fix-login (unmerged)"}
+	if got := entryLines(report); !reflect.DeepEqual(got, want) {
+		t.Errorf("entries = %q\nwant %q", got, want)
 	}
 }
 
