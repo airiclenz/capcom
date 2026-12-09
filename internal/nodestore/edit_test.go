@@ -148,7 +148,7 @@ func TestEdit_Refusals_WriteNothing(t *testing.T) {
 			t.Parallel()
 			issues, path := newEditedIssue(t)
 			if test.content != "" {
-				writeNodeFile(t, issues.dir, editedIssueID+".md", test.content)
+				writeNodeFile(t, issues.roots[0], editedIssueID+".md", test.content)
 			}
 			before := readFile(t, path)
 			isChanged := false
@@ -210,7 +210,7 @@ func TestEdit_FileChangedBeforeTheWrite_FailsWithAConflictAndKeepsTheNewerBytes(
 		t.Run(test.name, func(t *testing.T) {
 			issues, path := newEditedIssue(t)
 			setBeforeRecheck(t, func(string) {
-				writeNodeFile(t, issues.dir, editedIssueID+".md", newer)
+				writeNodeFile(t, issues.roots[0], editedIssueID+".md", newer)
 			})
 			calls := 0
 
@@ -372,7 +372,7 @@ func TestEdit_ConflictBelowFormatTwo_LeavesTheFormatAlone(t *testing.T) {
 	configPath := writeStoreConfig(t, path, formatOne)
 	newer := strings.Replace(canonicalIssue, "title: Fix the parser", "title: Fix the tokenizer", 1)
 	setBeforeRecheck(t, func(string) {
-		writeNodeFile(t, issues.dir, editedIssueID+".md", newer)
+		writeNodeFile(t, issues.roots[0], editedIssueID+".md", newer)
 	})
 
 	written, err := issues.Edit(editedIssueID, "", linkDBSchema("Fix the parser"))

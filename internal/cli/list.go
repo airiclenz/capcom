@@ -13,7 +13,6 @@ import (
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/ops"
 	"github.com/airiclenz/capcom/internal/outline"
-	"github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/tree"
 )
 
@@ -172,14 +171,10 @@ func (a *app) listResult(options *listOptions) (output.Result, error) {
 	if err != nil {
 		return output.Result{}, err
 	}
-	issuesPrefix, isInside := store.RelativePath(a.store.WorktreeRoot, a.store.IssuesDir())
-	if !isInside {
-		issuesPrefix = ""
-	}
 	return output.Result{
 		Kind: "issue-list",
 		Data: issueListData(entries),
-		Text: issueLines(entries, issuesPrefix),
+		Text: issueLines(entries, a.store.IssuesPathspec()),
 	}, nil
 }
 
@@ -204,7 +199,7 @@ func (a *app) listNamedResult(cmd *cobra.Command, args []string) (output.Result,
 			continue
 		}
 		data = append(data, newIssueData(entry))
-		text.WriteString(issueLines([]index.Entry{entry}, ""))
+		text.WriteString(issueLines([]index.Entry{entry}, nil))
 	}
 	return output.Result{Kind: "issue-list", Data: data, Text: text.String()}, nil
 }
@@ -408,7 +403,7 @@ func (a *app) issueOutline(entries []index.Entry, options *listOptions) (*outlin
 
 // add appends the line of row's issue, cutting the children --depth cut and marking a context row.
 func (t *issueTree) add(row outline.Row[index.Entry]) {
-	text := strings.TrimSuffix(issueLines([]index.Entry{row.Entry}, ""), "\n")
+	text := strings.TrimSuffix(issueLines([]index.Entry{row.Entry}, nil), "\n")
 	progress := progressOf(t.tree.Children(row.ID))
 	if progress != nil {
 		text += "  (" + childrenText(progress) + ")"

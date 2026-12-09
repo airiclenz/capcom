@@ -165,7 +165,7 @@ func readyListData(listed []briefing.ReadyItem) []readyData {
 func readyLines(listed []briefing.ReadyItem) string {
 	var text strings.Builder
 	for _, current := range listed {
-		line := strings.TrimSuffix(issueLines([]index.Entry{current.Entry}, ""), "\n")
+		line := strings.TrimSuffix(issueLines([]index.Entry{current.Entry}, nil), "\n")
 		text.WriteString(line)
 		if len(current.Unblocks) > 0 {
 			fmt.Fprintf(&text, "  -- unblocks %d", len(current.Unblocks))

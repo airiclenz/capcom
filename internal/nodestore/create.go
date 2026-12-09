@@ -104,8 +104,10 @@ func (k *Kind[T]) Create(
 }
 
 // newNodePath returns the file of the new node id, below the node parent resolves to or at the top
-// of the tree when parent is "", and the file of that parent node, "" at the top. A parent that
-// does not resolve fails as tree.Resolve does.
+// of the tree when parent is "", and the file of that parent node, "" at the top. The new file is
+// always in the tree's first root, the creation root, below a parent whose file is in another root
+// too, at the mirrored path of the parent's children directory. A parent that does not resolve
+// fails as tree.Resolve does.
 func newNodePath(nodes *tree.Tree, id string, parent string) (string, string, error) {
 	parentNode := tree.Node{}
 	if parent != "" {
@@ -115,7 +117,7 @@ func newNodePath(nodes *tree.Tree, id string, parent string) (string, string, er
 		}
 		parentNode = resolved
 	}
-	path, err := nodes.PathFor(id, parentNode.ID)
+	path, err := nodes.PathIn(nodes.Roots()[0], id, parentNode.ID)
 	if err != nil {
 		return "", "", err
 	}

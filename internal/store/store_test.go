@@ -421,6 +421,30 @@ func TestClosedRootInUse_ByFormat_IsTrueFromTheClosedDirFormat(t *testing.T) {
 	}
 }
 
+func TestIssueRoots_ByFormat_AddsTheClosedRootFromItsFormat(t *testing.T) {
+	tests := []struct {
+		name   string
+		format int
+		want   []string
+	}{
+		{"format 6", config.FormatBlockFile, []string{"/store/issues"}},
+		{"format 7", config.FormatClosedDir, []string{"/store/issues", "/store/issues-closed"}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			store := &Store{Root: "/store", Config: config.Config{Format: testCase.format}}
+			want := make([]string, 0, len(testCase.want))
+			for _, root := range testCase.want {
+				want = append(want, filepath.FromSlash(root))
+			}
+
+			if got := store.IssueRoots(); !reflect.DeepEqual(got, want) {
+				t.Errorf("IssueRoots() at format %d = %q, want %q", testCase.format, got, want)
+			}
+		})
+	}
+}
+
 func TestIssuesPathspec_OutsideTheWorktree_IsNil(t *testing.T) {
 	base := t.TempDir()
 	store := &Store{

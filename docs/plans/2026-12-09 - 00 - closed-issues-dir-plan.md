@@ -145,7 +145,14 @@ directory; `internal/tree/remove.go` `PlanRemove`/`checkChildrenDir` check every
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/tree/`
 **Commit:** `feat(tree): plan moves and relocations across issue roots`
 
-## 4. Read issues from both roots in nodestore and the index
+## 4. Read issues from both roots in nodestore and the index — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): `Store.IssueRoots()` added in internal/store/store.go (a file the item did not list): `IssuesDir`, plus `IssuesClosedDir` when `ClosedRootInUse`; `nodestore.Issues`, the index refresh and `IssuesPathspec` take the roots from it, so the root list is built in one place.
+NOTES (2026-12-09): `Kind.dir` became `Kind.roots`. `newNodePath` calls `PathIn(Roots()[0], ...)`, so a new issue below a closed parent goes to `issues/<parent>/<id>.md`. `isBlockingProblem` also checks an orphan directory at the target's children directory mirrored into every root. `planNoteRefs`, `movedPaths` and `cli` `movedWarnings` rewrite or rename each root's children-dir pair. For the CLI, `nodestore.Moved` gains `ChildrenDirs` (relative `tree.DirRename`s).
+NOTES (2026-12-09): re-derived from the assumption that the index's membership verdict needs only the multi-root walk. At format 7, `internal/index/duplicates.go` sets `FileFact.Root` from the row's path. It also mirrors each repeated id's children directory into both roots before the Lstat (`mirroredDirs`), as `tree.load` does. Without this, a closed issue below a repeated id would not be left out and its directory would not be warned about.
+NOTES (2026-12-09): `list --all` lists issues in path order, which put `issues-closed/` rows before every `issues/` row. That broke the "each child indented below its Parent" contract in `list`'s help. At format 7, `index.issueOrder` (in internal/index/query.go, used by `listIDs` and `loadAllIssues` in internal/index/index.go) sorts a closed file at the path it mirrors under `issues/`, then by path. Below format 7 the order is still `path`, as before.
+NOTES (2026-12-09): `issueLines` takes `issueRoots []string` instead of one prefix and counts depth below whichever root holds the file. Every caller that passed "" now passes nil (context.go, dep_list.go, prime.go, ready.go, search.go, list.go), with no change in behaviour. `listResult` passes `IssuesPathspec()`, which is nil outside the worktree, as the old prefix was "".
+NOTES (2026-12-09): no CHANGELOG entry. No store reaches format 7 yet except through `capcom upgrade`, which at this point only raises the format. The user-facing entry belongs with item 9, as item 1 recorded.
 
 **What:** Recast at the regression check (2026-12-09).
 **Goal:** at format 7, every reader sees issues in both roots: `nodestore.Issues` loads the union,

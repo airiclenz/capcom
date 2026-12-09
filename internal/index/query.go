@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/issue"
@@ -88,12 +89,30 @@ func (x *Index) ListIDs(filter Filter) ([]string, error) {
 
 // listIDs reads the ids ListIDs returns through q.
 func (x *Index) listIDs(q querier, filter Filter) ([]string, error) {
-	query, args := filter.sql()
+	order, orderArgs := x.issueOrder()
+	query, args := filter.sql(order, orderArgs)
 	return x.strings(context.Background(), q, query, args...)
 }
 
-// sql builds the query selecting the ids filter keeps, and its arguments.
-func (f Filter) sql() (string, []any) {
+// issueOrder returns the ORDER BY terms that put the issues rows in tree order, and their
+// arguments: by path, a file below the closed issues' root taken at the path it mirrors below the
+// issues directory, so a closed issue sorts among its open siblings and below its parent; then by
+// path, so the two files of an id held in both roots keep one order. Below the store format that
+// keeps closed issues apart, it is the path alone.
+func (x *Index) issueOrder() (string, []any) {
+	if !x.store.ClosedRootInUse() {
+		return "path", nil
+	}
+	roots := relativeRoots(x.store.WorktreeRoot, x.store.IssueRoots())
+	open, closed := roots[0]+"/", roots[1]+"/"
+	// substr counts characters, not bytes.
+	rest := utf8.RuneCountInString(closed) + 1
+	return "CASE WHEN instr(path, ?) = 1 THEN ? || substr(path, ?) ELSE path END, path", []any{closed, open, rest}
+}
+
+// sql builds the query selecting the ids filter keeps, ordered by order with its arguments
+// orderArgs, and its arguments.
+func (f Filter) sql(order string, orderArgs []any) (string, []any) {
 	conditions := []string{"excluded = 0"}
 	var args []any
 	addIn := func(column string, values []any) {
@@ -144,7 +163,8 @@ func (f Filter) sql() (string, []any) {
 		}
 	}
 
-	query := "SELECT id FROM issues WHERE " + strings.Join(conditions, " AND ") + " ORDER BY path"
+	query := "SELECT id FROM issues WHERE " + strings.Join(conditions, " AND ") + " ORDER BY " + order
+	args = append(args, orderArgs...)
 	if f.Limit > 0 {
 		query += " LIMIT ?"
 		args = append(args, f.Limit)

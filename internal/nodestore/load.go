@@ -2,6 +2,8 @@ package nodestore
 
 import (
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/airiclenz/capcom/internal/tree"
 )
@@ -11,7 +13,7 @@ import (
 // the tree of what it could place. A failure that returns no tree is returned with its files
 // relative to the working tree root.
 func (k *Kind[T]) load() (*tree.Tree, tree.Errors, error) {
-	nodes, err := tree.LoadContentFS(k.fsys, []string{k.dir}, k.codec.Noun, k.ReadContent)
+	nodes, err := tree.LoadContentFS(k.fsys, k.roots, k.codec.Noun, k.ReadContent)
 	if err == nil {
 		return nodes, nil, nil
 	}
@@ -29,14 +31,18 @@ func (k *Kind[T]) load() (*tree.Tree, tree.Errors, error) {
 // triage splits problems by the files a write touches, targets, given relative to the working tree
 // root with forward slashes ("" entries are ignored). A problem blocks the write when it names a
 // target as its file or as the other file of a duplicate, or is an orphan directory where a
-// target's children go; the blocking problems come back as the failure. Every other problem is
-// returned, its paths relative to the working tree root.
+// target's children go, in any root of the tree; the blocking problems come back as the failure.
+// Every other problem is returned, its paths relative to the working tree root.
 func (k *Kind[T]) triage(problems tree.Errors, targets ...string) (tree.Errors, error) {
+	roots := make([]string, 0, len(k.roots))
+	for _, root := range k.roots {
+		roots = append(roots, k.relative(root))
+	}
 	var blocking tree.Errors
 	var rest tree.Errors
 	for _, problem := range problems {
 		relative := k.relativeTreeError(problem)
-		if isBlockingProblem(relative, targets) {
+		if isBlockingProblem(relative, targets, roots) {
 			blocking = append(blocking, relative)
 			continue
 		}
@@ -50,8 +56,9 @@ func (k *Kind[T]) triage(problems tree.Errors, targets ...string) (tree.Errors, 
 
 // isBlockingProblem reports whether problem, its paths relative like targets, concerns one of
 // targets: it is the target's file, the other file of the target's duplicate, or an orphan
-// directory at the target's children directory.
-func isBlockingProblem(problem *tree.Error, targets []string) bool {
+// directory at the target's children directory, or at its mirrored path in another of roots, the
+// roots of the tree relative like targets.
+func isBlockingProblem(problem *tree.Error, targets []string, roots []string) bool {
 	for _, target := range targets {
 		if target == "" {
 			continue
@@ -59,12 +66,31 @@ func isBlockingProblem(problem *tree.Error, targets []string) bool {
 		if problem.Path == target || problem.Other == target {
 			return true
 		}
-		childrenDir := tree.ChildrenDir(target)
-		if errors.Is(problem, tree.ErrOrphanDirectory) && problem.Path == childrenDir {
+		if !errors.Is(problem, tree.ErrOrphanDirectory) {
+			continue
+		}
+		if slices.Contains(mirroredPaths(tree.ChildrenDir(target), roots), problem.Path) {
 			return true
 		}
 	}
 	return false
+}
+
+// mirroredPaths returns path, relative like roots and lying below one of them, at the same place
+// below every root of roots; a path below none of them is returned alone.
+func mirroredPaths(path string, roots []string) []string {
+	for _, root := range roots {
+		rest, isBelow := strings.CutPrefix(path, root+"/")
+		if !isBelow {
+			continue
+		}
+		mirrored := make([]string, 0, len(roots))
+		for _, other := range roots {
+			mirrored = append(mirrored, other+"/"+rest)
+		}
+		return mirrored
+	}
+	return []string{path}
 }
 
 // resolveFailure returns err, a failure of tree.Resolve, with the files of a duplicate's *tree.Error

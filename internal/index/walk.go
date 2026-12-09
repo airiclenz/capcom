@@ -18,12 +18,13 @@ import (
 // the walk and its stat.
 var lstat = os.Lstat
 
-// walkIssues lists the node files of the tree in issuesDir (the issue tree, or the Knowledge
-// tree), in path order, with paths relative to worktreeRoot. It adapts tree.Walk, the one directory
-// walk: each node file is stat'ed for the refresh to compare, and each walk problem — a file whose
+// walkIssues lists the node files of the tree stored across roots (the issue tree, in one root or
+// two, or the Knowledge tree), in path order, with paths relative to worktreeRoot. It adapts
+// tree.Walk, the one directory walk, walking every root in one walk, so a node's parent and an
+// orphan directory are decided across all of them: each node file is stat'ed for the refresh to compare, and each walk problem — a file whose
 // name is not a valid id, an entry that is not a regular file, a node file over 1 MiB, a directory
-// without a valid node file, left out with its whole subtree — is warned about through r. A
-// missing issuesDir is an empty tree. A file gone before its stat is skipped. Every node file the
+// without a valid node file in any root, left out with its whole subtree — is warned about
+// through r. A missing root reads as empty. A file gone before its stat is skipped. Every node file the
 // walk keeps is listed, the ones below a repeated id included: persistMembership leaves those out
 // by the one membership verdict of the refresh. Each is listed with its size and mtime and with
 // the change time and identity changeStamp gives it. A walk or stat failure names its path relative to
@@ -32,11 +33,12 @@ var lstat = os.Lstat
 // builder tree.Load claims through, finds them with content, the ContentFunc of the tree's kind,
 // over the walk problems, without their kind.
 func walkIssues(
-	worktreeRoot, issuesDir string,
+	worktreeRoot string,
+	roots []string,
 	content tree.ContentFunc,
 	r *refresher,
 ) ([]foundFile, []claim, error) {
-	nodes, problems, err := tree.Walk([]string{issuesDir})
+	nodes, problems, err := tree.Walk(roots)
 	if err != nil {
 		return nil, nil, relativePathError(worktreeRoot, err)
 	}

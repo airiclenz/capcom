@@ -75,7 +75,8 @@ func moveDestination(args []string, parent string, isReparented bool) (nodestore
 
 // movedWarnings renders problems, the tree problems a move returned, as warnings once the move has
 // been applied, leaving out every problem the index refresh already warned about. A path inside
-// the moved node's children directory is renamed to where that file now lives, in problems and in
+// the moved node's children directory, in any root of its tree, is renamed to where that file now
+// lives, in problems and in
 // indexWarnings alike, so no warning names a file by a path that no longer exists. indexWarnings
 // are renamed copies of the index refresh's warnings, to be rendered in place of them; the
 // report itself is left as it is.
@@ -89,18 +90,27 @@ func (a *app) movedWarnings(
 			warned = append(warned, problem)
 		}
 	}
-	oldDir := tree.ChildrenDir(moved.OldPath) + "/"
-	newDir := tree.ChildrenDir(moved.Path) + "/"
 	indexWarnings = make([]diagnose.Finding, 0, len(a.indexReport.Warnings))
 	for _, warning := range a.indexReport.Warnings {
-		warning.Path = movedPath(warning.Path, oldDir, newDir)
+		warning.Path = movedPathIn(warning.Path, moved.ChildrenDirs)
 		indexWarnings = append(indexWarnings, warning)
 	}
 	for _, problem := range warned {
-		problem.Path = movedPath(problem.Path, oldDir, newDir)
-		problem.Other = movedPath(problem.Other, oldDir, newDir)
+		problem.Path = movedPathIn(problem.Path, moved.ChildrenDirs)
+		problem.Other = movedPathIn(problem.Other, moved.ChildrenDirs)
 	}
 	return indexWarnings, treeProblemWarnings(warned)
+}
+
+// movedPathIn returns path renamed by the first of dirs, a moved node's children directories in
+// every root with forward slashes, that it lies inside, or path unchanged when it lies inside none.
+func movedPathIn(path string, dirs []tree.DirRename) string {
+	for _, dir := range dirs {
+		if moved := movedPath(path, dir.Old+"/", dir.New+"/"); moved != path {
+			return moved
+		}
+	}
+	return path
 }
 
 // movedPath returns path with its leading oldDir replaced by newDir, or path unchanged when it

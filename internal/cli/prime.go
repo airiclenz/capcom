@@ -186,7 +186,7 @@ func renderBriefing(
 		data.ReadyUnplanned = addCappedList(&text, "ready, unplanned", work.ReadyUnplanned)
 		data.Doing = issueListData(work.Doing)
 		fmt.Fprintf(&text, "doing: %d\n", len(work.Doing))
-		text.WriteString(indentLines(issueLines(work.Doing, "")))
+		text.WriteString(indentLines(issueLines(work.Doing, nil)))
 	}
 	if overview := composed.LockOverview; overview != nil {
 		data.Locks, data.Worktree = addLocks(&text, *overview, composed.HasDoingStatus, now, ancestry)
@@ -233,7 +233,7 @@ func addCappedList(text *strings.Builder, heading string, entries []index.Entry)
 	if len(shown) < len(entries) {
 		fmt.Fprintf(text, ", first %d shown", len(shown))
 	}
-	text.WriteString("\n" + indentLines(issueLines(shown, "")))
+	text.WriteString("\n" + indentLines(issueLines(shown, nil)))
 	return &primeListData{Count: len(entries), Issues: issueListData(shown)}
 }
 

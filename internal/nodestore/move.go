@@ -3,7 +3,6 @@ package nodestore
 import (
 	"errors"
 
-	"github.com/airiclenz/capcom/internal/knowledge"
 	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/tree"
 )
@@ -28,6 +27,10 @@ type Moved struct {
 	OldID string
 	// OldPath is the node file before the move.
 	OldPath string
+	// ChildrenDirs are the node's children directory in every root of its tree, before and after
+	// the move, relative to the working tree root with forward slashes, in the order of the roots,
+	// whether or not the directory exists there: a file inside one now lives below its New.
+	ChildrenDirs []tree.DirRename
 	// Unread are the files of other nodes that do not parse, so the references in them to the
 	// moved node could not be checked and were left as they are.
 	Unread []string
@@ -142,6 +145,7 @@ func (k *Kind[T]) Move(ref string, to Destination, ifMatch string) (Moved, tree.
 		OldID:   node.ID,
 		OldPath: k.relative(node.Path),
 	}
+	moved.ChildrenDirs = k.movedDirs(move)
 	moved.Unread = k.movedPaths(move, move.unread)
 	moved.UnreadNotes = k.movedPaths(move, move.unreadNotes)
 	moved.RefsRewritten = k.movedPaths(move, move.refsRewritten)
@@ -157,19 +161,28 @@ func (k *Kind[T]) Move(ref string, to Destination, ifMatch string) (Moved, tree.
 
 // movedPaths returns paths, files the plan of move read, relative to the working tree root with
 // forward slashes and at where each lives after the move: a file inside the moved node's children
-// directory is named below its new one. It returns nil for no paths.
+// directory, in any root, is named below its new one. It returns nil for no paths.
 func (k *Kind[T]) movedPaths(move *nodeMove, paths []string) []string {
 	if len(paths) == 0 {
 		return nil
 	}
-	oldFile, newFile := k.relative(move.Node.Path), k.relative(move.NewPath)
 	relative := make([]string, 0, len(paths))
 	for _, path := range paths {
 		relative = append(relative, k.relative(path))
 	}
 	// A path is moved exactly as a Ref naming it is rewritten.
-	moved, _ := knowledge.RewriteRefs(relative, oldFile, newFile, tree.ChildrenDir(oldFile), tree.ChildrenDir(newFile))
+	moved, _ := k.movedRefs(move.Move, relative)
 	return moved
+}
+
+// movedDirs returns the moved node's children directory in every root of the tree, before and
+// after move, relative to the working tree root with forward slashes, in the order of the roots.
+func (k *Kind[T]) movedDirs(move *nodeMove) []tree.DirRename {
+	dirs := make([]tree.DirRename, 0, len(move.ChildrenDirs))
+	for _, dir := range move.ChildrenDirs {
+		dirs = append(dirs, tree.DirRename{Old: k.relative(dir.Old), New: k.relative(dir.New)})
+	}
+	return dirs
 }
 
 // resolveParent returns the node parent resolves to in nodes, or the zero node, the top of the

@@ -130,14 +130,21 @@ func (s *Store) ClosedRootInUse() bool {
 	return s.Config.Format >= config.FormatClosedDir
 }
 
-// IssuesPathspec returns the git pathspec of the whole issue tree: IssuesDir relative to
-// WorktreeRoot, with forward slashes, followed by IssuesClosedDir the same way when ClosedRootInUse.
-// It returns nil when the issue tree lies outside the worktree, where no pathspec can name it.
-func (s *Store) IssuesPathspec() []string {
+// IssueRoots returns the directories the issue tree is stored across: IssuesDir, where new issues
+// are created, followed by IssuesClosedDir when ClosedRootInUse.
+func (s *Store) IssueRoots() []string {
 	roots := []string{s.IssuesDir()}
 	if s.ClosedRootInUse() {
 		roots = append(roots, s.IssuesClosedDir())
 	}
+	return roots
+}
+
+// IssuesPathspec returns the git pathspec of the whole issue tree: IssuesDir relative to
+// WorktreeRoot, with forward slashes, followed by IssuesClosedDir the same way when ClosedRootInUse.
+// It returns nil when the issue tree lies outside the worktree, where no pathspec can name it.
+func (s *Store) IssuesPathspec() []string {
+	roots := s.IssueRoots()
 	pathspecs := make([]string, 0, len(roots))
 	for _, root := range roots {
 		relative, isInside := RelativePath(s.WorktreeRoot, root)

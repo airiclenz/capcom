@@ -165,14 +165,13 @@ func (k *Kind[T]) planRename(nodes *tree.Tree, own T, move *nodeMove, rewrites *
 }
 
 // planNoteRefs adds to rewrites the rewrite of every Note file of the store's Knowledge tree whose
-// Refs name move's node file, its children directory or a path below it, recording it in
+// Refs name move's node file, its children directory in any root of the tree or a path below it,
+// recording it in
 // move.refsRewritten. A Note already among rewrites is rewritten from the content planned for it,
 // the moved Note's own file from move.content, which follows the rewrite. A Note that does not
 // parse or cannot be read, and the Knowledge directory when it cannot be walked, join
 // move.unreadNotes; a Note move.unread already lists is skipped.
 func (k *Kind[T]) planNoteRefs(move *nodeMove, rewrites *rewriteSet) {
-	oldFile, newFile := k.relative(move.Node.Path), k.relative(move.NewPath)
-	oldDir, newDir := tree.ChildrenDir(oldFile), tree.ChildrenDir(newFile)
 	// The walk's problems are files it leaves out of the tree, no Notes; the index warns about them.
 	notes, _, err := tree.Walk([]string{k.knowledgeDir})
 	if err != nil {
@@ -193,7 +192,7 @@ func (k *Kind[T]) planNoteRefs(move *nodeMove, rewrites *rewriteSet) {
 			move.unreadNotes = append(move.unreadNotes, note.Path)
 			continue
 		}
-		refs, isRewritten := knowledge.RewriteRefs(parsed.Refs, oldFile, newFile, oldDir, newDir)
+		refs, isRewritten := k.movedRefs(move.Move, parsed.Refs)
 		if !isRewritten {
 			continue
 		}
@@ -205,6 +204,21 @@ func (k *Kind[T]) planNoteRefs(move *nodeMove, rewrites *rewriteSet) {
 		}
 		move.refsRewritten = append(move.refsRewritten, note.Path)
 	}
+}
+
+// movedRefs returns refs with every Ref naming the node file of move, its children directory in any
+// root of the tree or a path below one rewritten to where it lives after the move, as
+// knowledge.RewriteRefs rewrites them root by root, and reports whether any Ref was. refs and the
+// Refs returned are relative to the working tree root with forward slashes.
+func (k *Kind[T]) movedRefs(move *tree.Move, refs []string) ([]string, bool) {
+	oldFile, newFile := k.relative(move.Node.Path), k.relative(move.NewPath)
+	isRewritten := false
+	for _, dir := range move.ChildrenDirs {
+		var isRootRewritten bool
+		refs, isRootRewritten = knowledge.RewriteRefs(refs, oldFile, newFile, k.relative(dir.Old), k.relative(dir.New))
+		isRewritten = isRewritten || isRootRewritten
+	}
+	return refs, isRewritten
 }
 
 // noteContent returns the Note file at path as read from disk and as the move has planned it so

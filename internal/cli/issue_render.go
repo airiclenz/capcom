@@ -76,18 +76,30 @@ func issueListData(entries []index.Entry) []issueData {
 }
 
 // issueLines renders one line per issue, `id  status  P<n>  title`, never wrapped. With
-// issuesPrefix set (the issue tree's directory, relative to the working tree root, with forward
-// slashes) each id is indented two spaces per tree depth.
-func issueLines(entries []index.Entry, issuesPrefix string) string {
+// issueRoots set (the directories the issue tree is stored across, relative to the working tree
+// root, with forward slashes) each id is indented two spaces per tree depth, counted below the root
+// that holds its file.
+func issueLines(entries []index.Entry, issueRoots []string) string {
 	var text strings.Builder
 	for _, entry := range entries {
-		if issuesPrefix != "" {
-			depth := strings.Count(strings.TrimPrefix(entry.Path, issuesPrefix+"/"), "/")
+		if len(issueRoots) > 0 {
+			depth := strings.Count(pathBelowRoot(entry.Path, issueRoots), "/")
 			text.WriteString(strings.Repeat(textIndent, depth))
 		}
 		fmt.Fprintf(&text, "%s  %s  P%d  %s\n", entry.ID, entry.Status, entry.Priority, flatten(entry.Title))
 	}
 	return text.String()
+}
+
+// pathBelowRoot returns path relative to the first of roots it lies below, all with forward
+// slashes, or path unchanged when it lies below none.
+func pathBelowRoot(path string, roots []string) string {
+	for _, root := range roots {
+		if rest, isBelow := strings.CutPrefix(path, root+"/"); isBelow {
+			return rest
+		}
+	}
+	return path
 }
 
 // The statuses of a row of list <id>... whose argument no usable issue answers to.

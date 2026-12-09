@@ -93,8 +93,20 @@ func (x *Index) newRefresher(ctx context.Context, tx *sql.Tx, start time.Time) *
 		issues:       nodestore.IssueReader(x.store.Config),
 		notes:        nodestore.NoteReader(),
 		worktreeRoot: x.store.WorktreeRoot,
+		issueRoots:   relativeRoots(x.store.WorktreeRoot, x.store.IssueRoots()),
 		refreshed:    start.UnixNano(),
 	}
+}
+
+// relativeRoots returns roots relative to worktreeRoot with forward slashes, as the files rows name
+// paths.
+func relativeRoots(worktreeRoot string, roots []string) []string {
+	relative := make([]string, 0, len(roots))
+	for _, root := range roots {
+		path, _ := store.RelativePath(worktreeRoot, root)
+		relative = append(relative, path)
+	}
+	return relative
 }
 
 // readRefresh walks the store and checks, in a deferred read transaction that never takes the write
@@ -205,21 +217,21 @@ func (x *Index) recordReport(report Report, r *refresher) Report {
 	return report
 }
 
-// walkStore lists the node files of the issue tree and then of the Knowledge tree, each in path
-// order and marked with its kind, and keeps on r the claims of the files each walk leaves out,
+// walkStore lists the node files of the issue tree, across every root it is stored in, and then of
+// the Knowledge tree, each in path order and marked with its kind, and keeps on r the claims of the files each walk leaves out,
 // marked with the same kind.
 func walkStore(s *store.Store, r *refresher) ([]foundFile, error) {
 	trees := []struct {
-		dir     string
+		roots   []string
 		kind    string
 		content tree.ContentFunc
 	}{
-		{s.IssuesDir(), kindIssue, contentThrough(s.WorktreeRoot, r.issues)},
-		{s.KnowledgeDir(), kindNote, contentThrough(s.WorktreeRoot, r.notes)},
+		{s.IssueRoots(), kindIssue, contentThrough(s.WorktreeRoot, r.issues)},
+		{[]string{s.KnowledgeDir()}, kindNote, contentThrough(s.WorktreeRoot, r.notes)},
 	}
 	var found []foundFile
 	for _, current := range trees {
-		files, claims, err := walkIssues(s.WorktreeRoot, current.dir, current.content, r)
+		files, claims, err := walkIssues(s.WorktreeRoot, current.roots, current.content, r)
 		if err != nil {
 			return nil, err
 		}
@@ -257,6 +269,10 @@ type refresher struct {
 	notes  nodestore.Reader[knowledge.Note]
 	// worktreeRoot is the working tree root the files rows' paths are relative to.
 	worktreeRoot string
+	// issueRoots are the roots the issue tree is stored across, relative to worktreeRoot with
+	// forward slashes: the issues directory, and the closed issues' directory when the store's
+	// format keeps them apart.
+	issueRoots []string
 	// refreshed is the refresh start, truncated to racyGranularity, in Unix nanoseconds.
 	refreshed int64
 	warnings  []diagnose.Finding

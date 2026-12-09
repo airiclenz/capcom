@@ -151,7 +151,7 @@ func (a *app) contextResult(cmd *cobra.Command, entry index.Entry, isBrief bool)
 
 	issueText := shownResult.Text
 	if isBrief {
-		issueText = issueLines([]index.Entry{entry}, "")
+		issueText = issueLines([]index.Entry{entry}, nil)
 		shownIssue.Body = nil
 	}
 	data := contextData{Issue: shownIssue, Deps: depData.Deps, Dependents: depData.Dependents, Plan: plan, Notes: notes}

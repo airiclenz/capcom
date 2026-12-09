@@ -410,7 +410,8 @@ func (x *Index) loadIssues(q querier, ids []string) (map[string]Entry, error) {
 // the first id between the read of the rows and the read of their lists.
 func (x *Index) loadAllIssues(q querier) ([]Entry, error) {
 	ctx := context.Background()
-	rows, err := q.QueryContext(ctx, issueRowsQuery+` WHERE excluded = 0 ORDER BY path`)
+	order, orderArgs := x.issueOrder()
+	rows, err := q.QueryContext(ctx, issueRowsQuery+` WHERE excluded = 0 ORDER BY `+order, orderArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: read issues: %w", Path(x.store), err)
 	}

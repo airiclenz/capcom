@@ -83,7 +83,7 @@ func (a *app) newSearchCommand() *cobra.Command {
 				Kind:  "search",
 				Match: match,
 				Data:  data,
-				Text:  searchText(match, withExcerpts(issueLines(entries, ""), excerpts)),
+				Text:  searchText(match, withExcerpts(issueLines(entries, nil), excerpts)),
 			})
 		}),
 	}

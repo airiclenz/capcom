@@ -158,7 +158,7 @@ func (s *depSection) add(step issue.WalkStep) {
 	}
 	item := depListItem{issueData: newIssueData(entry), Depth: step.Depth, Via: via}
 
-	row := outlineRow{depth: step.Depth, text: strings.TrimSuffix(issueLines([]index.Entry{entry}, ""), "\n")}
+	row := outlineRow{depth: step.Depth, text: strings.TrimSuffix(issueLines([]index.Entry{entry}, nil), "\n")}
 	if step.IsRepeat && step.ID != s.start {
 		row.text = step.ID + "  " + depSeeAboveLabel
 		item.Repeat = true

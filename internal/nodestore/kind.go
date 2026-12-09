@@ -19,8 +19,9 @@ type Kind[T any] struct {
 	codec Codec[T]
 	// reader is the Kind reader of the kind, through which every node file is read and decoded.
 	reader Reader[T]
-	// dir is the directory that holds the kind's tree.
-	dir string
+	// roots are the directories the kind's tree is stored across, as tree.Load takes them: new
+	// nodes are created in the first.
+	roots []string
 	// knowledgeDir is the directory that holds the store's Knowledge tree, whose Notes' Refs a move
 	// rewrites when they name the moved node file or its children directory.
 	knowledgeDir string
@@ -114,13 +115,13 @@ func (d *CommentDrops) add(path string) {
 	*d += CommentDrops(path)
 }
 
-// Issues returns the node store of the issue tree of s, whose config validates every issue;
-// resolver resolves an argument naming an issue.
+// Issues returns the node store of the issue tree of s, stored across s.IssueRoots, whose config
+// validates every issue; resolver resolves an argument naming an issue.
 func Issues(s *store.Store, resolver Resolver) *Kind[issue.Issue] {
 	return &Kind[issue.Issue]{
 		codec:        issueCodec(s.Config),
 		reader:       IssueReader(s.Config),
-		dir:          s.IssuesDir(),
+		roots:        s.IssueRoots(),
 		knowledgeDir: s.KnowledgeDir(),
 		worktreeRoot: s.WorktreeRoot,
 		relative:     s.Relative,
@@ -138,7 +139,7 @@ func Notes(s *store.Store, resolver Resolver) *Kind[knowledge.Note] {
 	return &Kind[knowledge.Note]{
 		codec:        noteCodec(),
 		reader:       NoteReader(),
-		dir:          s.KnowledgeDir(),
+		roots:        []string{s.KnowledgeDir()},
 		knowledgeDir: s.KnowledgeDir(),
 		worktreeRoot: s.WorktreeRoot,
 		relative:     s.Relative,

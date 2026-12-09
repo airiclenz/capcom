@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/airiclenz/capcom/internal/diagnose"
 	"github.com/airiclenz/capcom/internal/store"
@@ -76,6 +77,9 @@ var refusalNames = map[tree.RefusalReason]string{
 type kindFacts struct {
 	facts   []tree.FileFact
 	isClean map[string]bool
+	// roots are the roots the kind's tree is stored across, as rootsOf gives them: nil for a tree
+	// of one root.
+	roots []string
 }
 
 // persistMembership replaces the stored membership verdicts with tree.DecideMembership's verdicts
@@ -207,10 +211,11 @@ func (r *refresher) warnBelowRepeatedIDs(read kindFacts, membership tree.Members
 		})
 	}
 
-	// The facts' keys are slash paths relative to the working tree root; the dirs are Lstat'ed
-	// on disk.
-	dirs := make([]tree.RepeatedIDDir, len(membership.RepeatedIDDirs))
-	for i, dir := range membership.RepeatedIDDirs {
+	// The facts' keys are slash paths relative to the working tree root; the dirs, each mirrored
+	// into every root of its tree, are Lstat'ed on disk.
+	mirrored := mirroredDirs(membership.RepeatedIDDirs, read.roots)
+	dirs := make([]tree.RepeatedIDDir, len(mirrored))
+	for i, dir := range mirrored {
 		dirs[i] = tree.RepeatedIDDir{Path: filepath.Join(r.worktreeRoot, filepath.FromSlash(dir.Path)), ID: dir.ID}
 	}
 	problems, err := tree.RepeatedIDDirProblems(dirs)
@@ -223,6 +228,52 @@ func (r *refresher) warnBelowRepeatedIDs(read kindFacts, membership tree.Members
 		r.warn(kind, problemPath, 0, problem.Message())
 	}
 	return nil
+}
+
+// mirroredDirs returns dirs, the directories beside the files of a repeated id as slash paths, each
+// followed by its mirrored path below every other of roots, the roots of its tree as slash paths,
+// each path once. A dir with no Root, as in a tree of one root, is returned alone.
+func mirroredDirs(dirs []tree.RepeatedIDDir, roots []string) []tree.RepeatedIDDir {
+	seen := map[string]bool{}
+	mirrored := make([]tree.RepeatedIDDir, 0, len(dirs))
+	add := func(dir tree.RepeatedIDDir) {
+		if !seen[dir.Path] {
+			seen[dir.Path] = true
+			mirrored = append(mirrored, dir)
+		}
+	}
+	for _, dir := range dirs {
+		add(dir)
+		rest, isBelow := strings.CutPrefix(dir.Path, dir.Root+"/")
+		if dir.Root == "" || !isBelow {
+			continue
+		}
+		for _, root := range roots {
+			add(tree.RepeatedIDDir{Path: root + "/" + rest, ID: dir.ID, Root: root})
+		}
+	}
+	return mirrored
+}
+
+// rootsOf returns the roots the tree of kind is stored across, relative to the working tree root
+// with forward slashes, when there are several, and nil for a tree of one root, whose facts carry
+// no Root.
+func (r *refresher) rootsOf(kind string) []string {
+	if kind != kindIssue || len(r.issueRoots) < 2 {
+		return nil
+	}
+	return r.issueRoots
+}
+
+// rootOf returns the one of roots that path, a slash path relative to the working tree root, lies
+// below, or "" when it lies below none of them.
+func rootOf(path string, roots []string) string {
+	for _, root := range roots {
+		if strings.HasPrefix(path, root+"/") {
+			return root
+		}
+	}
+	return ""
 }
 
 // firstCleanClaimant returns the first of claims, a name's claims in DecideMembership's order,
@@ -247,7 +298,7 @@ func (k kindFacts) firstCleanClaimant(claims []tree.NameClaim, key string) (tree
 // parse state: a file the walk refused to read or a node file under an orphan directory, which
 // refuses names and never leaves a file out.
 func (r *refresher) membershipFacts(kind string) (kindFacts, error) {
-	read := kindFacts{isClean: map[string]bool{}}
+	read := kindFacts{isClean: map[string]bool{}, roots: r.rootsOf(kind)}
 	aliasesOf, _, err := namesByPath(r.ctx, r.tx,
 		`SELECT path, alias FROM aliases WHERE kind = ? ORDER BY rowid`, kind)
 	if err != nil {
@@ -279,10 +330,13 @@ func (r *refresher) membershipFacts(kind string) (kindFacts, error) {
 		id := tree.IDOf(file.path)
 		if !file.hasProblems {
 			read.isClean[file.path] = true
-			read.facts = append(read.facts, walkFact(file.path, id, aliasesOf[file.path], tree.ParsedFile))
+			fact := walkFact(file.path, id, aliasesOf[file.path], tree.ParsedFile)
+			fact.Root = rootOf(file.path, read.roots)
+			read.facts = append(read.facts, fact)
 			continue
 		}
 		fact := walkFact(file.path, id, claimedAliases(file.path, claimsOf[file.path]), parseOf[file.path])
+		fact.Root = rootOf(file.path, read.roots)
 		fact.IsUsable = false
 		read.facts = append(read.facts, fact)
 	}
@@ -292,6 +346,7 @@ func (r *refresher) membershipFacts(kind string) (kindFacts, error) {
 		}
 		aliases := claimedAliases(claimPath, claimsOf[claimPath])
 		fact := walkFact(claimPath, tree.IDOf(claimPath), aliases, parseOf[claimPath])
+		fact.Root = rootOf(claimPath, read.roots)
 		fact.Origin = tree.ClaimOnlyOrigin
 		fact.IsUsable = false
 		read.facts = append(read.facts, fact)
