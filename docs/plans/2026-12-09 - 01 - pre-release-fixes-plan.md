@@ -38,7 +38,7 @@ relocation that skips Notes and leaves directories without saying so.
 - 2 (was 3): guard folded (decision: Overlay deferral never recorded, emptiness by `k.fsys.ReadDir`, error via `k.relativeText`)
 - 3 (was 4): guard folded (decision: CHANGELOG notes one warning per moved issue)
 
-## 1. Test agenteval's move-under-parent check across both issue roots
+## 1. Test agenteval's move-under-parent check across both issue roots — ✅ DONE (2026-12-09)
 
 **What:** Test-only. Cover `checkMoveUnderParent` (cmd/agenteval/scenario_shape.go) reading both
 roots: it passes when invoice-pdf was moved under billing and closed, so the file sits at

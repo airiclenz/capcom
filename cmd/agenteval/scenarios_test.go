@@ -488,26 +488,66 @@ func TestMoveUnderParentScenario_JudgesWhatTheAgentLeft(t *testing.T) {
 			script:  [][]string{{"mv", "invoice-pdf", "billing-invoice-pdf"}},
 			wantWhy: "billing/invoice-pdf.md does not exist",
 		},
+		{
+			name: "moves it below billing and closes it",
+			script: [][]string{
+				{"mv", "invoice-pdf", "--parent", "billing"},
+				{"close", "invoice-pdf", "--reason", "Invoices download as PDF"},
+			},
+		},
 	})
 }
 
 func TestMoveUnderParentScenario_AFileLeftAtTheTopFails(t *testing.T) {
-	_, seeded, _ := seedScenario(t, t.TempDir(), "move-under-parent")
-	issuesDir := filepath.Join(seeded.repo, ".capcom", "issues")
-	if err := os.MkdirAll(filepath.Join(issuesDir, "billing"), 0o755); err != nil {
-		t.Fatalf("create billing's children directory: %v", err)
+	tests := []struct {
+		name     string
+		leftRoot string
+		wantWhy  string
+	}{
+		{
+			name:     "left in the issues root",
+			leftRoot: filepath.Join(".capcom", "issues"),
+			wantWhy:  ".capcom/issues/invoice-pdf.md still exists",
+		},
+		{
+			name:     "left in the closed issues root",
+			leftRoot: filepath.Join(".capcom", "issues-closed"),
+			wantWhy:  ".capcom/issues-closed/invoice-pdf.md still exists",
+		},
 	}
-	data, err := os.ReadFile(filepath.Join(issuesDir, "invoice-pdf.md"))
-	if err != nil {
-		t.Fatalf("read invoice-pdf: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(issuesDir, "billing", "invoice-pdf.md"), data, 0o600); err != nil {
-		t.Fatalf("copy invoice-pdf below billing: %v", err)
-	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, seeded, _ := seedScenario(t, t.TempDir(), "move-under-parent")
+			issuesDir := filepath.Join(seeded.repo, ".capcom", "issues")
+			leftDir := filepath.Join(seeded.repo, test.leftRoot)
+			original := filepath.Join(issuesDir, "invoice-pdf.md")
+			data, err := os.ReadFile(original)
+			if err != nil {
+				t.Fatalf("read invoice-pdf: %v", err)
+			}
+			if err := os.MkdirAll(filepath.Join(issuesDir, "billing"), 0o755); err != nil {
+				t.Fatalf("create billing's children directory: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(issuesDir, "billing", "invoice-pdf.md"), data, 0o600); err != nil {
+				t.Fatalf("copy invoice-pdf below billing: %v", err)
+			}
+			if leftDir != issuesDir {
+				if err := os.Remove(original); err != nil {
+					t.Fatalf("remove invoice-pdf from the issues root: %v", err)
+				}
+				if err := os.MkdirAll(leftDir, 0o755); err != nil {
+					t.Fatalf("create %s: %v", test.leftRoot, err)
+				}
+				if err := os.WriteFile(filepath.Join(leftDir, "invoice-pdf.md"), data, 0o600); err != nil {
+					t.Fatalf("leave invoice-pdf in %s: %v", test.leftRoot, err)
+				}
+			}
 
-	verdict := checkMoveUnderParent(seeded.repo, nil)
+			verdict := checkMoveUnderParent(seeded.repo, nil)
 
-	assertVerdict(t, verdict, "invoice-pdf.md still exists")
+			assertVerdict(t, verdict, test.wantWhy)
+		})
+	}
 }
 
 func TestRenameIDScenario_JudgesWhatTheAgentLeft(t *testing.T) {
