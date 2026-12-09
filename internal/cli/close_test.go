@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/airiclenz/capcom/internal/index"
+	"github.com/airiclenz/capcom/internal/nodefile"
 )
 
 // closedPrefix matches the closed time capcom writes: RFC3339 UTC to the second.
@@ -511,5 +512,200 @@ func TestUpdate_FrontmatterComment_WarnsItIsDropped(t *testing.T) {
 		"capcom writes frontmatter in canonical form\n"
 	if exitCode != ExitOK || stderr != "" || !strings.Contains(stdout, want) {
 		t.Errorf("update = %d stderr = %q\nstdout = %q; want the warning %q", exitCode, stderr, stdout, want)
+	}
+}
+
+// The paths of login-flow, child of epic, in each issue root of a newClosedRootLoginStore store.
+const (
+	openLoginPath   = ".capcom/issues/epic/login-flow.md"
+	closedLoginPath = ".capcom/issues-closed/epic/login-flow.md"
+)
+
+// newClosedRootLoginStore creates a store at the closed-root format holding the open epic and its
+// open child login-flow, below .capcom/issues/.
+func newClosedRootLoginStore(t *testing.T) string {
+	t.Helper()
+	return newClosedRootStore(t,
+		map[string]string{
+			"epic.md":            readIssue("Epic", "open", "", ""),
+			"epic/login-flow.md": readIssue("Login flow", "open", "", ""),
+		},
+		nil,
+	)
+}
+
+// assertOnlyAt fails t unless the issue file exists at want, relative to the working tree root
+// with forward slashes, and no longer at gone.
+func assertOnlyAt(t *testing.T, root string, want string, gone string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(want))); err != nil {
+		t.Errorf("%s: %v; want the issue file there", want, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(gone))); !os.IsNotExist(err) {
+		t.Errorf("%s: %v; want it gone", gone, err)
+	}
+}
+
+// closeRecords returns the data records of a close --json envelope.
+func closeRecords(t *testing.T, stdout string) []map[string]any {
+	t.Helper()
+	data, _ := decodeEnvelope(t, stdout)["data"].([]any)
+	records := make([]map[string]any, 0, len(data))
+	for _, item := range data {
+		record, _ := item.(map[string]any)
+		records = append(records, record)
+	}
+	return records
+}
+
+func TestClose_ClosedRootInUse_MovesTheFileAndNamesItsNewPath(t *testing.T) {
+	root := newClosedRootLoginStore(t)
+
+	stdout, stderr, exitCode := runCLI(t, root, "close", "login-flow", "--reason", "shipped", "--json")
+
+	records := closeRecords(t, stdout)
+	if exitCode != ExitOK || stderr != "" || len(records) != 1 {
+		t.Fatalf("exit = %d stderr = %q\nstdout = %q; want one record", exitCode, stderr, stdout)
+	}
+	if records[0]["outcome"] != outcomeClosed || records[0]["path"] != closedLoginPath {
+		t.Errorf("record = %v; want outcome closed at %s", records[0], closedLoginPath)
+	}
+	assertOnlyAt(t, root, closedLoginPath, openLoginPath)
+}
+
+func TestClose_ClosedRootInUse_TextAndKVNameNoPath(t *testing.T) {
+	tests := []struct {
+		name   string
+		format []string
+		want   string
+	}{
+		{name: "text", want: "login-flow  closed\nnow ready: epic\n"},
+		{name: "kv", format: []string{"--kv"}, want: "ID=login-flow\nSTATUS=closed\n"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := newClosedRootLoginStore(t)
+			args := append([]string{"close", "login-flow", "--reason", "shipped"}, test.format...)
+
+			stdout, stderr, exitCode := runCLI(t, root, args...)
+
+			if exitCode != ExitOK || stderr != "" || stdout != test.want {
+				t.Errorf("exit = %d stderr = %q\nstdout = %q\nwant     %q", exitCode, stderr, stdout, test.want)
+			}
+			assertOnlyAt(t, root, closedLoginPath, openLoginPath)
+		})
+	}
+}
+
+func TestClose_ClosedRootInUse_SameIDTwice_ReportsTheSecondAlreadyClosedAtTheNewPath(t *testing.T) {
+	root := newClosedRootLoginStore(t)
+
+	stdout, stderr, exitCode := runCLI(t, root, "close", "login-flow", "login-flow", "--reason", "shipped", "--json")
+
+	records := closeRecords(t, stdout)
+	if exitCode != ExitOK || stderr != "" || len(records) != 2 {
+		t.Fatalf("exit = %d stderr = %q\nstdout = %q; want two records", exitCode, stderr, stdout)
+	}
+	second := records[1]
+	if second["outcome"] != outcomeAlreadyClosed || second["path"] != closedLoginPath ||
+		second["etag"] != records[0]["etag"] {
+		t.Errorf("second record = %v; want already_closed at %s with the first's etag %v",
+			second, closedLoginPath, records[0]["etag"])
+	}
+}
+
+func TestClose_ClosedRootInUse_SameIDTwiceAsText_ExitsZero(t *testing.T) {
+	root := newClosedRootLoginStore(t)
+
+	stdout, stderr, exitCode := runCLI(t, root, "close", "login-flow", "login-flow", "--reason", "shipped")
+
+	want := "login-flow  closed\nlogin-flow  already_closed\nnow ready: epic\n"
+	if exitCode != ExitOK || stderr != "" || stdout != want {
+		t.Errorf("exit = %d stderr = %q\nstdout = %q\nwant     %q", exitCode, stderr, stdout, want)
+	}
+}
+
+func TestClose_ClosedRootInUse_ClosedAndMovedByAnotherSession_ReportsAlreadyClosedThere(t *testing.T) {
+	root := newClosedRootLoginStore(t)
+	closedElsewhere := readIssue("Login flow", "done", "", "")
+	setBeforeCloseEdit(t, func(entry index.Entry) {
+		if err := os.Remove(filepath.Join(root, filepath.FromSlash(entry.Path))); err != nil {
+			t.Fatalf("Remove: %v", err)
+		}
+		writeClosedIssueFiles(t, root, map[string]string{"epic/login-flow.md": closedElsewhere})
+	})
+
+	stdout, stderr, exitCode := runCLI(t, root, "close", "login-flow", "--reason", "shipped", "--json")
+
+	records := closeRecords(t, stdout)
+	if exitCode != ExitOK || stderr != "" || len(records) != 1 {
+		t.Fatalf("exit = %d stderr = %q\nstdout = %q; want one record", exitCode, stderr, stdout)
+	}
+	wantETag := nodefile.ETag([]byte(closedElsewhere))
+	if record := records[0]; record["outcome"] != outcomeAlreadyClosed || record["path"] != closedLoginPath ||
+		record["etag"] != wantETag {
+		t.Errorf("record = %v; want already_closed at %s with etag %s", record, closedLoginPath, wantETag)
+	}
+	if after := readOptionalFile(t, filepath.Join(root, filepath.FromSlash(closedLoginPath))); after != closedElsewhere {
+		t.Errorf("%s = %q; want the file the other session wrote", closedLoginPath, after)
+	}
+}
+
+func TestClose_ClosedRootInUse_FrontmatterComment_WarnsAtTheNewPath(t *testing.T) {
+	root := newClosedRootStore(t, map[string]string{"commented.md": commentedIssue("Commented")}, nil)
+
+	stdout, stderr, exitCode := runCLI(t, root, "close", "commented", "--reason", "fixed")
+
+	want := "warning: .capcom/issues-closed/commented.md: frontmatter comments are not kept; " +
+		"capcom writes frontmatter in canonical form\n"
+	if exitCode != ExitOK || stderr != "" || strings.Count(stdout, want) != 1 {
+		t.Errorf("close = %d stderr = %q\nstdout = %q; want the warning %q once", exitCode, stderr, stdout, want)
+	}
+}
+
+func TestReopen_ClosedRootInUse_MovesTheFileBackAndNamesItsNewPath(t *testing.T) {
+	tests := []struct {
+		name   string
+		format []string
+		want   string
+	}{
+		{name: "text", want: "path: " + openLoginPath + "\n"},
+		{name: "kv", format: []string{"--kv"}, want: "PATH=" + openLoginPath + "\n"},
+		{name: "json", format: []string{"--json"}, want: `"path":"` + openLoginPath + `"`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := newClosedRootStore(t,
+				map[string]string{"epic.md": readIssue("Epic", "open", "", "")},
+				map[string]string{"epic/login-flow.md": readIssue("Login flow", "done", "", "")},
+			)
+			args := append([]string{"reopen", "login-flow", "--reason", "came back"}, test.format...)
+
+			stdout, stderr, exitCode := runCLI(t, root, args...)
+
+			if exitCode != ExitOK || stderr != "" || !strings.Contains(stdout, test.want) {
+				t.Errorf("exit = %d stderr = %q\nstdout = %q; want it to contain %q", exitCode, stderr, stdout, test.want)
+			}
+			assertOnlyAt(t, root, openLoginPath, closedLoginPath)
+		})
+	}
+}
+
+func TestFinish_ClosedRootInUse_MovesTheFileAndFreesTheLock(t *testing.T) {
+	root := newClosedRootStore(t, map[string]string{startIssue + ".md": readyIssue("Login flow", "open", 2, "")}, nil)
+	token := startToken(t, root)
+
+	stdout, stderr, exitCode := runCLI(t, root, "finish", startIssue, "--reason", "shipped", "--token", token, "--json")
+
+	if exitCode != ExitOK || stderr != "" {
+		t.Fatalf("exit = %d stderr = %q\n%s", exitCode, stderr, stdout)
+	}
+	want := `"path":".capcom/issues-closed/login-flow.md"`
+	if !strings.Contains(stdout, want) {
+		t.Errorf("stdout = %q; want it to contain %s", stdout, want)
+	}
+	assertOnlyAt(t, root, ".capcom/issues-closed/login-flow.md", ".capcom/issues/login-flow.md")
+	if record := readOptionalFile(t, lockRecordPath(root)); record != "" {
+		t.Errorf("lock record = %q, want the lock released", record)
 	}
 }

@@ -3,6 +3,9 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -33,7 +36,7 @@ type statusOptions struct {
 
 // closeData is one argument of close in the --json data: the issue it resolved to (the argument
 // itself when it resolved to none) and what closing it did. Path and ETag are set when the issue
-// was found; ETag is the file's etag after the command. NowReady names the todo issues this
+// was found; Path is where the file is after the command, and ETag its etag then. NowReady names the todo issues this
 // argument's close made Ready, given the closes of the arguments before it; it is never null.
 type closeData struct {
 	ID       string   `json:"id"`
@@ -114,10 +117,10 @@ func (a *app) closeResult(args []string, status string, reason string) (output.R
 	var text strings.Builder
 	var messages []string
 	closedAt := time.Now().UTC().Truncate(time.Second)
-	isHandled := map[string]bool{}
+	handledPaths := map[string]string{}
 
 	for _, arg := range args {
-		outcome, failure, err := a.closeOne(closer, arg, status, reason, closedAt, isHandled)
+		outcome, failure, err := a.closeOne(closer, arg, status, reason, closedAt, handledPaths)
 		if err != nil {
 			return output.Result{}, err
 		}
@@ -162,18 +165,21 @@ func (a *app) issueNodes() ([]issue.Node, error) {
 // that moment.
 var beforeCloseEdit func(entry index.Entry)
 
-// closeOne closes the issue arg names through closer, which sets the outcome's NowReady. An issue
-// already Closed, by its index entry or, re-checked on the file read inside the edit, by another
-// session since the index was read, is reported already_closed and left as it is. failure is set
-// when arg names no usable issue or its file cannot be written; err is set only when the index
-// fails, which stops the command.
+// closeOne closes the issue arg names through closer, which sets the outcome's NowReady, and
+// records the path it wrote the issue at in handledPaths, keyed by its id: at a store format that
+// keeps closed issues apart the close moves the file, and the outcome names it where it now is. An
+// issue already Closed, by its index entry, by an earlier argument (handledPaths) or, re-checked
+// on the file read inside the edit, by another session since the index was read, is reported
+// already_closed and left as it is; so is one another session closed and moved to the closed
+// issues' directory since (closedElsewhere). failure is set when arg names no usable issue or its
+// file cannot be written; err is set only when the index fails, which stops the command.
 func (a *app) closeOne(
 	closer *ops.Closer,
 	arg string,
 	status string,
 	reason string,
 	closedAt time.Time,
-	isHandled map[string]bool,
+	handledPaths map[string]string,
 ) (outcome closeData, failure *output.Error, err error) {
 	entry, err := a.issueIndex.Resolve(arg)
 	if err != nil {
@@ -185,7 +191,11 @@ func (a *app) closeOne(
 	}
 
 	outcome = closeData{ID: entry.ID, Path: entry.Path, NowReady: []string{}}
-	if isHandled[entry.ID] || entry.Category.IsClosed() {
+	if path, isHandled := handledPaths[entry.ID]; isHandled {
+		outcome.Path = path
+		return a.alreadyClosed(outcome)
+	}
+	if entry.Category.IsClosed() {
 		return a.alreadyClosed(outcome)
 	}
 	if beforeCloseEdit != nil {
@@ -197,12 +207,16 @@ func (a *app) closeOne(
 	if errors.Is(err, issue.ErrAlreadyClosed) {
 		return a.alreadyClosed(outcome)
 	}
+	if moved, isClosedElsewhere := a.closedElsewhere(outcome, err); isClosedElsewhere {
+		return moved, nil, nil
+	}
 	written, err := a.written(issueIDs, closed.Written, err)
 	if err != nil {
 		return closeData{}, output.AsError(err), nil
 	}
-	isHandled[entry.ID] = true
+	handledPaths[entry.ID] = written.Path
 	outcome.Outcome = outcomeClosed
+	outcome.Path = written.Path
 	outcome.ETag = written.ETag
 	outcome.NowReady = closed.NewlyReady
 	return outcome, nil, nil
@@ -217,6 +231,37 @@ func (a *app) alreadyClosed(outcome closeData) (closeData, *output.Error, error)
 	outcome.Outcome = outcomeAlreadyClosed
 	outcome.ETag = reading.ETag
 	return outcome, nil, nil
+}
+
+// closedElsewhere reports outcome's issue as already_closed at the mirrored path of its file in the
+// closed issues' directory, and whether it did, when closeErr, the failure of its close, came from
+// another session that closed the issue since the index was read and so moved its file there: the
+// store format keeps closed issues apart, the file at outcome.Path is gone, and the file at the
+// mirrored path holds the issue in a closed category. In any other case it reports false.
+func (a *app) closedElsewhere(outcome closeData, closeErr error) (closeData, bool) {
+	if closeErr == nil || !a.store.ClosedRootInUse() {
+		return closeData{}, false
+	}
+	path := a.absoluteIssuePath(outcome.Path)
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		return closeData{}, false
+	}
+	relative, err := filepath.Rel(a.store.IssuesDir(), path)
+	if err != nil || !filepath.IsLocal(relative) {
+		return closeData{}, false
+	}
+	mirrored := a.store.Relative(filepath.Join(a.store.IssuesClosedDir(), relative))
+	reading, err := readNodeFile(a, nodestore.IssueReader(a.store.Config), mirrored)
+	if err != nil {
+		return closeData{}, false
+	}
+	if category, _ := a.store.Config.CategoryOf(reading.Node.Status); !category.IsClosed() {
+		return closeData{}, false
+	}
+	outcome.Outcome = outcomeAlreadyClosed
+	outcome.Path = mirrored
+	outcome.ETag = reading.ETag
+	return outcome, true
 }
 
 // requireReason refuses a close or reopen without a reason: a missing --reason is a usage error, a

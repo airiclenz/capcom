@@ -431,3 +431,61 @@ func TestUIPackage_NeverTakesTheTreeLock(t *testing.T) {
 		}
 	}
 }
+
+// newClosedRootTestStore builds a store as newTestStore does over readyFiles, at the store format
+// that keeps closed issues apart: its config.yaml is raised to that format, and finished, the one
+// closed issue, lies in the closed issues' directory.
+func newClosedRootTestStore(t *testing.T) *testStore {
+	t.Helper()
+	raised, _, err := config.RaiseFormat("config.yaml", []byte(config.DefaultFile), config.FormatClosedDir)
+	if err != nil {
+		t.Fatalf("RaiseFormat: %v", err)
+	}
+	files := map[string]string{"config.yaml": string(raised)}
+	for name, content := range readyFiles {
+		if name == finishedPath {
+			name = closedFinishedPath
+		}
+		files[name] = content
+	}
+	return newTestStore(t, files)
+}
+
+// closedFinishedPath is the file of finished in a newClosedRootTestStore store.
+const closedFinishedPath = "issues-closed/finished.md"
+
+// wantOnlyAt fails t unless the store file at want, relative to .capcom, exists and the one at gone
+// does not.
+func wantOnlyAt(t *testing.T, ts *testStore, want string, gone string) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(ts.store.Root, filepath.FromSlash(want))); err != nil {
+		t.Errorf("%s: %v; want the issue file there", want, err)
+	}
+	if _, err := os.Stat(filepath.Join(ts.store.Root, filepath.FromSlash(gone))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s: %v; want it gone", gone, err)
+	}
+}
+
+func TestWrite_ClosedRootInUse_CloseMovesTheFileToTheClosedRoot(t *testing.T) {
+	ts := newClosedRootTestStore(t)
+	m := newTestModel(t, ts, 120, 30)
+
+	m = submitPrompt(t, m, 'c', "fixed in 3f2a1c9")
+
+	if got := statusRow(m); !strings.Contains(got, "closed alpha") {
+		t.Errorf("status bar = %q, want it to report closed alpha", got)
+	}
+	wantOnlyAt(t, ts, "issues-closed/alpha.md", alphaPath)
+}
+
+func TestWrite_ClosedRootInUse_ReopenMovesTheFileBackToTheIssuesDirectory(t *testing.T) {
+	ts := newClosedRootTestStore(t)
+	m := newClosedSelectedModel(t, ts)
+
+	m = submitPrompt(t, m, 'R', "came back on Safari")
+
+	if got := statusRow(m); !strings.Contains(got, "reopened finished") {
+		t.Errorf("status bar = %q, want it to report reopened finished", got)
+	}
+	wantOnlyAt(t, ts, finishedPath, closedFinishedPath)
+}

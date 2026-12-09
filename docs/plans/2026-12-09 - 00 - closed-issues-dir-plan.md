@@ -206,7 +206,11 @@ empty-directory remove) that `nodefile.Disk` implements on `rename_noreplace_*.g
 - `go build ./... && go vet ./...`
 **Commit:** `feat(nodestore): move an issue between roots when it closes or reopens`
 
-## 6. close, finish, reopen and the UI report the moved path
+## 6. close, finish, reopen and the UI report the moved path — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): internal/cli/finish.go needed no change: finish's --json `close.path` comes from closeResult, which now names the written path; reopen.go was already on written.Path.
+NOTES (2026-12-09): the not-exist close at format 7 is detected by Lstat of the index entry's file (nodestore.FileError keeps no error chain, so errors.Is(fs.ErrNotExist) cannot see it); closedElsewhere then reads the mirrored path below issues-closed/ and reports already_closed only when that file holds the issue in a closed category, otherwise the original failure stands.
+NOTES (2026-12-09): the UI tests build the format-7 store by writing config.yaml raised with config.RaiseFormat over config.DefaultFile, with readyFiles' finished placed in issues-closed/.
 
 **What:** Recast at the regression check (2026-12-09).
 **Goal:** `capcom close`, `finish`, `reopen` and the UI's close and reopen move the issue at format 7,
