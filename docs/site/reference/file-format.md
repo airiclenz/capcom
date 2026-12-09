@@ -958,7 +958,9 @@ take the Tree lock, `log`, `close`, `finish` to close it and free the lock, `reo
 each command's flags, a paragraph on what an issue's body holds (what is wrong
 or wanted, why, and an `## Acceptance` section, readable on its own; the how and the order belong
 in a plan), a map of the store (an issue is `.capcom/issues/<id>.md` with its children in the
-directory `.capcom/issues/<id>/` beside it, Notes the same under `.capcom/knowledge/`; prefer capcom
+directory `.capcom/issues/<id>/` beside it, Notes the same under `.capcom/knowledge/`; from store
+format 7 the issue under `.capcom/issues/` is an open one, and a closed one sits at the same path
+under `.capcom/issues-closed/`, moved there and back by close and reopen; prefer capcom
 commands, whose writes are already validated, and run `capcom check` after a hand edit or a merge), a
 paragraph recommending the Tree lock before
 a change that spans several files or commits (`capcom lock acquire --purpose <text>`, or
@@ -973,8 +975,10 @@ the worktree, so the agent asks the user), and the top level of the Knowledge tr
 `background` left out, and so is one whose file a load problem names (a duplicate id or alias, an
 invalid or repeated alias). The claim line names `capcom start`, and it and the Tree lock
 paragraph's `capcom start` sentence are left out when the config declares no doing status, no status of the `doing` category in `config.yaml`; what that status is
-called does not change the block. The block is rendered from the Note files and whether a doing
-status is declared alone, so the same tree and config always yield the same block.
+called does not change the block. At store format 6 or below the map of the store keeps its earlier
+wording, which names `.capcom/issues/` alone, so a block stays current until the store is raised to
+format 7. The block is rendered from the Note files, whether a doing status is declared and the
+store format alone, so the same tree and config always yield the same block.
 
 - `capcom agents` writes the block: it replaces the lines between the markers, or appends the
   block to the end of the file when it has none, and creates `AGENTS.md` when there is none. Every
@@ -989,6 +993,8 @@ status is declared alone, so the same tree and config always yield the same bloc
   a file without one. A write below the top level changes nothing, since the block lists only the
   top level. A hand edit of a Note, or of `config.yaml` adding or removing the doing status,
   refreshes nothing: `capcom check` reports the stale block, and `capcom agents` rewrites it.
+- `capcom upgrade` refreshes a block that was current before it raised the store format, so a raise
+  to format 7 leaves `capcom check` green; a block already out of date is left as it is.
 - A marker that appears twice, an end marker before the begin marker, or a begin marker that is
   never closed is an error at that marker's line, for `agents` and `check` alike.
 - Every other agent guide that `agents.guides` lists (see [Config](#config); `CLAUDE.md` and

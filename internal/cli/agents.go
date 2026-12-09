@@ -9,7 +9,6 @@ import (
 	"github.com/airiclenz/capcom/internal/agents"
 	"github.com/airiclenz/capcom/internal/check"
 	"github.com/airiclenz/capcom/internal/cli/output"
-	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/store"
 )
 
@@ -162,12 +161,10 @@ func missingAGENTSMdWarnings(guides []agents.Guide, blockFile string) []string {
 }
 
 // syncAgentsBlock reconciles the capcom block of the block file opened configures (agents.file,
-// AGENTS.md by default) with its Knowledge top level and its configured doing status, as mode says;
-// see agents.Sync.
+// AGENTS.md by default) with its Knowledge top level, its configured doing status and whether its
+// format keeps closed issues apart, as mode says; see agents.Sync.
 func syncAgentsBlock(opened *store.Store, mode agents.Mode) (agents.Status, error) {
-	// No doing status configured is the empty string, which leaves the claim line out.
-	doingStatus, _ := opened.Config.DefaultStatus(config.CategoryDoing)
-	return agents.Sync(opened.WorktreeRoot, opened.Config.Agents.File, opened.KnowledgeDir(), doingStatus, mode)
+	return agents.Sync(opened.WorktreeRoot, opened.Config.Agents.File, opened.KnowledgeDir(), agents.ShapeOf(opened), mode)
 }
 
 // reachingGuides reports, as mode says, whether each file that must reach the block does: AGENTS.md

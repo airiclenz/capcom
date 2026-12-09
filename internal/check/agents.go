@@ -4,19 +4,16 @@ import (
 	"errors"
 
 	"github.com/airiclenz/capcom/internal/agents"
-	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/diagnose"
 )
 
 // agentsBlock checks the Managed block of the configured block file (agents.file, AGENTS.md by
-// default) against the Knowledge tree's top level and the configured doing status, and, when the
-// block file carries the block, that AGENTS.md, when it is not the block file, and each configured
-// agent guide reach it.
+// default) against the Knowledge tree's top level, the configured doing status and whether the
+// store's format keeps closed issues apart, and, when the block file carries the block, that
+// AGENTS.md, when it is not the block file, and each configured agent guide reach it.
 func (c *checker) agentsBlock() error {
 	blockFile := c.store.Config.Agents.File
-	// No doing status configured is the empty string, which leaves the claim line out.
-	doingStatus, _ := c.store.Config.DefaultStatus(config.CategoryDoing)
-	status, err := agents.Sync(c.store.WorktreeRoot, blockFile, c.store.KnowledgeDir(), doingStatus, agents.ModeInspect)
+	status, err := agents.Sync(c.store.WorktreeRoot, blockFile, c.store.KnowledgeDir(), agents.ShapeOf(c.store), agents.ModeInspect)
 	var tangled *agents.Error
 	if errors.As(err, &tangled) {
 		c.add(tangled.Path, tangled.Line, diagnose.AgentsBlock, tangled.Message)

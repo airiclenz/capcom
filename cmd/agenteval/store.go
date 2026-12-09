@@ -27,14 +27,16 @@ type storedIssue struct {
 }
 
 // loadIssues returns every issue file under the store of repo, keyed by id, Parents and children
-// alike. A file that does not parse fails the load with an error naming it.
+// alike, from each of its issue roots: .capcom/issues/ and, at a store format that keeps closed
+// issues apart, .capcom/issues-closed/. A file that does not parse fails the load with an error
+// naming it.
 func loadIssues(repo string) (map[string]storedIssue, error) {
 	opened, err := store.Open(repo)
 	if err != nil {
 		return nil, err
 	}
 	issues := map[string]storedIssue{}
-	err = walkMarkdown(opened.IssuesDir(), func(id, path string, data []byte) error {
+	visit := func(id, path string, data []byte) error {
 		parsed, err := issue.Parse(path, data)
 		if err != nil {
 			return err
@@ -42,9 +44,11 @@ func loadIssues(repo string) (map[string]storedIssue, error) {
 		category, _ := opened.Config.CategoryOf(parsed.Status)
 		issues[id] = storedIssue{ID: id, Issue: parsed, IsClosed: category.IsClosed()}
 		return nil
-	})
-	if err != nil {
-		return nil, err
+	}
+	for _, root := range opened.IssueRoots() {
+		if err := walkMarkdown(root, visit); err != nil {
+			return nil, err
+		}
 	}
 	return issues, nil
 }

@@ -1,6 +1,7 @@
 package check_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -99,6 +100,30 @@ func TestRun_NoDoingStatus_ReportsTheBlockOutOfDate(t *testing.T) {
 
 	if got := codedProblems(problems); len(got) != 1 || !strings.Contains(got[0], "the capcom block is out of date") {
 		t.Errorf("problems = %q\nwant one stale-block problem", got)
+	}
+}
+
+func TestRun_BlockWrittenBeforeTheClosedRoot_IsOutOfDateAtFormatSeven(t *testing.T) {
+	root := newRepo(t)
+	writeCurrentBlock(t, root)
+	writeFiles(t, root, map[string]string{".capcom/config.yaml": fmt.Sprintf("format: %d\n", config.FormatClosedDir)})
+
+	problems := runCheck(t, root)
+
+	if got := codedProblems(problems); len(got) != 1 || !strings.Contains(got[0], "the capcom block is out of date") {
+		t.Errorf("problems = %q\nwant one stale-block problem: the block does not name .capcom/issues-closed/", got)
+	}
+}
+
+func TestRun_BlockWrittenAtFormatSeven_IsCurrent(t *testing.T) {
+	root := newRepo(t)
+	writeFiles(t, root, map[string]string{".capcom/config.yaml": fmt.Sprintf("format: %d\n", config.FormatClosedDir)})
+	writeCurrentBlock(t, root)
+
+	problems := runCheck(t, root)
+
+	if got := codedProblems(problems); len(got) != 0 {
+		t.Errorf("problems = %q\nwant none", got)
 	}
 }
 
@@ -205,8 +230,7 @@ func writeCurrentBlock(t *testing.T, root string) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	doingStatus, _ := opened.Config.DefaultStatus(config.CategoryDoing)
-	if _, err := agents.Sync(opened.WorktreeRoot, agents.FileName, opened.KnowledgeDir(), doingStatus, agents.ModeWrite); err != nil {
+	if _, err := agents.Sync(opened.WorktreeRoot, agents.FileName, opened.KnowledgeDir(), agents.ShapeOf(opened), agents.ModeWrite); err != nil {
 		t.Fatalf("Sync: %v", err)
 	}
 }
@@ -326,8 +350,7 @@ func newBlockFileRepo(t *testing.T, agentsContent string) string {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	doingStatus, _ := opened.Config.DefaultStatus(config.CategoryDoing)
-	if _, err := agents.Sync(opened.WorktreeRoot, opened.Config.Agents.File, opened.KnowledgeDir(), doingStatus, agents.ModeWrite); err != nil {
+	if _, err := agents.Sync(opened.WorktreeRoot, opened.Config.Agents.File, opened.KnowledgeDir(), agents.ShapeOf(opened), agents.ModeWrite); err != nil {
 		t.Fatalf("Sync: %v", err)
 	}
 	return root

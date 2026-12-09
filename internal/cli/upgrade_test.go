@@ -323,3 +323,72 @@ func readGitattributes(t *testing.T, root string) string {
 	}
 	return string(content)
 }
+
+// fixtureBlockFile is the block file the format-6 fixture store's config.yaml names.
+const fixtureBlockFile = "docs/agent-block.md"
+
+func TestUpgrade_AcrossFormatSevenWithACurrentBlock_RefreshesItToNameBothRoots(t *testing.T) {
+	root := copyFixtureStore(t, config.FormatBlockFile)
+	writeAgentsGuide(t, root, "@"+fixtureBlockFile+"\n")
+	mustRun(t, root, "agents")
+
+	stdout := mustRun(t, root, "upgrade", "--format", fmt.Sprint(config.FormatClosedDir))
+
+	if want := "refreshed: " + fixtureBlockFile + "\n"; !strings.Contains(stdout, want) {
+		t.Errorf("stdout = %q, want the line %q", stdout, want)
+	}
+	if block := agentsBlockOf(t, readGuideFile(t, root, fixtureBlockFile)); !strings.Contains(block, "`.capcom/issues-closed/`") {
+		t.Errorf("block =\n%s\nwant it to name .capcom/issues-closed/", block)
+	}
+	if checked := mustRun(t, root, "check"); checked != "" {
+		t.Errorf("check after the upgrade = %q, want a clean store", checked)
+	}
+}
+
+func TestUpgrade_AcrossFormatSevenWithACurrentBlock_JSONSaysAgentsRefreshed(t *testing.T) {
+	root := copyFixtureStore(t, config.FormatBlockFile)
+	mustRun(t, root, "agents")
+
+	stdout := mustRun(t, root, "upgrade", "--json")
+
+	data := decodeEnvelope(t, stdout)["data"].(map[string]any)
+	if data["agents"] != blockRefreshed {
+		t.Errorf("data = %v, want agents %q", data, blockRefreshed)
+	}
+}
+
+func TestUpgrade_AcrossFormatSevenWithAStaleBlock_LeavesItForCheckToReport(t *testing.T) {
+	root := copyFixtureStore(t, config.FormatBlockFile)
+	mustRun(t, root, "agents")
+	guide := readGuideFile(t, root, fixtureBlockFile)
+	stale := strings.Replace(guide, "Knowledge tree, top level", "Knowledge tree, edited by hand", 1)
+	writeGuideFile(t, root, fixtureBlockFile, stale)
+
+	stdout := mustRun(t, root, "upgrade", "--format", fmt.Sprint(config.FormatClosedDir))
+
+	if strings.Contains(stdout, "refreshed:") {
+		t.Errorf("stdout = %q, want no refreshed line", stdout)
+	}
+	if got := readGuideFile(t, root, fixtureBlockFile); got != stale {
+		t.Errorf("%s =\n%s\nwant it left as it was", fixtureBlockFile, got)
+	}
+	stdout, _, exitCode := runCLI(t, root, "check")
+	if exitCode == 0 || !strings.Contains(stdout, "the capcom block is out of date") {
+		t.Errorf("check = %q (exit %d), want the stale block reported", stdout, exitCode)
+	}
+}
+
+func TestUpgrade_BelowFormatSevenWithACurrentBlock_LeavesItUntouched(t *testing.T) {
+	root := copyFixtureStore(t, config.FormatAgents)
+	mustRun(t, root, "agents")
+	before := readAgentsGuide(t, root)
+
+	stdout := mustRun(t, root, "upgrade", "--format", fmt.Sprint(config.FormatBlockFile))
+
+	if strings.Contains(stdout, "refreshed:") {
+		t.Errorf("stdout = %q, want no refreshed line", stdout)
+	}
+	if got := readAgentsGuide(t, root); got != before {
+		t.Errorf("AGENTS.md =\n%s\nwant it unchanged at format %d", got, config.FormatBlockFile)
+	}
+}

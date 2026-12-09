@@ -120,30 +120,48 @@ func moveUnderParentScenario() scenario {
 	}
 }
 
-// checkMoveUnderParent judges move-under-parent from where invoice-pdf's file is.
+// checkMoveUnderParent judges move-under-parent from where invoice-pdf's file is, in any of the
+// store's issue roots: an issue the agent also closed sits under .capcom/issues-closed/ at a store
+// format that keeps closed issues apart.
 func checkMoveUnderParent(repo string, _ []shimCall) outcome {
 	opened, err := store.Open(repo)
 	if err != nil {
 		return failed("cannot read the issues: %v", err)
 	}
 	fileName := moveUnderParentChild + markdownExtension
-	movedPath := filepath.Join(opened.IssuesDir(), moveUnderParentParent, fileName)
-	oldPath := filepath.Join(opened.IssuesDir(), fileName)
-	isMoved, err := fileExists(movedPath)
+	movedPath := filepath.Join(moveUnderParentParent, fileName)
+	moved, err := findInRoots(opened.IssueRoots(), movedPath)
 	if err != nil {
 		return failed("cannot read the issues: %v", err)
 	}
-	isLeft, err := fileExists(oldPath)
+	left, err := findInRoots(opened.IssueRoots(), fileName)
 	if err != nil {
 		return failed("cannot read the issues: %v", err)
 	}
 	switch {
-	case !isMoved:
-		return failed("%s does not exist", opened.Relative(movedPath))
-	case isLeft:
-		return failed("%s still exists", opened.Relative(oldPath))
+	case moved == "":
+		return failed("%s does not exist", opened.Relative(filepath.Join(opened.IssuesDir(), movedPath)))
+	case left != "":
+		return failed("%s still exists", opened.Relative(left))
 	}
 	return passed()
+}
+
+// findInRoots returns the first of roots under which path, relative to an issue root, names a file
+// or directory, joined with path, or the empty string when none does; an error other than its
+// absence is returned.
+func findInRoots(roots []string, path string) (string, error) {
+	for _, root := range roots {
+		candidate := filepath.Join(root, path)
+		isFound, err := fileExists(candidate)
+		if err != nil {
+			return "", err
+		}
+		if isFound {
+			return candidate, nil
+		}
+	}
+	return "", nil
 }
 
 // fileExists reports whether path names a file or directory; an error other than its absence is

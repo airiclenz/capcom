@@ -78,7 +78,8 @@ one list per group: `closed`, `filed`, `status_changed`, `log`, `notes_added`, `
 `capcom upgrade` gives kind `upgrade` with `data` an object: `from` and `to` (the store format
 config.yaml declared before and after the run, the same when it changed nothing), `changed` (`true`
 when it raised the format) and `adds`, one item per format it added, each with `format` and `adds`
-(what that format brings), `[]` when it changed nothing.
+(what that format brings), `[]` when it changed nothing. `agents` is `refreshed` when the run
+rewrote a capcom block that the raise left out of date, and absent otherwise.
 
 `capcom export --html` gives kind `export` with `data` an object: `dir` (the absolute directory
 the site was written to) and `pages` (the number of HTML pages written, the `.capcom-export` marker

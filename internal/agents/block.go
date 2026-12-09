@@ -1,9 +1,11 @@
 // Package agents owns the Managed block: the part of a hand-written agent guide between
 // `<!-- BEGIN CAPCOM -->` and `<!-- END CAPCOM -->` that capcom writes, kept in the block file its
 // callers name (AGENTS.md by default). The block is
-// rendered deterministically from the top level of the Knowledge tree and whether the config
-// declares a doing status, which its claim line needs, and a write splices it in by its markers,
-// or appends it when absent, keeping every byte outside the markers and the file's line ending.
+// rendered deterministically from the top level of the Knowledge tree, whether the config
+// declares a doing status, which its claim line needs, and whether the store's format keeps closed
+// issues under .capcom/issues-closed/, which its map of the store names. A write splices it in by
+// its markers, or appends it when absent, keeping every byte outside the markers and the file's
+// line ending.
 // Sync is the one way callers reconcile the block with the Knowledge tree: it reads the top level
 // and inspects, refreshes or writes in one pass. The block is read and written only in a
 // file inside the working tree: a block file that links outside it is never read or written. Guides
@@ -23,9 +25,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/knowledge"
 	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/nodestore"
+	"github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/tree"
 )
 
@@ -89,20 +93,46 @@ const loopClosing = "- `capcom log <id> <text>`: note progress as work lands\n" 
 	"Each command's flags are in `capcom <cmd> --help`.\n" +
 	"\n"
 
-// blockGuidance is the fixed part of the block between the command list and the Tree lock
-// paragraph: what an issue's body holds, the map of the store, that a capcom write is already
-// validated and capcom check is for hand edits and merges, and the Standing Parent rule.
-const blockGuidance = `An issue's body says what is wrong or wanted, why, and how to tell it is done (` + "`## Acceptance`" + `),
+// guidanceOpening is the paragraph of the block, after the command list, on what an issue's body
+// holds.
+const guidanceOpening = `An issue's body says what is wrong or wanted, why, and how to tell it is done (` + "`## Acceptance`" + `),
 readable on its own; a plan says how and in what order.
 
-Where things are: an issue is ` + "`.capcom/issues/<id>.md`" + `, and its children sit in the directory
+`
+
+// storeMap is the map of the store when every issue lives under .capcom/issues/: a store whose
+// format keeps no closed issues apart.
+const storeMap = `Where things are: an issue is ` + "`.capcom/issues/<id>.md`" + `, and its children sit in the directory
 ` + "`.capcom/issues/<id>/`" + ` beside it; Notes follow the same shape under ` + "`.capcom/knowledge/`" + `.
-Prefer capcom commands: a capcom write is already validated, so ` + "`capcom check`" + ` is for after a
+`
+
+// closedRootStoreMap is the map of the store when closed issues live under .capcom/issues-closed/,
+// each at the path it would have under .capcom/issues/ (store format 7 and above).
+const closedRootStoreMap = `Where things are: an open issue is ` + "`.capcom/issues/<id>.md`" + `, and its children sit in the
+directory ` + "`.capcom/issues/<id>/`" + ` beside it; a closed one sits at the same path under
+` + "`.capcom/issues-closed/`" + `, and close and reopen move it. Notes follow the same shape under
+` + "`.capcom/knowledge/`" + `.
+`
+
+// guidanceClosing is the rest of the guidance after the map of the store: that a capcom write is
+// already validated and capcom check is for hand edits and merges, and the Standing Parent rule.
+const guidanceClosing = `Prefer capcom commands: a capcom write is already validated, so ` + "`capcom check`" + ` is for after a
 hand edit or a merge.
 
 A standing issue (` + "`standing: true`" + ` in its file) only groups its children: never claim or close it.
 
 `
+
+// blockGuidance is the part of the block between the command list and the Tree lock paragraph:
+// what an issue's body holds, the map of the store, naming .capcom/issues-closed/ for closed issues
+// when isClosedRootInUse, that a capcom write is already validated and capcom check is for hand
+// edits and merges, and the Standing Parent rule.
+func blockGuidance(isClosedRootInUse bool) string {
+	if isClosedRootInUse {
+		return guidanceOpening + closedRootStoreMap + guidanceClosing
+	}
+	return guidanceOpening + storeMap + guidanceClosing
+}
 
 // lockOpening is the Tree lock paragraph up to its capcom start sentence: taking the lock with
 // capcom lock acquire, and resuming it from the Lock token capcom keeps for the session.
@@ -134,6 +164,25 @@ const (
 	knowledgeHeading = "Knowledge tree, top level:"
 	noNotesLine      = "Knowledge tree, top level: no Notes yet."
 )
+
+// Shape is what of the store's config, beside the Knowledge tree's top level, shapes the block.
+type Shape struct {
+	// DoingStatus is the configured doing status, the empty string when the config declares none,
+	// which leaves the claim line and the Tree lock paragraph's capcom start sentence out. Only
+	// whether it is empty shapes the block, so renaming the doing status does not stale it.
+	DoingStatus string
+	// IsClosedRootInUse is a store whose format keeps closed issues under .capcom/issues-closed/
+	// (store format 7 and above), which the map of the store then names. Below that format the
+	// block is the one capcom rendered before the closed issues root existed.
+	IsClosedRootInUse bool
+}
+
+// ShapeOf is the Shape of opened's config: its doing status, the empty string when it declares
+// none, and whether its format keeps closed issues apart (store.Store.ClosedRootInUse).
+func ShapeOf(opened *store.Store) Shape {
+	doingStatus, _ := opened.Config.DefaultStatus(config.CategoryDoing)
+	return Shape{DoingStatus: doingStatus, IsClosedRootInUse: opened.ClosedRootInUse()}
+}
 
 // Note is one top-level Note as the block lists it.
 type Note struct {
@@ -274,22 +323,24 @@ func relativeTo(dir, path string) string {
 	return relative
 }
 
-// render returns the block for notes and doingStatus, the begin and end markers included, with LF
-// line endings and no line ending after the end marker. The claim line and the Tree lock
-// paragraph's capcom start sentence name capcom start, and are left out when doingStatus is empty,
-// the config declaring no doing status; any other value of doingStatus renders the same block. Titles are flattened onto one line.
-func render(notes []Note, doingStatus string) string {
+// render returns the block for notes and shape, the begin and end markers included, with LF line
+// endings and no line ending after the end marker. The claim line and the Tree lock paragraph's
+// capcom start sentence name capcom start, and are left out when shape.DoingStatus is empty, the
+// config declaring no doing status; any other doing status renders the same block. The map of the
+// store names .capcom/issues-closed/ when shape.IsClosedRootInUse. Titles are flattened onto one
+// line.
+func render(notes []Note, shape Shape) string {
 	var block strings.Builder
 	block.WriteString(BeginMarker + lineFeed)
 	block.WriteString(blockHeader)
 	block.WriteString(loopOpening)
-	if doingStatus != "" {
+	if shape.DoingStatus != "" {
 		block.WriteString(claimLine)
 	}
 	block.WriteString(loopClosing)
-	block.WriteString(blockGuidance)
+	block.WriteString(blockGuidance(shape.IsClosedRootInUse))
 	block.WriteString(lockOpening)
-	if doingStatus != "" {
+	if shape.DoingStatus != "" {
 		block.WriteString(lockStartSentence)
 	}
 	block.WriteString(lockClosing)
@@ -306,49 +357,47 @@ func render(notes []Note, doingStatus string) string {
 }
 
 // inspect reads blockFile, a path relative to worktreeRoot in slash form, and reports whether its
-// block is absent, current or stale against notes and doingStatus. A missing file is StateAbsent,
+// block is absent, current or stale against notes and shape. A missing file is StateAbsent,
 // and so is one that links outside the working tree, which is not read. Line endings are ignored in
 // the comparison, so a CRLF file holding the current block is current. It fails with an *Error on
 // markers that cannot be told apart and on a file that is not a regular file or is larger than
 // 1 MiB, and when the file cannot be read.
-func inspect(worktreeRoot, blockFile string, notes []Note, doingStatus string) (Status, error) {
-	return reconcile(worktreeRoot, blockFile, notes, doingStatus, ModeInspect)
+func inspect(worktreeRoot, blockFile string, notes []Note, shape Shape) (Status, error) {
+	return reconcile(worktreeRoot, blockFile, notes, shape, ModeInspect)
 }
 
 // write brings the block of blockFile, a path relative to worktreeRoot in slash form, up to date
-// with notes and doingStatus and returns the Status found before writing. A stale block is replaced
+// with notes and shape and returns the Status found before writing. A stale block is replaced
 // in place, an absent one is appended after a blank line, and a missing file is created holding the
 // block alone, its missing directories with it; a current block leaves the file untouched. Every
 // byte outside the markers is kept, and the block takes the file's line ending (CRLF when the file
 // has any). It fails as inspect does, and when the file cannot be written. A block file that links
 // outside the working tree, or a missing one whose directory does, fails it with an *Error, the
 // file it links to neither read nor written.
-func write(worktreeRoot, blockFile string, notes []Note, doingStatus string) (Status, error) {
-	return reconcile(worktreeRoot, blockFile, notes, doingStatus, ModeWrite)
+func write(worktreeRoot, blockFile string, notes []Note, shape Shape) (Status, error) {
+	return reconcile(worktreeRoot, blockFile, notes, shape, ModeWrite)
 }
 
 // Sync reconciles the block of blockFile, a path relative to worktreeRoot in slash form (FileName
-// for AGENTS.md), with the top level of the Knowledge tree in knowledgeDir and with doingStatus,
-// the configured doing status (the empty string when the config declares none, which leaves the
-// claim line and the capcom start sentence out), as mode says, and returns the Status found before
-// any write. Only whether doingStatus is empty shapes the block, so renaming the doing status does
-// not stale it. It reads the file once: the Status it reports is the one it acted on. It fails as
+// for AGENTS.md), with the top level of the Knowledge tree in knowledgeDir and with shape, what of
+// the store's config shapes the block (see Shape), as mode says, and returns the Status found before
+// any write. It reads the file once: the Status it reports is the one it acted on. It fails as
 // topNotes does, as inspect does, and, when mode writes, as write does. A block file that links
 // outside the working tree is never read: ModeWrite fails as write does, and the other modes report
 // StateAbsent. Every error names blockFile.
-func Sync(worktreeRoot, blockFile, knowledgeDir, doingStatus string, mode Mode) (Status, error) {
+func Sync(worktreeRoot, blockFile, knowledgeDir string, shape Shape, mode Mode) (Status, error) {
 	notes, err := topNotes(knowledgeDir)
 	if err != nil {
 		return Status{}, err
 	}
-	return reconcile(worktreeRoot, blockFile, notes, doingStatus, mode)
+	return reconcile(worktreeRoot, blockFile, notes, shape, mode)
 }
 
 // reconcile resolves blockFile, a path relative to worktreeRoot in slash form, reads it, finds its
-// block's Status against notes and doingStatus and, when mode calls for it, writes the block render
+// block's Status against notes and shape and, when mode calls for it, writes the block render
 // produces for them to the same file. A block file that links outside the working tree is neither
 // read nor written, and a missing one is not created in a directory that links outside it.
-func reconcile(worktreeRoot, blockFile string, notes []Note, doingStatus string, mode Mode) (Status, error) {
+func reconcile(worktreeRoot, blockFile string, notes []Note, shape Shape, mode Mode) (Status, error) {
 	blockFile = slashPath(blockFile)
 	file, err := resolveBlockFile(worktreeRoot, blockFile, mode)
 	if err != nil {
@@ -366,7 +415,7 @@ func reconcile(worktreeRoot, blockFile string, notes []Note, doingStatus string,
 	if err != nil {
 		return Status{}, err
 	}
-	block := render(notes, doingStatus)
+	block := render(notes, shape)
 	status := statusOf(content, span, block)
 	if !mode.writes(status.State) {
 		return status, nil

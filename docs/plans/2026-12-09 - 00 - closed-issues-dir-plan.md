@@ -339,7 +339,13 @@ read from the added path (`gitx.ChangedFiles` keeps `--no-renames`). `internal/r
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/cli/`
 **Commit:** `feat(elsewhere): report a move between roots as one change`
 
-## 11. The AGENTS block names both roots at format 7
+## 11. The AGENTS block names both roots at format 7 — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): `blockGuidance` takes the format as a new `agents.Shape{DoingStatus, IsClosedRootInUse}` passed to `render`/`inspect`/`write`/`reconcile`/`Sync` in place of the doingStatus string; `agents.ShapeOf(*store.Store)` builds it from `store.ClosedRootInUse` so `internal/cli/agents.go` and `internal/check/agents.go` share one source.
+NOTES (2026-12-09): capcom upgrade reports the refresh as a `refreshed: <file>` text line and an omitempty `agents: "refreshed"` JSON key (as know add does); a failed refresh is a warning, a block stale before the raise is left alone.
+NOTES (2026-12-09): consequential edit — docs/site/reference/cli/capcom_upgrade.md: made necessary by the new upgradeLong sentence (regenerated with go run ./cmd/gendocs)
+NOTES (2026-12-09): consequential edit — docs/site/reference/json-output.md: made necessary by the new `agents` key in capcom upgrade's --json data
+NOTES (2026-12-09): the agenteval format-7 path (both roots in loadIssues and checkMoveUnderParent) is not exercised by a test, since seeded stores stay at format 6 until item 12.
 
 **What:**
 **Goal:** at format 7 the managed AGENTS block says open issues are under `.capcom/issues/` and closed

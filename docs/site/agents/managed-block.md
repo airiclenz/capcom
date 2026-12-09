@@ -77,8 +77,10 @@ Each command's flags are in `capcom <cmd> --help`.
 An issue's body says what is wrong or wanted, why, and how to tell it is done (`## Acceptance`),
 readable on its own; a plan says how and in what order.
 
-Where things are: an issue is `.capcom/issues/<id>.md`, and its children sit in the directory
-`.capcom/issues/<id>/` beside it; Notes follow the same shape under `.capcom/knowledge/`.
+Where things are: an open issue is `.capcom/issues/<id>.md`, and its children sit in the
+directory `.capcom/issues/<id>/` beside it; a closed one sits at the same path under
+`.capcom/issues-closed/`, and close and reopen move it. Notes follow the same shape under
+`.capcom/knowledge/`.
 Prefer capcom commands: a capcom write is already validated, so `capcom check` is for after a
 hand edit or a merge.
 
@@ -108,6 +110,19 @@ again resumes the lock after a restart or compaction, and `capcom finish` frees 
 declares no doing status leaves the claim line and the Tree lock paragraph's `capcom start`
 sentence out; what the doing status is called does not change the block.
 
+The map of the store follows the [store format](../reference/file-format.md#config). From format 7,
+where closed issues live under `.capcom/issues-closed/`, it names both roots as above. A store at
+format 6 or below keeps every issue under `.capcom/issues/`, and its map keeps the earlier wording,
+so its block stays current until the store is raised:
+
+```markdown
+Where things are: an issue is `.capcom/issues/<id>.md`, and its children sit in the directory
+`.capcom/issues/<id>/` beside it; Notes follow the same shape under `.capcom/knowledge/`.
+```
+
+`capcom upgrade` refreshes a block that was current before the raise and prints
+`refreshed: AGENTS.md`; a block already out of date is left for `capcom agents` to rewrite.
+
 Every capcom write the holder makes renews the lock, so the block asks for `capcom lock touch` only
 when work outlasts the lock's TTL without one, and the session that holds the lock runs
 `capcom lock touch` and `capcom lock release` without a token. The Tree lock paragraph ends on what
@@ -135,8 +150,8 @@ A [Retired](../concepts/knowledge.md#retired-notes-and-supersession) top-level N
 and so is a [Background](../concepts/knowledge.md#background-note) one. So is a top-level Note that
 does not parse or validate (a blank title, a ref that names no path), or that shares its id or an
 alias with another Note: `capcom know tree` hides it too, and `capcom check` reports it. The block
-is rendered from the Note files and whether the config declares a doing status alone, so the same
-Tree and config always produce the same block.
+is rendered from the Note files, whether the config declares a doing status and the store format
+alone, so the same Tree and config always produce the same block.
 
 ## Keeping it current
 

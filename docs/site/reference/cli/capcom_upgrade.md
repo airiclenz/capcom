@@ -17,6 +17,8 @@ Raising a store to format 7 moves every closed issue to .capcom/issues-closed/, 
 
 When .gitattributes hands .capcom/issues/ to the capcom-log merge driver, it adds the same line for .capcom/issues-closed/; a .gitattributes it cannot read or write is a warning, never a failure.
 
+A capcom block that was up to date before the raise is refreshed to the new format, and the run prints refreshed: <file>; one it cannot refresh is a warning.
+
 capcom releases that read only an older format can no longer read the store afterwards: raise it once everyone sharing the repository runs a capcom that reads the new format.
 
 A store already at that format or above is left as it is; capcom never lowers a store format.

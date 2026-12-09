@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/airiclenz/capcom/internal/agents"
 	"github.com/airiclenz/capcom/internal/cli/output"
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/hooks"
@@ -22,7 +23,8 @@ const flagFormat = "format"
 // the run, whether the run changed config.yaml, and what each format it added brings, [] when it
 // changed nothing. Moved lists the ids of the closed issues a raise across store format 7 moved to
 // the closed issues root, [] when none, and Gitattributes tells whether it added the closed root's
-// merge driver line to .gitattributes.
+// merge driver line to .gitattributes. Agents is "refreshed" when the run rewrote the capcom block
+// of the configured block file, and absent otherwise.
 type upgradeData struct {
 	From          int               `json:"from"`
 	To            int               `json:"to"`
@@ -30,6 +32,7 @@ type upgradeData struct {
 	Adds          []upgradeAddition `json:"adds"`
 	Moved         []string          `json:"moved"`
 	Gitattributes bool              `json:"gitattributes"`
+	Agents        string            `json:"agents,omitempty"`
 }
 
 // upgradeAddition is one format an upgrade added and what that format brings.
@@ -38,12 +41,14 @@ type upgradeAddition struct {
 	Adds   string `json:"adds"`
 }
 
-// closedRootMigration is what a raise across store format 7 did beyond config.yaml: the issues it
-// moved to the closed issues root, whether it added the closed root's merge driver line to
-// .gitattributes, and the warning of a .gitattributes it could not extend.
+// closedRootMigration is what a raise did beyond config.yaml: the issues a raise across store
+// format 7 moved to the closed issues root, whether it added the closed root's merge driver line to
+// .gitattributes, the block file whose capcom block it refreshed, empty when none, and the warnings of a .gitattributes it
+// could not extend and of a block it could not refresh.
 type closedRootMigration struct {
 	moves                   []nodestore.Written
 	isGitattributesExtended bool
+	refreshedBlockFile      string
 	warnings                []string
 }
 
@@ -66,6 +71,8 @@ const (
 		"When .gitattributes hands .capcom/issues/ to the capcom-log merge driver, it adds the same " +
 		"line for .capcom/issues-closed/; a .gitattributes it cannot read or write is a warning, never " +
 		"a failure.\n\n" +
+		"A capcom block that was up to date before the raise is refreshed to the new format, and the " +
+		"run prints refreshed: <file>; one it cannot refresh is a warning.\n\n" +
 		"capcom releases that read only an older format can no longer read the store afterwards: raise it " +
 		"once everyone sharing the repository runs a capcom that reads the new format.\n\n" +
 		"A store already at that format or above is left as it is; capcom never lowers a store format."
@@ -78,7 +85,8 @@ const (
 // default, through store.Store.RaiseFormat, which creates a missing config.yaml (ADR 0019). A
 // --format outside 1 to config.FormatVersion is a usage error. A store already at that format or
 // above is left untouched and the run exits 0. A raise across store format 7 then migrates the
-// store to the closed issues root (app.migrateClosedRoot). Only a run that changed config.yaml is
+// store to the closed issues root (app.migrateClosedRoot), and a capcom block that was current
+// before the raise is refreshed (app.refreshAgentsBlock). Only a run that changed config.yaml is
 // noted as a write of no Issue for the Tree lock warning (app.noteWrite).
 func (a *app) newUpgradeCommand() *cobra.Command {
 	target := config.FormatVersion
@@ -96,6 +104,7 @@ func (a *app) newUpgradeCommand() *cobra.Command {
 			}
 			from := a.store.Config.Format
 			wasClosedRootInUse := a.store.ClosedRootInUse()
+			wasBlockCurrent := a.isAgentsBlockCurrent()
 			isChanged, err := a.store.RaiseFormat(target)
 			if err != nil {
 				return output.StoreFailure(err)
@@ -111,6 +120,9 @@ func (a *app) newUpgradeCommand() *cobra.Command {
 				if migration, err = a.migrateClosedRoot(); err != nil {
 					return err
 				}
+			}
+			if wasBlockCurrent {
+				a.refreshAgentsBlock(&migration)
 			}
 			return a.emit(cmd, upgradeResult(from, target, isChanged, migration))
 		}),
@@ -140,6 +152,30 @@ func (a *app) migrateClosedRoot() (closedRootMigration, error) {
 	return migration, nil
 }
 
+// isAgentsBlockCurrent reports whether the capcom block of the configured block file is up to date
+// with the app's store as loaded. A block file without the block, or one that cannot be read, is
+// not: capcom check reports the latter, and capcom upgrade leaves both alone.
+func (a *app) isAgentsBlockCurrent() bool {
+	status, err := syncAgentsBlock(a.store, agents.ModeInspect)
+	return err == nil && status.State == agents.StateCurrent
+}
+
+// refreshAgentsBlock rewrites the capcom block of the configured block file when the raised format
+// has made it stale, so capcom check stays green after a raise that changed what the block says,
+// and records that onto migration. The store is already raised, so a failed refresh is a warning
+// onto migration, not a failed command.
+func (a *app) refreshAgentsBlock(migration *closedRootMigration) {
+	status, err := syncAgentsBlock(a.store, agents.ModeRefresh)
+	if err != nil {
+		warning := flatten(agentsFailure(err).Error()) + "; the capcom block was not refreshed"
+		migration.warnings = append(migration.warnings, warning)
+		return
+	}
+	if status.State == agents.StateStale {
+		migration.refreshedBlockFile = a.store.Config.Agents.File
+	}
+}
+
 // upgradeResult renders an upgrade of a store at format from towards format target: the formats
 // it added, one line each, what migration did, and the releases that can no longer read the
 // store, always the last line; or when it changed nothing, the format the store is already at.
@@ -164,6 +200,10 @@ func upgradeResult(from, target int, isChanged bool, migration closedRootMigrati
 	}
 	if migration.isGitattributesExtended {
 		fmt.Fprintf(&text, upgradeGitattributesLine, hooks.ClosedMergeDriverAttribute, hooks.GitattributesPath)
+	}
+	if migration.refreshedBlockFile != "" {
+		data.Agents = blockRefreshed
+		fmt.Fprintf(&text, "refreshed: %s\n", migration.refreshedBlockFile)
 	}
 	fmt.Fprintf(&text, "capcom releases that read at most format %d can no longer read this store\n", target-1)
 	return output.Result{Kind: kindUpgrade, Data: data, Text: text.String(), Warnings: migration.warnings}

@@ -19,7 +19,11 @@ var goldenNotes = []Note{
 // goldenDoing is the doing status the golden config declares, which keeps the claim line in.
 const goldenDoing = "active"
 
-// goldenBlock is render(goldenNotes, goldenDoing), byte for byte.
+// goldenShape is the Shape of the golden block: goldenDoing declared, at a store format that keeps
+// every issue under .capcom/issues/.
+var goldenShape = Shape{DoingStatus: goldenDoing}
+
+// goldenBlock is render(goldenNotes, goldenShape), byte for byte.
 const goldenBlock = `<!-- BEGIN CAPCOM -->
 <!-- Managed by capcom: run "capcom agents" to refresh. Edits inside these markers are overwritten. -->
 ## Issues and knowledge: capcom
@@ -389,17 +393,37 @@ func readGuideText(t *testing.T, root string) string {
 func TestRender_Notes_MatchesGolden(t *testing.T) {
 	t.Parallel()
 
-	block := render(goldenNotes, goldenDoing)
+	block := render(goldenNotes, goldenShape)
 
 	if block != goldenBlock {
 		t.Errorf("render =\n%s\nwant\n%s", block, goldenBlock)
 	}
 }
 
+func TestRender_ClosedRootInUse_NamesBothIssueRoots(t *testing.T) {
+	t.Parallel()
+	oneRootMap := "Where things are: an issue is `.capcom/issues/<id>.md`, and its children sit in the directory\n" +
+		"`.capcom/issues/<id>/` beside it; Notes follow the same shape under `.capcom/knowledge/`.\n"
+	bothRootsMap := "Where things are: an open issue is `.capcom/issues/<id>.md`, and its children sit in the\n" +
+		"directory `.capcom/issues/<id>/` beside it; a closed one sits at the same path under\n" +
+		"`.capcom/issues-closed/`, and close and reopen move it. Notes follow the same shape under\n" +
+		"`.capcom/knowledge/`.\n"
+	if !strings.Contains(goldenBlock, oneRootMap) {
+		t.Fatalf("goldenBlock =\n%s\nwant it to contain %q", goldenBlock, oneRootMap)
+	}
+	want := strings.Replace(goldenBlock, oneRootMap, bothRootsMap, 1)
+
+	block := render(goldenNotes, Shape{DoingStatus: goldenDoing, IsClosedRootInUse: true})
+
+	if block != want {
+		t.Errorf("render =\n%s\nwant\n%s", block, want)
+	}
+}
+
 func TestRender_WorkLoop_ClaimsWithStartAndClosesWithFinish(t *testing.T) {
 	t.Parallel()
 
-	block := render(goldenNotes, goldenDoing)
+	block := render(goldenNotes, goldenShape)
 
 	wants := []string{
 		"run it before you start\n- `capcom start <id>`: claim it and take the Tree lock before you start\n" +
@@ -423,7 +447,7 @@ func TestRender_WorkLoop_ClaimsWithStartAndClosesWithFinish(t *testing.T) {
 func TestRender_CommandList_ListsApplyAfterCreate(t *testing.T) {
 	t.Parallel()
 
-	block := render(goldenNotes, goldenDoing)
+	block := render(goldenNotes, goldenShape)
 
 	want := "file a new issue\n- `capcom apply <file>`: file a linked set of issues in one call, all or none\n" +
 		"- `capcom dep add <id> <dep-id>`"
@@ -435,7 +459,7 @@ func TestRender_CommandList_ListsApplyAfterCreate(t *testing.T) {
 func TestRender_CommandList_TeachesTheOneCallReads(t *testing.T) {
 	t.Parallel()
 
-	block := render(goldenNotes, goldenDoing)
+	block := render(goldenNotes, goldenShape)
 
 	wants := []string{
 		"- `capcom show <id>`: one issue in full, with what blocks it; " +
@@ -454,7 +478,7 @@ func TestRender_CommandList_TeachesTheOneCallReads(t *testing.T) {
 func TestRender_RenamedDoingStatus_RendersTheSameBlock(t *testing.T) {
 	t.Parallel()
 
-	block := render(goldenNotes, "wip")
+	block := render(goldenNotes, Shape{DoingStatus: "wip"})
 
 	if block != goldenBlock {
 		t.Errorf("render(goldenNotes, \"wip\") =\n%s\nwant the golden block", block)
@@ -464,7 +488,7 @@ func TestRender_RenamedDoingStatus_RendersTheSameBlock(t *testing.T) {
 func TestRender_NoDoingStatus_LeavesOutTheClaimLine(t *testing.T) {
 	t.Parallel()
 
-	block := render(goldenNotes, "")
+	block := render(goldenNotes, Shape{})
 
 	if strings.Contains(block, "capcom start") {
 		t.Errorf("render =\n%s\nwant no claim line", block)
@@ -483,11 +507,11 @@ func TestRender_NoDoingStatus_LeavesOutTheClaimLine(t *testing.T) {
 func TestRender_NoNotes_RecommendsTheTreeLock(t *testing.T) {
 	t.Parallel()
 
-	block := render(nil, goldenDoing)
+	block := render(nil, goldenShape)
 
 	for _, want := range []string{"capcom lock acquire --purpose <text>", "--token <token>", "capcom lock check"} {
 		if !strings.Contains(block, want) {
-			t.Errorf("render(nil, goldenDoing) =\n%s\nwant it to contain %q", block, want)
+			t.Errorf("render(nil, goldenShape) =\n%s\nwant it to contain %q", block, want)
 		}
 	}
 }
@@ -495,10 +519,10 @@ func TestRender_NoNotes_RecommendsTheTreeLock(t *testing.T) {
 func TestRender_NoNotes_SaysSo(t *testing.T) {
 	t.Parallel()
 
-	block := render(nil, goldenDoing)
+	block := render(nil, goldenShape)
 
 	if !strings.HasSuffix(block, "Knowledge tree, top level: no Notes yet.\n"+EndMarker) {
-		t.Errorf("render(nil, goldenDoing) =\n%s\nwant the no-Notes line before the end marker", block)
+		t.Errorf("render(nil, goldenShape) =\n%s\nwant the no-Notes line before the end marker", block)
 	}
 }
 
@@ -507,7 +531,7 @@ func TestWrite_ExistingGuideWithoutBlock_AppendsAfterABlankLine(t *testing.T) {
 	hand := "# Guide\n\nHand-written rules."
 	root := writeGuide(t, hand)
 
-	status, err := write(root, FileName, goldenNotes, goldenDoing)
+	status, err := write(root, FileName, goldenNotes, goldenShape)
 
 	if err != nil || status.State != StateAbsent {
 		t.Fatalf("write = %+v, %v; want absent before writing", status, err)
@@ -521,9 +545,9 @@ func TestWrite_StaleBlock_RefreshesInPlaceKeepingSurroundingBytes(t *testing.T) 
 	t.Parallel()
 	before := "# Guide\n\n  "
 	after := "  \n\n## Hand-written tail\n\nKeep  this\ttext.\n"
-	root := writeGuide(t, before+render(goldenNotes[:1], goldenDoing)+after)
+	root := writeGuide(t, before+render(goldenNotes[:1], goldenShape)+after)
 
-	status, err := write(root, FileName, goldenNotes, goldenDoing)
+	status, err := write(root, FileName, goldenNotes, goldenShape)
 
 	if err != nil || status.State != StateStale || status.Line != 3 {
 		t.Fatalf("write = %+v, %v; want stale at line 3", status, err)
@@ -539,7 +563,7 @@ func TestWrite_BlockWithoutInstallLine_PutsItInsideTheMarkersKeepingSurroundingB
 	after := "  \n\n## Hand-written tail\n\nKeep  this\ttext.\n"
 	root := writeGuide(t, before+preInstallLineBlock+after)
 
-	status, err := write(root, FileName, goldenNotes, goldenDoing)
+	status, err := write(root, FileName, goldenNotes, goldenShape)
 
 	if err != nil || status.State != StateStale || status.Line != 3 {
 		t.Fatalf("write = %+v, %v; want stale at line 3", status, err)
@@ -559,7 +583,7 @@ func TestWrite_CurrentBlock_LeavesTheFileAlone(t *testing.T) {
 	root := writeGuide(t, goldenBlock+"\n")
 	before := mustStat(t, root)
 
-	status, err := write(root, FileName, goldenNotes, goldenDoing)
+	status, err := write(root, FileName, goldenNotes, goldenShape)
 
 	if err != nil || status.State != StateCurrent || status.Line != 1 {
 		t.Fatalf("write = %+v, %v; want current at line 1", status, err)
@@ -573,7 +597,7 @@ func TestWrite_MissingGuide_CreatesItWithTheBlock(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 
-	_, err := write(root, FileName, goldenNotes, goldenDoing)
+	_, err := write(root, FileName, goldenNotes, goldenShape)
 
 	if got := readGuideText(t, root); err != nil || got != goldenBlock+"\n" {
 		t.Errorf("write err %v, AGENTS.md =\n%q\nwant the block alone", err, got)
@@ -583,10 +607,10 @@ func TestWrite_MissingGuide_CreatesItWithTheBlock(t *testing.T) {
 func TestWrite_CRLFGuide_StaysCRLFAndIsThenCurrent(t *testing.T) {
 	t.Parallel()
 	crlfOf := func(text string) string { return strings.ReplaceAll(text, "\n", "\r\n") }
-	root := writeGuide(t, crlfOf("# Guide\n\n"+render(nil, goldenDoing)+"\n\nTail.\n"))
+	root := writeGuide(t, crlfOf("# Guide\n\n"+render(nil, goldenShape)+"\n\nTail.\n"))
 
-	_, err := write(root, FileName, goldenNotes, goldenDoing)
-	status, inspectErr := inspect(root, FileName, goldenNotes, goldenDoing)
+	_, err := write(root, FileName, goldenNotes, goldenShape)
+	status, inspectErr := inspect(root, FileName, goldenNotes, goldenShape)
 
 	if err != nil || inspectErr != nil || status.State != StateCurrent {
 		t.Fatalf("write %v, inspect = %+v, %v; want current", err, status, inspectErr)
@@ -606,7 +630,7 @@ func TestWrite_PrivateGuide_KeepsItsMode(t *testing.T) {
 		t.Fatalf("Chmod: %v", err)
 	}
 
-	_, err := write(root, FileName, goldenNotes, goldenDoing)
+	_, err := write(root, FileName, goldenNotes, goldenShape)
 
 	if err != nil {
 		t.Fatalf("write: %v", err)
@@ -633,7 +657,7 @@ func TestWrite_SymlinkedGuide_StaysALinkAndItsTargetGetsTheBlock(t *testing.T) {
 		t.Fatalf("Symlink: %v", err)
 	}
 
-	_, err := write(root, FileName, goldenNotes, goldenDoing)
+	_, err := write(root, FileName, goldenNotes, goldenShape)
 
 	if err != nil {
 		t.Fatalf("write: %v", err)
@@ -666,7 +690,7 @@ func TestWrite_ReadOnlyDirectory_FailsNamingTheGuideAndLeavesItIntact(t *testing
 	}
 	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
 
-	_, err := write(root, FileName, goldenNotes, goldenDoing)
+	_, err := write(root, FileName, goldenNotes, goldenShape)
 
 	if err == nil || !strings.HasPrefix(err.Error(), FileName+": ") {
 		t.Errorf("write err = %v, want an error starting %q", err, FileName+": ")
@@ -690,11 +714,11 @@ func TestInspect_States(t *testing.T) {
 		{"no markers", "# Guide\n", StateAbsent},
 		{"current", "# Guide\n\n" + goldenBlock + "\n", StateCurrent},
 		{"current in CRLF", strings.ReplaceAll(goldenBlock, "\n", "\r\n") + "\r\n", StateCurrent},
-		{"stale", render(nil, goldenDoing) + "\n", StateStale},
+		{"stale", render(nil, goldenShape) + "\n", StateStale},
 		{"hand-edited inside", strings.Replace(goldenBlock, "most urgent", "least urgent", 1), StateStale},
 		{"without the install line", "# Guide\n\n" + preInstallLineBlock + "\n", StateStale},
 		{"before the store map", "# Guide\n\n" + preStoreMapBlock + "\n", StateStale},
-		{"another doing status", "# Guide\n\n" + render(goldenNotes, "wip") + "\n", StateCurrent},
+		{"another doing status", "# Guide\n\n" + render(goldenNotes, Shape{DoingStatus: "wip"}) + "\n", StateCurrent},
 		{"before start and finish", "# Guide\n\n" + preStartBlock + "\n", StateStale},
 		{"keeping the token", "# Guide\n\n" + keepTheTokenBlock + "\n", StateStale},
 		{"before context", "# Guide\n\n" + preContextBlock + "\n", StateStale},
@@ -708,7 +732,7 @@ func TestInspect_States(t *testing.T) {
 			t.Parallel()
 			root := writeGuide(t, testCase.content)
 
-			status, err := inspect(root, FileName, goldenNotes, goldenDoing)
+			status, err := inspect(root, FileName, goldenNotes, goldenShape)
 
 			if err != nil || status.State != testCase.wantState {
 				t.Errorf("inspect = %+v, %v; want state %d", status, err, testCase.wantState)
@@ -720,7 +744,7 @@ func TestInspect_States(t *testing.T) {
 func TestInspect_MissingGuide_IsAbsent(t *testing.T) {
 	t.Parallel()
 
-	status, err := inspect(t.TempDir(), FileName, goldenNotes, goldenDoing)
+	status, err := inspect(t.TempDir(), FileName, goldenNotes, goldenShape)
 
 	if err != nil || status.State != StateAbsent {
 		t.Errorf("inspect = %+v, %v; want absent", status, err)
@@ -744,7 +768,7 @@ func TestInspect_TangledMarkers_FailAtTheMarkerLine(t *testing.T) {
 			t.Parallel()
 			root := writeGuide(t, testCase.content)
 
-			_, err := inspect(root, FileName, goldenNotes, goldenDoing)
+			_, err := inspect(root, FileName, goldenNotes, goldenShape)
 
 			var failure *Error
 			if !errors.As(err, &failure) || failure.Line != testCase.wantLine || failure.Path != FileName {
@@ -957,8 +981,8 @@ func writeKnowledge(t *testing.T) (string, []Note) {
 func TestSync_EachModeAndState_ReportsTheStateFoundAndWritesOnlyWhatTheModeAllows(t *testing.T) {
 	t.Parallel()
 	_, notes := writeKnowledge(t)
-	current := "# Guide\n\n" + render(notes, goldenDoing) + "\n"
-	stale := "# Guide\n\n" + render(nil, goldenDoing) + "\n"
+	current := "# Guide\n\n" + render(notes, goldenShape) + "\n"
+	stale := "# Guide\n\n" + render(nil, goldenShape) + "\n"
 	const withoutBlock = "# Guide\n"
 	const missing = ""
 	cases := []struct {
@@ -978,8 +1002,8 @@ func TestSync_EachModeAndState_ReportsTheStateFoundAndWritesOnlyWhatTheModeAllow
 		{"refresh missing", ModeRefresh, missing, StateAbsent, missing},
 		{"write current", ModeWrite, current, StateCurrent, current},
 		{"write stale", ModeWrite, stale, StateStale, current},
-		{"write without block", ModeWrite, withoutBlock, StateAbsent, withoutBlock + "\n" + render(notes, goldenDoing) + "\n"},
-		{"write missing", ModeWrite, missing, StateAbsent, render(notes, goldenDoing) + "\n"},
+		{"write without block", ModeWrite, withoutBlock, StateAbsent, withoutBlock + "\n" + render(notes, goldenShape) + "\n"},
+		{"write missing", ModeWrite, missing, StateAbsent, render(notes, goldenShape) + "\n"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -990,7 +1014,7 @@ func TestSync_EachModeAndState_ReportsTheStateFoundAndWritesOnlyWhatTheModeAllow
 				root = writeGuide(t, testCase.content)
 			}
 
-			status, err := Sync(root, FileName, knowledgeDir, goldenDoing, testCase.mode)
+			status, err := Sync(root, FileName, knowledgeDir, goldenShape, testCase.mode)
 
 			if err != nil || status.State != testCase.wantState {
 				t.Fatalf("Sync = %+v, %v; want state %d", status, err, testCase.wantState)
@@ -1008,7 +1032,7 @@ func TestSync_TangledMarkers_FailsAtTheMarkerLineWithoutWriting(t *testing.T) {
 	content := "# Guide\n" + BeginMarker + "\ntext\n"
 	root := writeGuide(t, content)
 
-	_, err := Sync(root, FileName, knowledgeDir, goldenDoing, ModeWrite)
+	_, err := Sync(root, FileName, knowledgeDir, goldenShape, ModeWrite)
 
 	var failure *Error
 	if !errors.As(err, &failure) || failure.Line != 2 {
@@ -1079,8 +1103,8 @@ func linkGuideOutside(t *testing.T, content string) (string, string) {
 func TestSync_GuideLinkedOutsideTheTree_FailsAndLeavesTheTargetAlone(t *testing.T) {
 	t.Parallel()
 	_, notes := writeKnowledge(t)
-	current := "# Guide\n\n" + render(notes, goldenDoing) + "\n"
-	stale := "# Guide\n\n" + render(nil, goldenDoing) + "\n"
+	current := "# Guide\n\n" + render(notes, goldenShape) + "\n"
+	stale := "# Guide\n\n" + render(nil, goldenShape) + "\n"
 	const withoutBlock = "# Guide\n"
 	cases := []struct {
 		name      string
@@ -1099,7 +1123,7 @@ func TestSync_GuideLinkedOutsideTheTree_FailsAndLeavesTheTargetAlone(t *testing.
 			knowledgeDir, _ := writeKnowledge(t)
 			root, outside := linkGuideOutside(t, testCase.content)
 
-			status, err := Sync(root, FileName, knowledgeDir, goldenDoing, testCase.mode)
+			status, err := Sync(root, FileName, knowledgeDir, goldenShape, testCase.mode)
 
 			if testCase.isRefused {
 				want := FileName + ": links to " + outside +
@@ -1161,7 +1185,7 @@ func syncWithin(t *testing.T, root, knowledgeDir string, mode Mode) (Status, err
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		status, err := Sync(root, FileName, knowledgeDir, goldenDoing, mode)
+		status, err := Sync(root, FileName, knowledgeDir, goldenShape, mode)
 		done <- outcome{status, err}
 	}()
 	select {
@@ -1182,7 +1206,7 @@ func assertDanglingGuideRead(t *testing.T, root string, notes []Note, mode Mode,
 		t.Fatalf("Sync = %+v, %v; want StateAbsent and no error", status, err)
 	}
 	if mode == ModeWrite {
-		if got, want := readGuideText(t, root), render(notes, goldenDoing)+"\n"; got != want {
+		if got, want := readGuideText(t, root), render(notes, goldenShape)+"\n"; got != want {
 			t.Errorf("AGENTS.md =\n%q\nwant\n%q", got, want)
 		}
 		return
@@ -1273,18 +1297,18 @@ func TestSync_BlockFile_WritesTheBlockThereAndLeavesAGENTSMdAlone(t *testing.T) 
 	const agentsContent = "# Guide\n\n@" + capcomBlockFile + "\n"
 	root := writeGuide(t, agentsContent)
 
-	status, err := Sync(root, capcomBlockFile, knowledgeDir, goldenDoing, ModeWrite)
+	status, err := Sync(root, capcomBlockFile, knowledgeDir, goldenShape, ModeWrite)
 
 	if err != nil || status.State != StateAbsent {
 		t.Fatalf("Sync = %+v, %v; want StateAbsent before the write", status, err)
 	}
-	if got, want := readTreeFile(t, root, capcomBlockFile), render(notes, goldenDoing)+"\n"; got != want {
+	if got, want := readTreeFile(t, root, capcomBlockFile), render(notes, goldenShape)+"\n"; got != want {
 		t.Errorf("%s =\n%q\nwant the block alone\n%q", capcomBlockFile, got, want)
 	}
 	if got := readGuideText(t, root); got != agentsContent {
 		t.Errorf("AGENTS.md =\n%q\nwant it untouched", got)
 	}
-	inspected, err := Sync(root, capcomBlockFile, knowledgeDir, goldenDoing, ModeInspect)
+	inspected, err := Sync(root, capcomBlockFile, knowledgeDir, goldenShape, ModeInspect)
 	if err != nil || inspected.State != StateCurrent || inspected.Line != 1 {
 		t.Errorf("Sync inspect = %+v, %v; want StateCurrent at line 1", inspected, err)
 	}
@@ -1293,16 +1317,16 @@ func TestSync_BlockFile_WritesTheBlockThereAndLeavesAGENTSMdAlone(t *testing.T) 
 func TestSync_BlockFileRefresh_RefreshesTheBlockFileAndLeavesAGENTSMdAlone(t *testing.T) {
 	t.Parallel()
 	knowledgeDir, notes := writeKnowledge(t)
-	stale := "# Guide\n\n" + render(nil, goldenDoing) + "\n"
+	stale := "# Guide\n\n" + render(nil, goldenShape) + "\n"
 	root := writeGuide(t, stale)
 	writeTreeFile(t, root, capcomBlockFile, stale)
 
-	status, err := Sync(root, capcomBlockFile, knowledgeDir, goldenDoing, ModeRefresh)
+	status, err := Sync(root, capcomBlockFile, knowledgeDir, goldenShape, ModeRefresh)
 
 	if err != nil || status.State != StateStale {
 		t.Fatalf("Sync = %+v, %v; want StateStale", status, err)
 	}
-	if got, want := readTreeFile(t, root, capcomBlockFile), "# Guide\n\n"+render(notes, goldenDoing)+"\n"; got != want {
+	if got, want := readTreeFile(t, root, capcomBlockFile), "# Guide\n\n"+render(notes, goldenShape)+"\n"; got != want {
 		t.Errorf("%s =\n%q\nwant the block refreshed\n%q", capcomBlockFile, got, want)
 	}
 	if got := readGuideText(t, root); got != stale {
@@ -1316,7 +1340,7 @@ func TestSync_BlockFileTangledMarkers_FailsNamingTheBlockFile(t *testing.T) {
 	root := t.TempDir()
 	writeTreeFile(t, root, capcomBlockFile, "# Guide\n"+EndMarker+"\n")
 
-	_, err := Sync(root, capcomBlockFile, knowledgeDir, goldenDoing, ModeInspect)
+	_, err := Sync(root, capcomBlockFile, knowledgeDir, goldenShape, ModeInspect)
 
 	var failure *Error
 	if !errors.As(err, &failure) || failure.Path != capcomBlockFile || failure.Line != 2 {
@@ -1330,7 +1354,7 @@ func TestSync_BlockFileLinkedOutsideTheTree_FailsNamingTheBlockFile(t *testing.T
 	root, outside := linkGuideOutside(t, "# Outside\n")
 	linkTreeFile(t, root, capcomBlockFile, outside)
 
-	_, err := Sync(root, capcomBlockFile, knowledgeDir, goldenDoing, ModeWrite)
+	_, err := Sync(root, capcomBlockFile, knowledgeDir, goldenShape, ModeWrite)
 
 	want := capcomBlockFile + ": links to " + outside +
 		", outside the working tree; the capcom block is not read or written"
@@ -1350,7 +1374,7 @@ func TestSync_MissingBlockFileInADirectoryLinkedOutside_FailsWithoutCreatingIt(t
 	outside := t.TempDir()
 	linkTreeFile(t, root, ".capcom", outside)
 
-	_, err := Sync(root, capcomBlockFile, knowledgeDir, goldenDoing, ModeWrite)
+	_, err := Sync(root, capcomBlockFile, knowledgeDir, goldenShape, ModeWrite)
 
 	var failure *Error
 	if !errors.As(err, &failure) || failure.Path != capcomBlockFile || failure.Line != 0 {
