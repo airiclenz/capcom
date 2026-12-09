@@ -440,7 +440,9 @@ Leave `docs/site/reference/cli/` to gendocs. Depends on items 1–11.
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/ ./internal/tree/`
 **Commit:** `docs: describe the closed-issues root`
 
-## 14. Record the decision: ADR 0021 and the ADR 0001 amendment
+## 14. Record the decision: ADR 0021 and the ADR 0001 amendment — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): .capcom/knowledge/store-layout/store-config.md left unchanged: commit 2af593e (item 12) already says format 7 keeps closed issues in `.capcom/issues-closed/`, so `init` writes `format: 7`.
 
 **What:**
 **Goal:** the Knowledge tree records the layout: Note `adr-0021` (with `-decision` and `-rejected`
