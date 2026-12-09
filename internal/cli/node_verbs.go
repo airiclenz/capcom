@@ -165,7 +165,7 @@ func newMvCommand[T any](a *app, verbs nodeVerbs[T]) *cobra.Command {
 // rewrote (moveResult), with a warning for every tree problem that concerns neither the node, its
 // new path nor the new parent, for every node file whose references or Refs could not be checked
 // (movedUnreadWarnings), for an emptied old parent directory it could not remove and for every
-// file it rewrote whose frontmatter comments it dropped (app.warnDroppedComments); verbs.afterWrite
+// file it rewrote whose frontmatter comments it dropped (app.warnEffects); verbs.afterWrite
 // then renders the write's Effects. The move is noted for the Tree lock warning under its old id
 // and its new (app.noteKindWrite).
 func move[T any](
@@ -190,7 +190,7 @@ func move[T any](
 	knowledgeDir := a.store.Relative(a.store.KnowledgeDir())
 	result.Warnings = append(result.Warnings, movedUnreadWarnings(verbs, moved, knowledgeDir)...)
 	result.Warnings = append(result.Warnings, cleanupWarnings(moved.LeftInPlace)...)
-	a.warnDroppedComments(moved.Effects)
+	a.warnEffects(moved.ID, moved.Effects)
 	if verbs.afterWrite != nil {
 		verbs.afterWrite(a, &result, moved.Effects)
 	}
@@ -253,7 +253,7 @@ func newRmCommand[T any](a *app, verbs nodeVerbs[T]) *cobra.Command {
 // were dropped, with a warning for every tree problem that concerns neither the node nor its
 // parent, for every node file whose references could not be checked, for every Note Ref the
 // removal broke (app.brokenRefWarnings), for an emptied parent directory left in place and for
-// every file it rewrote whose frontmatter comments it dropped (app.warnDroppedComments);
+// every file it rewrote whose frontmatter comments it dropped (app.warnEffects);
 // verbs.afterWrite then renders the write's Effects. The removal is noted for the Tree lock
 // warning (app.noteKindWrite).
 func remove[T any](
@@ -273,7 +273,7 @@ func remove[T any](
 	result.Warnings = append(result.Warnings, unread...)
 	result.Warnings = append(result.Warnings, a.brokenRefWarnings(removed)...)
 	result.Warnings = append(result.Warnings, cleanupWarnings(removed.LeftInPlace)...)
-	a.warnDroppedComments(removed.Effects)
+	a.warnEffects(removed.ID, removed.Effects)
 	if verbs.afterWrite != nil {
 		verbs.afterWrite(a, &result, removed.Effects)
 	}
@@ -310,13 +310,20 @@ func movedUnreadWarnings[T any](verbs nodeVerbs[T], moved nodestore.Moved, knowl
 	}
 	warnings := unreadWarnings(moved.Unread, keys, moved.OldID)
 	for _, path := range moved.UnreadNotes {
-		reason := unreadFileReason
-		if path == knowledgeDir {
-			reason = unwalkedDirReason
-		}
+		reason := unreadNoteReason(path, knowledgeDir)
 		warnings = append(warnings, unreadWarning(path, []string{refsKey}, moved.OldID, reason))
 	}
 	return warnings
+}
+
+// unreadNoteReason is why the Refs of the Note at path were not checked: unwalkedDirReason when
+// path is knowledgeDir, the Knowledge directory relative to the working tree root, which could not
+// be walked, and unreadFileReason otherwise.
+func unreadNoteReason(path string, knowledgeDir string) string {
+	if path == knowledgeDir {
+		return unwalkedDirReason
+	}
+	return unreadFileReason
 }
 
 // unreadWarning is the warning for path, whose entries naming the node id under every one of

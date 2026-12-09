@@ -106,7 +106,13 @@ holding a sibling is not reported; an Overlay-staged close of a sole child recor
 - `go vet ./internal/nodestore/`
 **Commit:** `fix(nodestore): report the Notes a relocation could not check and the directories it left`
 
-## 3. Commands that relocate an issue warn of unchecked Notes and left directories
+## 3. Commands that relocate an issue warn of unchecked Notes and left directories — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): warnEffects/warnEffectsAt take the node id as a new first argument (the Effects carry none); every call site passes its Written/Moved/Removed ID. The Knowledge-directory test moved into a shared unreadNoteReason helper in node_verbs.go, now used by both movedUnreadWarnings and warnEffectsAt, so the unwalked-directory rule is not copied.
+
+NOTES (2026-12-09): docs/site/reference/file-format.md (Closed issues) now names both warnings; a doc update for the user-visible change, not in the item's Files list.
+
+NOTES (2026-12-09): apply's close op was smoke-tested by hand (an unparseable Note gives the refs-not-checked warning) rather than with a new test in apply_test.go, which the item's Files does not list.
 
 **What:** Second half of relocation-silent-skips. Depends on item 2.
 **Regression guard.** Its CHANGELOG sidecar entry notes that `capcom upgrade` or `capcom check` moving several issues

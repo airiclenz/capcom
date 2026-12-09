@@ -90,7 +90,10 @@ name the issue's file, as `capcom mv` does, and the `path` the command reports n
 location. `capcom update --status` still refuses a status across the closed boundary. A standing
 issue, and one whose status `config.yaml` does not declare, stays where it is. The first move
 creates `.capcom/issues-closed/`; `capcom init` never does, and a missing root reads as empty. A
-directory a move leaves empty is removed, the root itself excepted.
+directory a move leaves empty is removed, the root itself excepted. A Note whose refs the move could
+not check is left as it is, with the warning `<note>: refs not checked for <id>: <reason>`, and an
+emptied directory it could not remove is left in place, with the warning
+`<dir>: emptied directory not removed: <error>`; the move itself has landed.
 
 A hand edit of an issue's status leaves its file in the wrong root. `capcom check` moves every such
 issue to the root it belongs in before it checks, rewriting the Note refs that name its file, and

@@ -512,6 +512,23 @@ func TestCheck_ClosedRootInUse_HandEditedStatus_MovesBothWaysAndExitsZero(t *tes
 	}
 }
 
+func TestCheck_ClosedRootInUse_UnparseableNote_WarnsItsRefsAreNotCheckedOncePerMovedIssue(t *testing.T) {
+	root := newMisplacedStore(t)
+	writeNoteFiles(t, root, map[string]string{"broken-note.md": "no frontmatter\n"})
+
+	stdout, _, _ := runCLI(t, root, "check")
+
+	for _, id := range []string{"back", "shipped"} {
+		warning := "warning: .capcom/knowledge/broken-note.md: refs not checked for " + id + ": the file does not parse\n"
+		if count := strings.Count(stdout, warning); count != 1 {
+			t.Errorf("check stdout:\n%s\nwant the warning %q once", stdout, warning)
+		}
+	}
+	if _, isFound := readRootFile(t, root, ".capcom/issues-closed/shipped.md"); !isFound {
+		t.Errorf("shipped was not moved to the closed issues root")
+	}
+}
+
 func TestCheck_ClosedRootInUse_JSON_CarriesEachMoveAsAWarning(t *testing.T) {
 	root := newMisplacedStore(t)
 

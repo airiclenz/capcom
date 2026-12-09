@@ -23,8 +23,12 @@ const (
 	// kindIssueWrite is the --json kind of every command that writes an issue.
 	kindIssueWrite = "issue-write"
 	// droppedCommentsWarning is the warning of a write that rewrote a file whose frontmatter held a
-	// YAML comment (app.warnDroppedComments): the file, relative to the working tree root.
+	// YAML comment (app.warnEffects): the file, relative to the working tree root.
 	droppedCommentsWarning = "%s: frontmatter comments are not kept; capcom writes frontmatter in canonical form"
+	// leftDirWarning is the warning of a write that relocated an issue's file and could not remove a
+	// directory the move emptied (app.warnEffects): the directory, relative to the working tree root,
+	// and why.
+	leftDirWarning = "%s: emptied directory not removed: %s"
 	// conflictsUncheckedWarning is the warning of a written file that could not be read back for
 	// git conflict markers (app.conflictMarkerWarnings): the file and why.
 	conflictsUncheckedWarning = "%s: not checked for git conflict markers: %s"
@@ -64,8 +68,9 @@ func editNode[T any](
 }
 
 // written types the outcome of an ops write for the command. An edit of a file whose frontmatter
-// held a comment adds droppedCommentsWarning to the warnings the command's result renders
-// (app.warnDroppedComments), and a file left holding a git conflict marker, such as one a body
+// held a comment adds droppedCommentsWarning to the warnings the command's result renders, and
+// one that relocated an issue's file the Notes it could not check and the emptied directories it
+// left (app.warnEffects); a file left holding a git conflict marker, such as one a body
 // brought in, adds the warning capcom check gives for it (app.conflictMarkerWarnings). The write
 // is noted for the Tree lock warning (app.noteKindWrite), naming the Issue it wrote, or no Issue
 // for a Note's. A failure is typed by writeFailure for kind, the kind of node written, with the id
@@ -75,7 +80,7 @@ func (a *app) written(kind idKind, written nodestore.Written, err error) (nodest
 		return nodestore.Written{}, a.writeFailure(kind, written.ID, err)
 	}
 	a.noteKindWrite(kind, written.ID)
-	a.warnDroppedComments(written.Effects)
+	a.warnEffects(written.ID, written.Effects)
 	conflicts := a.conflictMarkerWarnings(nodefile.ReadRegularFile, written.Path)
 	a.writeWarnings = append(a.writeWarnings, conflicts...)
 	return written, nil
@@ -116,21 +121,33 @@ func (a *app) noteKindWrite(kind idKind, ids ...string) {
 	a.noteWrite(ids...)
 }
 
-// warnDroppedComments adds droppedCommentsWarning to the command's write warnings for each file
-// whose frontmatter comments the write dropped, and nothing when it dropped none.
-func (a *app) warnDroppedComments(effects nodestore.Effects) {
-	a.warnDroppedCommentsAt(effects, nil)
+// warnEffects adds to the command's write warnings the warnings of the write of the node id names
+// that effects records: droppedCommentsWarning for each file whose frontmatter comments it
+// dropped, unreadWarning for each Note whose Refs its relocation of the node file could not check
+// against the old path (unwalkedDirReason when the Note is the Knowledge directory, which could not
+// be walked) and leftDirWarning for each emptied directory it could not remove. It adds nothing when
+// effects records none.
+func (a *app) warnEffects(id string, effects nodestore.Effects) {
+	a.warnEffectsAt(id, effects, nil)
 }
 
-// warnDroppedCommentsAt is warnDroppedComments naming each file at the path movedTo maps it to,
-// where it maps it: a file a later write of the same batch moved, such as a close to the closed
-// issues' root, is named where it ends up.
-func (a *app) warnDroppedCommentsAt(effects nodestore.Effects, movedTo map[string]string) {
+// warnEffectsAt is warnEffects naming each file whose frontmatter comments the write dropped at the
+// path movedTo maps it to, where it maps it: a file a later write of the same batch moved, such as a
+// close to the closed issues' root, is named where it ends up.
+func (a *app) warnEffectsAt(id string, effects nodestore.Effects, movedTo map[string]string) {
 	for _, path := range effects.DroppedComments.Paths() {
 		if moved, isMoved := movedTo[path]; isMoved {
 			path = moved
 		}
 		a.writeWarnings = append(a.writeWarnings, fmt.Sprintf(droppedCommentsWarning, path))
+	}
+	knowledgeDir := a.store.Relative(a.store.KnowledgeDir())
+	for _, path := range effects.UncheckedNotes.Paths() {
+		reason := unreadNoteReason(path, knowledgeDir)
+		a.writeWarnings = append(a.writeWarnings, unreadWarning(path, []string{refsKey}, id, reason))
+	}
+	for _, dir := range effects.LeftDirs.Dirs() {
+		a.writeWarnings = append(a.writeWarnings, fmt.Sprintf(leftDirWarning, dir.Path, dir.Reason))
 	}
 }
 

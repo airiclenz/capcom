@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -660,6 +661,100 @@ func TestClose_ClosedRootInUse_FrontmatterComment_WarnsAtTheNewPath(t *testing.T
 		"capcom writes frontmatter in canonical form\n"
 	if exitCode != ExitOK || stderr != "" || strings.Count(stdout, want) != 1 {
 		t.Errorf("close = %d stderr = %q\nstdout = %q; want the warning %q once", exitCode, stderr, stdout, want)
+	}
+}
+
+func TestClose_ClosedRootInUse_UnparseableNote_WarnsItsRefsAreNotCheckedInTextAndJSON(t *testing.T) {
+	const warning = ".capcom/knowledge/broken-note.md: refs not checked for login-flow: the file does not parse"
+	tests := []struct {
+		name   string
+		format []string
+	}{
+		{name: "text"},
+		{name: "json", format: []string{"--json"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := newClosedRootLoginStore(t)
+			writeNoteFiles(t, root, map[string]string{"broken-note.md": "no frontmatter\n"})
+			args := append([]string{"close", "login-flow", "--reason", "shipped"}, test.format...)
+
+			stdout, stderr, exitCode := runCLI(t, root, args...)
+
+			if exitCode != ExitOK || stderr != "" {
+				t.Fatalf("close = %d stderr = %q\nstdout = %q", exitCode, stderr, stdout)
+			}
+			if test.format == nil {
+				if count := strings.Count(stdout, "warning: "+warning+"\n"); count != 1 {
+					t.Errorf("stdout = %q; want the warning %q once", stdout, warning)
+				}
+			} else {
+				warnings, _ := decodeEnvelope(t, stdout)["warnings"].([]any)
+				count := 0
+				for _, found := range warnings {
+					if found == warning {
+						count++
+					}
+				}
+				if count != 1 {
+					t.Errorf("warnings = %v; want %q once", warnings, warning)
+				}
+			}
+			assertOnlyAt(t, root, closedLoginPath, openLoginPath)
+		})
+	}
+}
+
+func TestClose_ClosedRootInUse_EmptiedDirectoryNotRemovable_WarnsItIsLeftInTextAndJSON(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission tests do not run on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("permission tests do not run as root")
+	}
+	const prefix = ".capcom/issues/epic: emptied directory not removed: "
+	tests := []struct {
+		name   string
+		format []string
+	}{
+		{name: "text"},
+		{name: "json", format: []string{"--json"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := newClosedRootLoginStore(t)
+			issuesDir := filepath.Join(root, ".capcom", "issues")
+			if err := os.Chmod(issuesDir, 0o555); err != nil {
+				t.Fatalf("Chmod: %v", err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(issuesDir, 0o755) })
+			args := append([]string{"close", "login-flow", "--reason", "shipped"}, test.format...)
+
+			stdout, stderr, exitCode := runCLI(t, root, args...)
+
+			if exitCode != ExitOK || stderr != "" {
+				t.Fatalf("close = %d stderr = %q\nstdout = %q", exitCode, stderr, stdout)
+			}
+			var warnings []string
+			if test.format == nil {
+				for _, line := range strings.Split(stdout, "\n") {
+					if warning, isWarning := strings.CutPrefix(line, "warning: "); isWarning {
+						warnings = append(warnings, warning)
+					}
+				}
+			} else {
+				found, _ := decodeEnvelope(t, stdout)["warnings"].([]any)
+				for _, warning := range found {
+					text, _ := warning.(string)
+					warnings = append(warnings, text)
+				}
+			}
+			if len(warnings) != 1 || !strings.HasPrefix(warnings[0], prefix) ||
+				!strings.Contains(warnings[0], "permission denied") || strings.Contains(warnings[0], root) {
+				t.Errorf("warnings = %q; want one %q... naming the permission failure, no absolute path", warnings, prefix)
+			}
+			assertOnlyAt(t, root, closedLoginPath, openLoginPath)
+		})
 	}
 }
 

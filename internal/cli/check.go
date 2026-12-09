@@ -188,14 +188,15 @@ func (a *app) rejoinSplitIssues() ([]check.Rejoined, error) {
 
 // healIssueRoots moves each issue of the app's store whose file lies in the wrong root of the
 // issue tree to the root it belongs in (check.Heal) and returns the moves made, ordered by id. It
-// notes each move as a write of its issue, so emit warns of another session's Tree lock, and of the
-// Notes' frontmatter comments a move dropped. A failed move is typed as any issue write's failure,
+// notes each move as a write of its issue, so emit warns of another session's Tree lock, and warns
+// of the Notes' frontmatter comments a move dropped, the Notes it could not check and the emptied
+// directories it could not remove (app.warnEffects). A failed move is typed as any issue write's failure,
 // and any other failure is the store failure it is.
 func (a *app) healIssueRoots() ([]nodestore.Written, error) {
 	moves, err := check.Heal(a.store)
 	for _, moved := range moves {
 		a.noteWrite(moved.ID)
-		a.warnDroppedComments(moved.Effects)
+		a.warnEffects(moved.ID, moved.Effects)
 	}
 	if err == nil {
 		return moves, nil
