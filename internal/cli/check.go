@@ -92,7 +92,8 @@ func (a *app) newCheckCommand() *cobra.Command {
 
 // checkMovedLine is the line check prints for each issue it moved to the root it belongs in: the
 // id, then its file after the move. Text mode prints it ahead of the problems, and --json as one of
-// the envelope's warnings.
+// the envelope's warnings. capcom upgrade prints it too, in text mode only, for each closed issue a
+// raise across store format 7 moved.
 const checkMovedLine = "moved: %s -> %s"
 
 // checked is what check found in a store: the issues it moved first (check.Heal), then the problems
@@ -104,13 +105,12 @@ type checked struct {
 }
 
 // checkStore opens the store of the git working tree containing cwd, moves each issue a hand edit
-// left in the wrong root to the root it belongs in (check.Heal), and then checks it, returning the
-// moves, its problems and the warnings of its outdated seeded Notes (check.SeedWarnings). It keeps
-// the store on the app and notes each move as a write of its issue, so emit warns of another
-// session's Tree lock, and of the Notes' frontmatter comments a move dropped. A config.yaml that
-// cannot be used is the one problem reported, not a failure, and such a store is neither healed nor
-// gives a warning; a failed move is typed as any issue write's failure, and any other open or
-// check failure is returned as the store failure it is.
+// left in the wrong root to the root it belongs in (app.healIssueRoots), and then checks it,
+// returning the moves, its problems and the warnings of its outdated seeded Notes
+// (check.SeedWarnings). It keeps the store on the app. A config.yaml that cannot be used is the
+// one problem reported, not a failure, and such a store is neither healed nor gives a warning; a
+// failed move is typed as app.healIssueRoots types it, and any other open or check failure is
+// returned as the store failure it is.
 func (a *app) checkStore(cwd string) (checked, error) {
 	opened, err := store.Open(cwd)
 	if err != nil {
@@ -120,18 +120,9 @@ func (a *app) checkStore(cwd string) (checked, error) {
 		return checked{}, output.StoreFailure(err)
 	}
 	a.store = opened
-	moves, err := check.Heal(opened)
-	for _, moved := range moves {
-		a.noteWrite(moved.ID)
-		a.warnDroppedComments(moved.Effects)
-	}
+	moves, err := a.healIssueRoots()
 	if err != nil {
-		var file *nodestore.FileError
-		var conflict *nodestore.ConflictError
-		if errors.As(err, &file) || errors.As(err, &conflict) {
-			return checked{}, a.kindFailure(err, issueIDs)
-		}
-		return checked{}, output.StoreFailure(err)
+		return checked{}, err
 	}
 	problems, err := check.Run(opened)
 	if err != nil {
@@ -142,4 +133,26 @@ func (a *app) checkStore(cwd string) (checked, error) {
 		return checked{}, output.StoreFailure(err)
 	}
 	return checked{moves: moves, problems: problems, warnings: warnings}, nil
+}
+
+// healIssueRoots moves each issue of the app's store whose file lies in the wrong root of the
+// issue tree to the root it belongs in (check.Heal) and returns the moves made, ordered by id. It
+// notes each move as a write of its issue, so emit warns of another session's Tree lock, and of the
+// Notes' frontmatter comments a move dropped. A failed move is typed as any issue write's failure,
+// and any other failure is the store failure it is.
+func (a *app) healIssueRoots() ([]nodestore.Written, error) {
+	moves, err := check.Heal(a.store)
+	for _, moved := range moves {
+		a.noteWrite(moved.ID)
+		a.warnDroppedComments(moved.Effects)
+	}
+	if err == nil {
+		return moves, nil
+	}
+	var file *nodestore.FileError
+	var conflict *nodestore.ConflictError
+	if errors.As(err, &file) || errors.As(err, &conflict) {
+		return moves, a.kindFailure(err, issueIDs)
+	}
+	return moves, output.StoreFailure(err)
 }

@@ -97,8 +97,8 @@ const (
 // --codex-hooks it merges the same hooks into .codex/hooks.json. With --apogee-hooks it adds the
 // reaction running capcom prime on session-started and compaction-finished to .apogee/config.yaml.
 // With --copilot-hooks it adds the sessionStart hook running capcom prime --additional-context to
-// .github/hooks/capcom.json. With --merge-driver it adds the capcom-log merge driver line to
-// .gitattributes and prints the git config commands that define the driver. The five flags are
+// .github/hooks/capcom.json. With --merge-driver it adds the capcom-log merge driver lines of both
+// issue roots to .gitattributes and prints the git config commands that define the driver. The five flags are
 // independent.
 func (a *app) newInitCommand() *cobra.Command {
 	isClaudeHooks := false
@@ -247,9 +247,10 @@ var mergeDriverConfig = []string{
 	`git config merge.capcom-log.driver "capcom merge-driver %O %A %B %P %S %X %Y"`,
 }
 
-// installMergeDriver adds the capcom-log merge driver line to .gitattributes in the working tree at
-// worktreeRoot and returns the initData value and the text line saying what it did. A .gitattributes
-// that cannot be read or replaced is invalid at its path.
+// installMergeDriver adds the capcom-log merge driver lines of both issue roots, .capcom/issues/
+// and .capcom/issues-closed/, to .gitattributes in the working tree at worktreeRoot, each it lacks
+// (hooks.InstallMergeAttribute), and returns the initData value and the text line saying what it
+// did. A .gitattributes that cannot be read or replaced is invalid at its path.
 func installMergeDriver(worktreeRoot string) (status string, line string, err error) {
 	installed, err := hooks.InstallMergeAttribute(worktreeRoot)
 	switch {

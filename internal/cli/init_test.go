@@ -1069,6 +1069,13 @@ const (
 	wantDriverCommand = `git config merge.capcom-log.driver "capcom merge-driver %O %A %B %P %S %X %Y"`
 )
 
+// wantMergeDriverLines is the capcom-log merge driver lines init --merge-driver writes to
+// .gitattributes, the open issues root's then the closed one's, each ended with ending.
+func wantMergeDriverLines(ending string) string {
+	return ".capcom/issues/**/*.md merge=capcom-log" + ending +
+		".capcom/issues-closed/**/*.md merge=capcom-log" + ending
+}
+
 // writeGitattributes writes content to .gitattributes at root with the given permissions.
 func writeGitattributes(t *testing.T, root string, content string, mode os.FileMode) string {
 	t.Helper()
@@ -1090,8 +1097,8 @@ func TestInitMergeDriver_NoGitattributes_CreatesItOnAnExistingStore(t *testing.T
 	stdout := mustRun(t, root, "init", "--merge-driver")
 
 	content, err := os.ReadFile(filepath.Join(root, ".gitattributes"))
-	if err != nil || string(content) != ".capcom/issues/**/*.md merge=capcom-log\n" {
-		t.Errorf(".gitattributes = %v %q, want the merge driver line", err, content)
+	if err != nil || string(content) != wantMergeDriverLines("\n") {
+		t.Errorf(".gitattributes = %v %q, want the merge driver lines of both issue roots", err, content)
 	}
 	if !os.IsNotExist(plainErr) || strings.Contains(plain, "merge.capcom-log") {
 		t.Errorf("plain init wrote .gitattributes (%v) or printed the driver config:\n%s", plainErr, plain)
@@ -1114,7 +1121,7 @@ func TestInitMergeDriver_ExistingGitattributes_KeepsItsBytesAndAddsTheLineOnce(t
 	second := mustRun(t, root, "init", "--merge-driver", "--json")
 	again, againErr := os.ReadFile(path)
 
-	want := before + "\n.capcom/issues/**/*.md merge=capcom-log\n"
+	want := before + "\n" + wantMergeDriverLines("\n")
 	if err != nil || string(merged) != want {
 		t.Fatalf(".gitattributes = %v %q, want %q", err, merged, want)
 	}
@@ -1140,7 +1147,7 @@ func TestInitMergeDriver_CRLFGitattributes_StayCRLFAndKeepTheirMode(t *testing.T
 	stdout := mustRun(t, root, "init", "--merge-driver")
 
 	content, err := os.ReadFile(path)
-	want := before + ".capcom/issues/**/*.md merge=capcom-log\r\n"
+	want := before + wantMergeDriverLines("\r\n")
 	if err != nil || string(content) != want {
 		t.Errorf(".gitattributes = %v %q, want %q", err, content, want)
 	}

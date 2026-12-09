@@ -1,2 +1,3 @@
 * text=auto eol=lf
 .capcom/issues/**/*.md merge=capcom-log
+.capcom/issues-closed/**/*.md merge=capcom-log

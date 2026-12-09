@@ -284,7 +284,12 @@ Depends on item 5.
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/`
 **Commit:** `feat(check): move issues that sit in the wrong root`
 
-## 9. capcom upgrade migrates, init writes both merge lines
+## 9. capcom upgrade migrates, init writes both merge lines — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): consequential edit — internal/cli/check.go: made necessary by upgrade reusing item 8's healing pass; checkStore's heal block (check.Heal, noteWrite, warnDroppedComments, failure typing) moved unchanged into app.healIssueRoots, which check and upgrade both call, and checkMovedLine's comment names upgrade, which prints it too
+NOTES (2026-12-09): upgrade migrates only when the run itself raises the store across format 7 (not in use before the raise, in use after); a gitattributes write failure is a warning like a read failure; the closed root's line is exported as hooks.ClosedMergeDriverAttribute so the warning can name it; init --merge-driver on a file holding only the open root's line now reports added and appends the closed one
+NOTES (2026-12-09): docs/site/reference/file-format.md and docs/site/concepts/branches-and-merging.md still show only the open root's merge line as what init --merge-driver adds; item 13 (not yet done) owns both pages, so they are left for it
+NOTES (2026-12-09): golden regenerated with `go test ./internal/cli -run TestGolden_Upgrade -update` (format-4 fixture now reports moved [drop-legacy-flag], gitattributes false); CLI reference regenerated with `go run ./cmd/gendocs`
 
 **What:**
 **Goal:** `capcom upgrade` raising a store across format 7 moves every closed issue to `issues-closed/`
