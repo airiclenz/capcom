@@ -1,6 +1,7 @@
 // Package mergedriver merges three versions of an Issue file the way capcom's git merge driver
 // does: the Log by entry, the rest of the file by git's text merge, with the result replacing ours.
 // It decides from the files alone; the wording of a failure or a conflict is the caller's.
+// MergeVersions merges three versions held in memory the same way.
 package mergedriver
 
 import (
@@ -46,12 +47,7 @@ func Merge(basePath, oursPath, theirsPath string, labels gitx.MergeLabels) (hasC
 		versions = append(versions, content)
 	}
 
-	merged, hasConflict, err := issue.MergeFile(
-		versions[inputBase],
-		versions[inputOurs],
-		versions[inputTheirs],
-		gitTextMerge(labels),
-	)
+	merged, hasConflict, err := MergeVersions(versions[inputBase], versions[inputOurs], versions[inputTheirs], labels)
 	if err != nil {
 		return false, "", err
 	}
@@ -59,6 +55,13 @@ func Merge(basePath, oursPath, theirsPath string, labels gitx.MergeLabels) (hasC
 		return false, oursPath, err
 	}
 	return hasConflict, "", nil
+}
+
+// MergeVersions merges base, ours and theirs, three versions of an Issue file, as Merge does, and
+// returns the result and whether conflict markers remain in it; it reads and writes no file of the
+// caller's.
+func MergeVersions(base []byte, ours []byte, theirs []byte, labels gitx.MergeLabels) ([]byte, bool, error) {
+	return issue.MergeFile(base, ours, theirs, gitTextMerge(labels))
 }
 
 // gitTextMerge returns the text merge issue.MergeFile runs on everything outside the Log: it

@@ -102,6 +102,21 @@ file has. The same id in both roots, which a merge can leave behind, is a `dupli
 like any other, both files left out, and check never resolves it: keep one file, carry over what
 the other adds, and delete the other.
 
+One such case check does resolve, while the merge is still in progress. A close on one branch and an
+edit of the same issue on the other leave it in both roots when git does not pair the close's move
+as a rename: git stops on a modify/delete conflict and keeps the edited copy at the old path,
+unmerged, with the moved copy in the other root. As long as git's index holds the old path
+unmerged with its common ancestor and one side, and the moved copy is not itself unmerged, check
+merges the ancestor and the two copies as the Log merge driver does (see The Log merge driver),
+with the side git names as ours, writes the result over the moved copy, deletes the edited copy and
+the directories that leaves empty below its root, and prints `merged: <id> -> <path>`, the path
+being the moved copy. It then moves the result as any misplaced issue, should its merged status
+call for the other root; a result with conflict markers stays where it is, and check reports the
+markers. capcom stages nothing and runs no writing git command, so git still holds the old path
+unmerged: once check reports no conflict, run `git add -A .capcom` and commit the merge. Text mode
+says so on a `hint:` line after the `merged:` lines; in `--json` each `merged:` line and the hint
+are envelope warnings.
+
 A store at format 6 or below keeps every issue under `.capcom/issues/`, closed ones included, and
 never reads `.capcom/issues-closed/`. `capcom upgrade` raising it to format 7 moves every closed
 issue to `.capcom/issues-closed/`, rewriting the Note refs that name its file and printing a
@@ -432,7 +447,10 @@ deleted stays deleted. The rest of the file merges with `git merge-file`: when b
 the same lines outside the Log, the driver leaves conflict markers and git stops on the conflict
 as usual. The markers carry git's branch labels, or `<path> (ours)`, `<path> (base)` and
 `<path> (theirs)` from a git older than 2.44. A Log the driver cannot split into entries merges
-as plain text.
+as plain text. When both branches added the file, as two closes of the same issue that git pairs
+as no rename do, git gives the driver an empty base: the merged Log then holds every entry of both
+sides, and when the rest of the file conflicts it goes after the conflict hunk, outside every
+hunk, so resolving the hunk to either side keeps it whole.
 
 To turn the driver on:
 
@@ -478,7 +496,9 @@ and make it executable. git does not version hooks, so every clone installs it o
 installs no hooks itself. The hook cannot undo the merge: fix what it reports in a new commit.
 git does not run it when the merge stops on a conflict, or for `git pull --rebase`; run
 `capcom check` yourself then, as in step 3 above. From store format 7 the check also moves an issue
-the merge left in the wrong root (see Closed issues): commit the moves it prints.
+the merge left in the wrong root (see Closed issues): commit the moves it prints. On a merge that
+stopped with an issue in both roots, the check run before you commit merges the two copies back
+into one file (see Closed issues); stage the result with `git add -A .capcom` and commit.
 
 ## Note files
 

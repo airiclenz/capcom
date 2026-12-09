@@ -125,7 +125,12 @@ $ capcom check
 It also reports any git conflict marker left in an Issue or Note file. From store format 7 it first
 moves any Issue the merge left in the wrong directory, a Closed one under `.capcom/issues/` or an
 open one under `.capcom/issues-closed/`, printing `moved: <id> -> <path>` for each; commit the
-moves. An Issue in both directories is a `duplicate id` problem it leaves for you to resolve. Run it
+moves. An Issue in both directories is a `duplicate id` problem it leaves for you to resolve, with
+one exception: when a Close on one branch and an edit on the other stop the merge on a
+modify/delete conflict, because git did not see the Close's move as a rename, `capcom check` run
+before you commit merges the two copies, their Logs by entry, keeps the result in the directory its
+status calls for, deletes the other copy and prints `merged: <id> -> <path>`. capcom stages
+nothing: once check reports no conflict, run `git add -A .capcom` and commit the merge. Run it
 after every merge and after any hand edit. To make that automatic, install a git `post-merge` hook
 that runs it:
 

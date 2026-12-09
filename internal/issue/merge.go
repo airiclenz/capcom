@@ -22,6 +22,12 @@ const logPlaceholder = "capcomLogMergePlaceholder9f4c2e7a1b"
 // logEntryPattern matches the first line of a Log entry, `- YYYY-MM-DD <author>: <text>`.
 var logEntryPattern = regexp.MustCompile(`^- \d{4}-\d{2}-\d{2} \S[^:]*:( |$)`)
 
+// The marker lines that open and close a conflict hunk start with these.
+const (
+	conflictOpenMarker  = "<<<<<<< "
+	conflictCloseMarker = ">>>>>>> "
+)
+
 // logEntryDateStart is the offset of the date in a Log entry's first line, after the `- `.
 const logEntryDateStart = len("- ")
 
@@ -55,6 +61,13 @@ type logSection struct {
 // placeholder line, which is then replaced, every time it occurs, by the merged Log; the merged Log
 // uses CRLF line endings when ours does.
 //
+// An empty base, as git gives the merge driver when both sides added the file, has no Log to align
+// the sides' Logs on, so the text merge can leave the placeholder inside a conflict hunk. Then the
+// merged Log goes once after the hunk that held the first placeholder, outside every hunk, and
+// each placeholder inside a hunk is dropped with the blank lines just above it, so resolving the
+// hunk to either side keeps every entry. A placeholder the text merge left outside every hunk
+// stays where it is, and the hunks lose theirs.
+//
 // The whole file goes to textMerge unchanged when any version's Log holds a line that is neither
 // part of an entry nor blank before the first entry or after the last, when any version holds the
 // placeholder, and when the text merge drops the Log that the entry merge keeps, or the reverse.
@@ -87,7 +100,70 @@ func MergeFile(base []byte, ours []byte, theirs []byte, textMerge TextMerge) ([]
 	if bytes.Contains(ours, []byte("\r\n")) {
 		newline = "\r\n"
 	}
+	if len(base) == 0 && hasConflict {
+		merged = placeholderOutOfHunks(merged, newline)
+	}
 	return bytes.ReplaceAll(merged, []byte(logPlaceholder), []byte(log.render(newline))), hasConflict, nil
+}
+
+// placeholderOutOfHunks returns merged, a text merge's result with conflict hunks, with every
+// placeholder line inside a hunk dropped together with the blank lines just above it in the hunk.
+// When no placeholder line was left outside every hunk, one goes after the closing marker line of
+// the first hunk that held one, after a blank line and on a line of its own, with newline ending
+// the lines it adds.
+func placeholderOutOfHunks(merged []byte, newline string) []byte {
+	lines := strings.SplitAfter(string(merged), "\n")
+	isInHunk, isHunkClose := hunkLines(merged, len(lines))
+	isOutside := false
+	for index, line := range lines {
+		if !isInHunk[index] && trimLineEnd(line) == logPlaceholder {
+			isOutside = true
+		}
+	}
+
+	kept := make([]string, 0, len(lines)+2)
+	isPending, isPlaced := false, isOutside
+	for index, line := range lines {
+		if isInHunk[index] && trimLineEnd(line) == logPlaceholder {
+			for len(kept) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" {
+				kept = kept[:len(kept)-1]
+			}
+			isPending = !isPlaced
+			continue
+		}
+		kept = append(kept, line)
+		if isPending && isHunkClose[index] {
+			if !strings.HasSuffix(line, "\n") {
+				kept = append(kept, newline)
+			}
+			kept = append(kept, newline, logPlaceholder+newline)
+			isPending, isPlaced = false, true
+		}
+	}
+	return []byte(strings.Join(kept, ""))
+}
+
+// hunkLines reports, for each of the count lines of merged, split as strings.SplitAfter splits it, whether it lies in a conflict hunk, from a
+// "<<<<<<< " marker line through the ">>>>>>> " marker line that closes it, and whether it is such
+// a closing line, the markers as rawfm.ConflictMarkers finds them.
+func hunkLines(merged []byte, count int) (isInHunk []bool, isHunkClose []bool) {
+	isInHunk = make([]bool, count)
+	isHunkClose = make([]bool, count)
+	open := -1
+	for _, marker := range rawfm.ConflictMarkers(merged) {
+		index := marker.Line - 1
+		switch {
+		case strings.HasPrefix(marker.Text, conflictOpenMarker):
+			open = index
+		case strings.HasPrefix(marker.Text, conflictCloseMarker) && open >= 0:
+			for line := open; line <= index; line++ {
+				isInHunk[line] = true
+			}
+			isHunkClose[index] = true
+			open = -1
+		}
+	}
+	return isInHunk, isHunkClose
 }
 
 // LogEntries returns the entries of the Log section of the issue file data, in file order: each

@@ -244,7 +244,10 @@ close and reopen are the commands that cross it.
 After a hand edit of an Issue's status, `capcom check` moves the file to the directory it belongs in
 and prints `moved: <id> -> <path>` for it; the move alone is no problem. An Issue whose id is in
 both directories, which a merge can leave behind, is a `duplicate id` problem that check leaves for
-you: keep one file, carry over what the other adds, and delete the other.
+you: keep one file, carry over what the other adds, and delete the other. The one exception is a
+merge still in progress that git stopped on a Close on one branch and an edit on the other: there
+check merges the two copies itself (see
+[Check the store after a merge](branches-and-merging.md#check-the-store-after-a-merge)).
 
 This holds from store format 7, the format `capcom init` creates. A store at format 6 or below keeps
 every Issue under `.capcom/issues/`; `capcom upgrade` raises it to format 7 and moves every Closed

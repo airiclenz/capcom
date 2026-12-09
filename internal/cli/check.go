@@ -26,12 +26,19 @@ const (
 		"At store format 7 closed issues live in .capcom/issues-closed/. Before it checks, check " +
 		"moves every issue a hand edit of its status left in the wrong root to the right one, " +
 		"rewriting the Note refs that name its file, and prints moved: <id> -> <path> for each.\n\n" +
-		"Moves alone exit 0. An id in both roots is a problem check leaves for you to resolve.\n\n" +
+		"Moves alone exit 0. An id in both roots is a problem check leaves for you to resolve, but " +
+		"for one case.\n\n" +
+		"When git stops a merge on a close on one branch and an edit on the other, check merges the " +
+		"two copies against the common ancestor git's index holds, as the Log merge driver does, " +
+		"keeps the result in one root and prints merged: <id> -> <path>.\n\n" +
+		"capcom stages nothing: once check reports no conflict, run git add -A on the store " +
+		"directory and commit the merge.\n\n" +
 		"A Note that capcom know seed added, that is still as it was seeded and that this capcom " +
 		"ships a newer text for is no problem: check prints a warning: line for it, naming capcom " +
 		"know seed --update, and the exit code stays as it is without it.\n\n" +
 		"The --json data is the list of problems as {path, line, code, message} objects; the " +
-		"warnings, each moved: line among them, are in the envelope's warnings member."
+		"warnings, each merged: and moved: line and the hint among them, are in the envelope's " +
+		"warnings member."
 	checkExample = "  capcom check          # validate the whole store\n" +
 		"  capcom check --json   # the problems as a JSON envelope"
 )
@@ -40,9 +47,11 @@ const (
 // every problem as `path:line: message`. Any problem exits 1 after the list; the --json data is the
 // list itself, as {path, line, code, message} objects. An outdated seeded Note is a warning, not a
 // problem: it is in the result's Warnings, with or without problems, and changes no exit code.
-// Before the check, each issue in the wrong root of the issue tree moves to the right one
-// (app.checkStore): a checkMovedLine for each goes ahead of the problems in text and among the
-// warnings in --json, and changes no exit code either.
+// Before the check, each issue a merge left in both roots of the issue tree is merged back into
+// one file, and each issue in the wrong root moves to the right one (app.checkStore): a
+// checkMergedLine for each merge, a checkMovedLine for each move and, after any merge, the
+// checkMergedHint go ahead of the problems in text and among the warnings in --json, and change no
+// exit code either.
 func (a *app) newCheckCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:     "check",
@@ -61,16 +70,29 @@ func (a *app) newCheckCommand() *cobra.Command {
 			}
 			data := append([]check.Problem{}, checked.problems...)
 			var text strings.Builder
-			moveLines := make([]string, 0, len(checked.moves))
+			healLines := make([]string, 0, len(checked.merges)+len(checked.moves))
+			for _, merged := range checked.merges {
+				healLines = append(healLines, fmt.Sprintf(checkMergedLine, merged.ID, merged.Path))
+			}
 			for _, moved := range checked.moves {
-				moveLines = append(moveLines, fmt.Sprintf(checkMovedLine, moved.ID, moved.Path))
+				healLines = append(healLines, fmt.Sprintf(checkMovedLine, moved.ID, moved.Path))
+			}
+			hint := ""
+			if len(checked.merges) > 0 {
+				hint = fmt.Sprintf(checkMergedHint, a.store.Relative(a.store.Root))
 			}
 			warnings := checked.warnings
 			if a.isJSON {
-				warnings = append(moveLines, warnings...)
+				if hint != "" {
+					healLines = append(healLines, hint)
+				}
+				warnings = append(healLines, warnings...)
 			} else {
-				for _, line := range moveLines {
+				for _, line := range healLines {
 					text.WriteString(line + "\n")
+				}
+				if hint != "" {
+					text.WriteString("hint: " + hint + "\n")
 				}
 			}
 			for _, problem := range checked.problems {
@@ -96,21 +118,32 @@ func (a *app) newCheckCommand() *cobra.Command {
 // raise across store format 7 moved.
 const checkMovedLine = "moved: %s -> %s"
 
-// checked is what check found in a store: the issues it moved first (check.Heal), then the problems
-// and the warnings of its outdated seeded Notes.
+// checkMergedLine is the line check prints for each issue a merge left in both roots that it merged
+// back into one file (check.Rejoin): the id, then the file that holds the result, before any move.
+const checkMergedLine = "merged: %s -> %s"
+
+// checkMergedHint follows the checkMergedLines once, naming the store directory: check leaves the
+// merge's index as it is, so the user stages the result.
+const checkMergedHint = "capcom stages nothing: once check reports no conflict, run git add -A %s and commit the merge"
+
+// checked is what check found in a store: the issues it merged back into one file (check.Rejoin)
+// and those it moved (check.Heal), both first, then the problems and the warnings of its outdated
+// seeded Notes.
 type checked struct {
+	merges   []check.Rejoined
 	moves    []nodestore.Written
 	problems []check.Problem
 	warnings []string
 }
 
-// checkStore opens the store of the git working tree containing cwd, moves each issue a hand edit
-// left in the wrong root to the root it belongs in (app.healIssueRoots), and then checks it,
-// returning the moves, its problems and the warnings of its outdated seeded Notes
+// checkStore opens the store of the git working tree containing cwd, merges back each issue a
+// merge left in both roots (app.rejoinSplitIssues), moves each issue a hand edit or a merge left in
+// the wrong root to the root it belongs in (app.healIssueRoots), and then checks it, returning the
+// merges, the moves, its problems and the warnings of its outdated seeded Notes
 // (check.SeedWarnings). It keeps the store on the app. A config.yaml that cannot be used is the
 // one problem reported, not a failure, and such a store is neither healed nor gives a warning; a
-// failed move is typed as app.healIssueRoots types it, and any other open or check failure is
-// returned as the store failure it is.
+// failed move is typed as app.healIssueRoots types it, and any other open, merge or check failure
+// is returned as the store failure it is.
 func (a *app) checkStore(cwd string) (checked, error) {
 	opened, err := store.Open(cwd)
 	if err != nil {
@@ -120,6 +153,10 @@ func (a *app) checkStore(cwd string) (checked, error) {
 		return checked{}, output.StoreFailure(err)
 	}
 	a.store = opened
+	merges, err := a.rejoinSplitIssues()
+	if err != nil {
+		return checked{}, err
+	}
 	moves, err := a.healIssueRoots()
 	if err != nil {
 		return checked{}, err
@@ -132,7 +169,21 @@ func (a *app) checkStore(cwd string) (checked, error) {
 	if err != nil {
 		return checked{}, output.StoreFailure(err)
 	}
-	return checked{moves: moves, problems: problems, warnings: warnings}, nil
+	return checked{merges: merges, moves: moves, problems: problems, warnings: warnings}, nil
+}
+
+// rejoinSplitIssues merges back each issue a merge left in both roots of the app's store's issue
+// tree (check.Rejoin) and returns the merges made, ordered by id. It notes each as a write of its
+// issue, so emit warns of another session's Tree lock. A failure is the store failure it is.
+func (a *app) rejoinSplitIssues() ([]check.Rejoined, error) {
+	merges, err := check.Rejoin(a.store)
+	for _, merged := range merges {
+		a.noteWrite(merged.ID)
+	}
+	if err != nil {
+		return merges, output.StoreFailure(err)
+	}
+	return merges, nil
 }
 
 // healIssueRoots moves each issue of the app's store whose file lies in the wrong root of the

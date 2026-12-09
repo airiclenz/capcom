@@ -3,6 +3,7 @@ package issue_test
 import (
 	"bytes"
 	"errors"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -217,6 +218,79 @@ func TestMergeFile_ThreeVersions_MergesLogByEntry(t *testing.T) {
 					"MergeFile = %q, conflict %v\nwant        %q, conflict %v",
 					got, hasConflict, tc.want, tc.wantConflict,
 				)
+			}
+		})
+	}
+}
+
+// closedFile returns a closed issue file titled title, closed for reason, whose Log, when entries
+// holds any, is its last section.
+func closedFile(title string, reason string, entries ...string) string {
+	file := "---\ntitle: " + title + "\nstatus: done\nreason: " + reason + "\n---\n"
+	if len(entries) == 0 {
+		return file
+	}
+	return file + "\n## Log\n\n" + strings.Join(entries, "\n") + "\n"
+}
+
+func TestMergeFile_EmptyBase_PutsTheMergedLogOutsideEveryHunk(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	cases := []struct {
+		name      string
+		ours      string
+		theirs    string
+		textMerge issue.TextMerge
+		want      string
+	}{
+		{
+			name:      "a hunk spanning the whole file",
+			ours:      closedFile("Ours", "ours", entryOctFirst, entryOctLast),
+			theirs:    closedFile("Theirs", "theirs", entryOctFirst, entryOctTenth),
+			textMerge: fakeTextMerge,
+			want: conflict(
+				closedFile("Ours", "ours"),
+				closedFile("Theirs", "theirs"),
+			) + "\n## Log\n\n" + strings.Join([]string{entryOctFirst, entryOctTenth, entryOctLast}, "\n") + "\n",
+		},
+		{
+			name:      "only theirs has a Log, git leaves it in the hunk",
+			ours:      closedFile("T", "ours"),
+			theirs:    closedFile("T", "theirs", entryOctFirst),
+			textMerge: gitMergeFile(t.TempDir()),
+			want: "---\ntitle: T\nstatus: done\n<<<<<<< ours\nreason: ours\n---\n=======\nreason: theirs\n---\n" +
+				">>>>>>> theirs\n\n## Log\n\n" + entryOctFirst + "\n",
+		},
+		{
+			name:      "both have a Log, git aligns it outside the hunk",
+			ours:      closedFile("T", "ours", entryOctFirst),
+			theirs:    closedFile("T", "theirs", entryOctTenth),
+			textMerge: gitMergeFile(t.TempDir()),
+			want: "---\ntitle: T\nstatus: done\n<<<<<<< ours\nreason: ours\n=======\nreason: theirs\n" +
+				">>>>>>> theirs\n---\n\n## Log\n\n" + entryOctFirst + "\n" + entryOctTenth + "\n",
+		},
+		{
+			name:      "CRLF keeps CRLF",
+			ours:      crlf(closedFile("Ours", "ours", entryOctLast)),
+			theirs:    crlf(closedFile("Theirs", "theirs", entryOctTenth)),
+			textMerge: fakeTextMerge,
+			want: conflict(
+				crlf(closedFile("Ours", "ours")),
+				crlf(closedFile("Theirs", "theirs")),
+			) + crlf("\n## Log\n\n"+entryOctTenth+"\n"+entryOctLast+"\n"),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, hasConflict, err := issue.MergeFile(nil, []byte(tc.ours), []byte(tc.theirs), tc.textMerge)
+
+			if err != nil {
+				t.Fatalf("MergeFile: %v", err)
+			}
+			if string(got) != tc.want || !hasConflict {
+				t.Errorf("MergeFile = %q, conflict %v\nwant        %q, conflict true", got, hasConflict, tc.want)
 			}
 		})
 	}

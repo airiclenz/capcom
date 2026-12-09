@@ -19,11 +19,15 @@ A write made through a capcom command is already validated: one that leaves a pr
 
 At store format 7 closed issues live in .capcom/issues-closed/. Before it checks, check moves every issue a hand edit of its status left in the wrong root to the right one, rewriting the Note refs that name its file, and prints moved: <id> -> <path> for each.
 
-Moves alone exit 0. An id in both roots is a problem check leaves for you to resolve.
+Moves alone exit 0. An id in both roots is a problem check leaves for you to resolve, but for one case.
+
+When git stops a merge on a close on one branch and an edit on the other, check merges the two copies against the common ancestor git's index holds, as the Log merge driver does, keeps the result in one root and prints merged: <id> -> <path>.
+
+capcom stages nothing: once check reports no conflict, run git add -A on the store directory and commit the merge.
 
 A Note that capcom know seed added, that is still as it was seeded and that this capcom ships a newer text for is no problem: check prints a warning: line for it, naming capcom know seed --update, and the exit code stays as it is without it.
 
-The --json data is the list of problems as {path, line, code, message} objects; the warnings, each moved: line among them, are in the envelope's warnings member.
+The --json data is the list of problems as {path, line, code, message} objects; the warnings, each merged: and moved: line and the hint among them, are in the envelope's warnings member.
 
 ```
 capcom check [flags]

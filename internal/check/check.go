@@ -15,8 +15,10 @@
 // be read; a missing guide, or one that links outside the working tree, is no problem.
 //
 // At the store format that keeps closed issues apart, Run reads the issue tree across both of its
-// roots, and an id in both is a repeated id like any other. Heal, the one step that writes, moves an
-// issue whose file a hand edit left in the wrong root to the root it belongs in; Run never moves one.
+// roots, and an id in both is a repeated id like any other. Two steps write: Rejoin merges back an
+// issue a merge in progress left in both roots, while git's index holds its common ancestor, and
+// Heal moves an issue whose file a hand edit left in the wrong root to the root it belongs in; Run
+// never writes.
 //
 // Apart from the problems, SeedWarnings lists the seeded Notes the base set of this binary holds a
 // newer text for, as warnings: such a Note is valid, and Run never reports it.

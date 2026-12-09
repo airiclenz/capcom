@@ -225,36 +225,35 @@ func (r *mergePropertyRepo) mergeBranches() (isConflicted bool) {
 	return false
 }
 
-// assertMerge checks the merged repository: capcom check reports nothing, or only conflict and
-// duplicate problems, and exactly in the files git left unmerged, and every Log entry written on any
-// branch is kept. An issue that parses is read with show --json, and its Log holds only entries and
-// each text once. A file check reports as conflicted, in either issue root, holds each text in one
-// entry line, inside a conflict hunk or out: a hunk can take in the Log when git leaves the merge
-// driver no base, as when both branches close the issue and git pairs neither move. A close on one
-// branch and an edit on the other that git does not pair leave the issue in both roots: git leaves
-// .capcom/issues/<id>.md unmerged and check reports the id as a duplicate, and each text is in one
-// of the two files at least and in none twice.
+// assertMerge checks the merged repository: capcom check reports nothing, or only conflict
+// problems, and the files git left unmerged are those it reports a conflict in, less the files it
+// merged an issue back into, plus the old path of each such issue, and every Log entry written on any branch is in its issue's
+// Log once, read with show --json for an issue that parses and from the raw file for one check
+// reports as conflicted, in either issue root. A close on one branch and an edit on the other that
+// git does not pair as a rename leave the issue in both roots, with .capcom/issues/<id>.md
+// unmerged: check merges the two copies back into .capcom/issues-closed/<id>.md, conflicted or not.
 func (r *mergePropertyRepo) assertMerge() {
 	unmerged := r.unmergedPaths()
-	conflicted, duplicated := r.checkProblems()
-	reported := slices.Clone(conflicted)
-	for _, id := range duplicated {
+	conflicted, merged := r.checkProblems()
+	var reported []string
+	for _, path := range conflicted {
+		if !slices.ContainsFunc(merged, func(id string) bool { return path == mergePropertyIssuePath("issues-closed", id) }) {
+			reported = append(reported, path)
+		}
+	}
+	for _, id := range merged {
 		reported = append(reported, mergePropertyIssuePath("issues", id))
 	}
 	slices.Sort(reported)
 	if reported = slices.Compact(reported); !slices.Equal(unmerged, reported) {
-		r.fail("git left %v unmerged, check reports conflicts in %v and duplicates of %v", unmerged, conflicted, duplicated)
+		r.fail("git left %v unmerged, check reports conflicts in %v and merged %v", unmerged, conflicted, merged)
 	}
 	for _, id := range r.ids {
-		switch path, isConflicted := conflictedIssuePath(conflicted, id); {
-		case slices.Contains(duplicated, id):
-			r.assertRawLog(id, 0, r.readRaw(mergePropertyIssuePath("issues", id)),
-				r.readRaw(mergePropertyIssuePath("issues-closed", id)))
-		case isConflicted:
-			r.assertRawLog(id, 1, r.readRaw(path))
-		default:
-			r.assertLog(id, []byte(r.shownBody(id)))
+		if path, isConflicted := conflictedIssuePath(conflicted, id); isConflicted {
+			r.assertLog(id, r.readRaw(path))
+			continue
 		}
+		r.assertLog(id, []byte(r.shownBody(id)))
 	}
 }
 
@@ -298,32 +297,35 @@ func (r *mergePropertyRepo) unmergedPaths() []string {
 }
 
 // checkProblems runs capcom check and returns the files it reports conflict problems in and the
-// ids it reports duplicate problems for, each sorted and once each. Any other problem fails the
-// test.
-func (r *mergePropertyRepo) checkProblems() (conflicted []string, duplicated []string) {
+// ids of the issues it merged back into one file, each sorted and once each. Any other problem
+// fails the test.
+func (r *mergePropertyRepo) checkProblems() (conflicted []string, merged []string) {
 	stdout, stderr, exitCode := runCLI(r.t, r.root, "check", "--json")
 	if exitCode != ExitOK && exitCode != ExitError {
 		r.fail("check exit = %d\nstdout = %s\nstderr = %s", exitCode, stdout, stderr)
 	}
-	problems, _ := decodeEnvelope(r.t, stdout)["data"].([]any)
+	envelope := decodeEnvelope(r.t, stdout)
+	problems, _ := envelope["data"].([]any)
 	if exitCode == ExitError && len(problems) == 0 {
 		r.fail("check exited %d with no problem:\n%s\n%s", exitCode, stdout, stderr)
 	}
 	for _, entry := range problems {
 		problem, _ := entry.(map[string]any)
-		path := fmt.Sprint(problem["path"])
-		switch problem["code"] {
-		case "conflict":
-			conflicted = append(conflicted, path)
-		case "duplicate":
-			duplicated = append(duplicated, strings.TrimSuffix(filepath.Base(path), ".md"))
-		default:
-			r.fail("check reports a problem other than conflict or duplicate: %v", problem)
+		if problem["code"] != "conflict" {
+			r.fail("check reports a problem other than conflict: %v", problem)
+		}
+		conflicted = append(conflicted, fmt.Sprint(problem["path"]))
+	}
+	warnings, _ := envelope["warnings"].([]any)
+	for _, warning := range warnings {
+		if rest, isMerged := strings.CutPrefix(fmt.Sprint(warning), "merged: "); isMerged {
+			id, _, _ := strings.Cut(rest, " -> ")
+			merged = append(merged, id)
 		}
 	}
 	slices.Sort(conflicted)
-	slices.Sort(duplicated)
-	return slices.Compact(conflicted), slices.Compact(duplicated)
+	slices.Sort(merged)
+	return slices.Compact(conflicted), slices.Compact(merged)
 }
 
 // shownBody returns the body show --json prints for the issue id.
@@ -356,34 +358,6 @@ func countLogText(entries []string, text string) int {
 	count := 0
 	for _, entry := range entries {
 		if strings.HasSuffix(entry, ": "+text) {
-			count++
-		}
-	}
-	return count
-}
-
-// assertRawLog fails the test unless every text written to the issue id is in one entry line of
-// one of its raw files at least, and in none of them twice; with minimum 1, in each file once.
-func (r *mergePropertyRepo) assertRawLog(id string, minimum int, files ...[]byte) {
-	for _, text := range r.logs[id] {
-		perFile := make([]int, 0, len(files))
-		for _, data := range files {
-			perFile = append(perFile, countRawLogText(data, text))
-		}
-		if slices.Max(perFile) != 1 || slices.Min(perFile) < minimum {
-			r.fail("the files of %s hold %q in %v entry lines, want one in one file at least and none twice:\n%s",
-				id, text, perFile, slices.Concat(files...))
-		}
-	}
-}
-
-// countRawLogText returns how many lines of the raw issue file data are a Log entry line carrying
-// text, inside a conflict hunk or out.
-func countRawLogText(data []byte, text string) int {
-	count := 0
-	for line := range strings.Lines(string(data)) {
-		line = strings.TrimRight(line, "\r\n")
-		if strings.HasPrefix(line, "- ") && strings.HasSuffix(line, ": "+text) {
 			count++
 		}
 	}

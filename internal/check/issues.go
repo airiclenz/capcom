@@ -23,8 +23,8 @@ import (
 // another file also has, in either root, and one below a directory without its node file. The load
 // problems of the tree are Run's to report, not failures here.
 //
-// Heal is the one check step that writes, so only the commands that may move a file call it, ahead
-// of Run: Run itself stays read-only. A directory that cannot be read fails it before any move, and
+// Heal writes, as Rejoin does, so only the commands that may move a file call it, ahead of Run:
+// Run itself stays read-only. A directory that cannot be read fails it before any move, and
 // a move that fails stops it, returning the moves already made with the failure, typed as
 // nodestore.Kind.Relocate types it.
 func Heal(s *store.Store) ([]nodestore.Written, error) {
