@@ -20,13 +20,15 @@
 //   - `errors.go` — the sentinel errors, Error and Errors, and the problem types they wrap
 //   - `ids.go` — ValidateID, ValidateAlias, CheckAliases and RenameAliases: what an id or alias may be
 //   - `membership.go` — DecideMembership: the pure membership function over per-file facts
-//   - `move.go` — PlanMove: renames a node or moves it below another, with its reference rewrites
-//   - `plan.go` — Plan: the steps, rewrites, creates and cleanups of a move, a removal or a staged
-//     batch, applied with undo
-//   - `remove.go` — PlanRemove: removes a node that has no children
+//   - `move.go` — PlanMove: renames a node or moves it below another, in its own root, with its
+//     reference rewrites
+//   - `plan.go` — Plan: the steps, rewrites, creates and cleanups of a move, a relocation, a removal
+//     or a staged batch, applied with undo
+//   - `relocate.go` — PlanRelocate: moves one node file to its mirrored path in another root
+//   - `remove.go` — PlanRemove: removes a node that has no children, and the emptied directories
 //   - `resolve.go` — Lookup and Resolve: an argument to its node by id, alias or id prefix
 //   - `tree.go` — Tree, Node, Load, LoadParallel, LoadContent, LoadContentFS and the accessors,
-//     and PathFor
+//     and PathFor and PathIn
 //   - `walk.go` — Walk: the one directory walk of ADR 0001 across the roots of a tree and the
 //     entries it leaves out, and the Disk-backed FS the exported entry points read through
 package tree

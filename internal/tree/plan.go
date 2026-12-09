@@ -166,6 +166,36 @@ func missingDirs(dir string) ([]string, error) {
 	}
 }
 
+// makeDirsStep creates dir and each directory above it that is missing, shallowest first, and
+// removes the ones it made, deepest first, to undo that. When any is missing it first checks with
+// Lstat that parentFile, the node file whose children directory dir is or lies in, is still there,
+// failing with that Lstat's error when it is not; "" checks nothing. A mkdir that fails removes the
+// directories the step made before it.
+func (p *Plan) makeDirsStep(dir string, parentFile string) step {
+	var made []string
+	return step{
+		apply: func() error {
+			missing, err := missingDirs(dir)
+			if err != nil || len(missing) == 0 {
+				return err
+			}
+			if parentFile != "" {
+				if _, err := os.Lstat(parentFile); err != nil {
+					return err
+				}
+			}
+			for i := len(missing) - 1; i >= 0; i-- {
+				if err := os.Mkdir(missing[i], movedDirPermissions); err != nil {
+					return joinNonNil(err, p.removeMadeDirs(missing[i+1:]))
+				}
+			}
+			made = missing
+			return nil
+		},
+		undo: func() error { return p.removeMadeDirs(made) },
+	}
+}
+
 // removeMadeDirs removes, in the order given, each of dirs that exists, through the plan's remove,
 // and returns every failure joined. A directory already gone is skipped: a write that failed
 // before its mkdir made none of them.

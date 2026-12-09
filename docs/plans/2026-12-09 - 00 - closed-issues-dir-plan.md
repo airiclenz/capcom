@@ -119,7 +119,11 @@ caller passes its one root: no behaviour change in this item. A missing root rea
 - `go build ./... && go vet ./...`
 **Commit:** `refactor(tree): load one issue tree from several roots`
 
-## 3. Plan moves and relocations across both roots
+## 3. Plan moves and relocations across both roots — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): `Tree` keeps each node's root (`nodeRoots`, from the walk's facts); `PathFor` now calls `PathIn` with the parent's own root (`roots[0]` at the top level). `PathIn` refuses a root that is not one of `Roots()` with a plain error naming it. `Move` gains `ChildrenDirs []DirRename` (Old/New per root, in `Roots()` order, whether or not the directory exists); `PlanRelocate` returns a new `*Relocation` (Node, NewPath, Plan); relocating into the node's own root gives an empty plan.
+NOTES (2026-12-09): the shared directory-creation step `makeDirsStep` (missingDirs, mkdir shallowest first, undone by removeMadeDirs, parent node file Lstat-checked in whichever root) lives in `internal/tree/plan.go`, beside `missingDirs`/`removeMadeDirs`, a file the item did not list. `removeEmptyDir` became `removeEmptiedDirs`, which climbs while directories are empty and stops below the root; with one root it removes exactly what it did before, because a parent's node file always sits beside its children directory.
+NOTES (2026-12-09): `Removal.ChildrenDir string` became `ChildrenDirs []string` (every root's empty children dir); `internal/nodestore/remove.go` `removalPaths` adjusted to the new field (a compile-forced edit in a file the item did not list, no behaviour change at one root). The remove tests went into `internal/tree/remove_test.go`, also not listed.
 
 **What:**
 **Goal:** a multi-root Tree places, moves and removes nodes correctly: `PathIn(root, id, parentID)`

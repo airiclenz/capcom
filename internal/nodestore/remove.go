@@ -175,12 +175,10 @@ func (k *Kind[T]) removalApplyFailure(err error, removal *nodeRemoval) *FileErro
 }
 
 // removalPaths returns the files and directory removal's Apply changes: the files of the nodes
-// whose entries it drops, the children directory when the node has one, and the node file.
+// whose entries it drops, the children directory in every root that has one, and the node file.
 func removalPaths(removal *nodeRemoval) []string {
 	paths := slices.Clone(removal.rewritten)
-	if removal.ChildrenDir != "" {
-		paths = append(paths, removal.ChildrenDir)
-	}
+	paths = append(paths, removal.ChildrenDirs...)
 	return append(paths, removal.Node.Path)
 }
 

@@ -201,3 +201,61 @@ func TestPlanRemove_ParentDirHoldsAnEntry_LeavesIt(t *testing.T) {
 		t.Errorf("Apply = %v, %v, stat %v; want the parent directory left", warnings, err, statErr)
 	}
 }
+
+func TestPlanRemove_ChildInTheOtherRoot_RefusedNamingTheCount(t *testing.T) {
+	t.Parallel()
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "parent-node.md")
+	writeNodes(t, closedRoot, "parent-node/closed-child.md")
+
+	_, err := mustLoadRoots(t, openRoot, closedRoot).PlanRemove("parent-node", issueKind)
+
+	var refusal *tree.ChildrenError
+	if !errors.As(err, &refusal) || refusal.Count != 1 {
+		t.Errorf("PlanRemove = %v; want a *tree.ChildrenError counting 1 child", err)
+	}
+}
+
+func TestPlanRemove_StrayFileInTheOtherRootsChildrenDir_RefusedNamingThatDir(t *testing.T) {
+	t.Parallel()
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "parent-node.md")
+	strayDir := filepath.Join(closedRoot, "parent-node")
+	if err := os.MkdirAll(strayDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(strayDir, "notes.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := mustLoadRoots(t, openRoot, closedRoot).PlanRemove("parent-node", issueKind)
+
+	var refusal *tree.ChildrenDirError
+	if !errors.As(err, &refusal) || refusal.Dir != strayDir {
+		t.Errorf("PlanRemove = %v; want a *tree.ChildrenDirError naming %s", err, strayDir)
+	}
+}
+
+func TestRemovalApply_EmptyChildrenDirsInBothRoots_RemovesThemAndTheEmptiedMirror(t *testing.T) {
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "epic.md", "epic/story.md")
+	for _, dir := range []string{filepath.Join(openRoot, "epic", "story"), filepath.Join(closedRoot, "epic", "story")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removal, err := mustLoadRoots(t, openRoot, closedRoot).PlanRemove("story", issueKind)
+	if err != nil {
+		t.Fatalf("PlanRemove: %v", err)
+	}
+
+	warnings, err := removal.Apply()
+
+	if err != nil || len(warnings) > 0 {
+		t.Fatalf("Apply = %v, %v", warnings, err)
+	}
+	want := map[string]string{"issues/": "", "issues/epic.md": "x\n", "issues-closed/": ""}
+	if got := snapshotDir(t, filepath.Dir(openRoot)); !reflect.DeepEqual(got, want) {
+		t.Errorf("tree = %v, want %v", got, want)
+	}
+}

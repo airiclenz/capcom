@@ -695,3 +695,109 @@ func TestPlanApply_RewrittenFileChangedBeforeRollback_LeftAsItIsAndNamed(t *test
 		t.Errorf("rewritten-node.md = %q %v, want the concurrent bytes kept", content, err)
 	}
 }
+
+func TestPlanMove_RenameWithChildrenInBothRoots_RenamesEachRootsChildrenDir(t *testing.T) {
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "parent-node.md", "parent-node/open-child.md")
+	writeNodes(t, closedRoot, "parent-node/closed-child.md")
+	loaded := mustLoadRoots(t, openRoot, closedRoot)
+	move, err := loaded.PlanMove("parent-node", tree.Destination{ID: "renamed-node"}, issueKind)
+	if err != nil {
+		t.Fatalf("PlanMove: %v", err)
+	}
+
+	if err := move.Apply(); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	wantDirs := []tree.DirRename{
+		{Old: filepath.Join(openRoot, "parent-node"), New: filepath.Join(openRoot, "renamed-node")},
+		{Old: filepath.Join(closedRoot, "parent-node"), New: filepath.Join(closedRoot, "renamed-node")},
+	}
+	if !reflect.DeepEqual(move.ChildrenDirs, wantDirs) {
+		t.Errorf("ChildrenDirs = %v, want %v", move.ChildrenDirs, wantDirs)
+	}
+	want := map[string]string{
+		"issues/":                                    "",
+		"issues/renamed-node.md":                     "x\n",
+		"issues/renamed-node/":                       "",
+		"issues/renamed-node/open-child.md":          "x\n",
+		"issues-closed/":                             "",
+		"issues-closed/renamed-node/":                "",
+		"issues-closed/renamed-node/closed-child.md": "x\n",
+	}
+	if got := snapshotDir(t, filepath.Dir(openRoot)); !reflect.DeepEqual(got, want) {
+		t.Errorf("tree = %v, want %v", got, want)
+	}
+}
+
+func TestPlanMove_OpenNodeWithClosedChildBelowParentWithoutClosedMirror_CreatesTheMirror(t *testing.T) {
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "old-parent.md", "old-parent/moved-node.md", "area.md", "area/new-parent.md")
+	writeNodes(t, closedRoot, "old-parent/moved-node/closed-child.md")
+
+	moveTwoRoots(t, openRoot, closedRoot, "moved-node", tree.Destination{ID: "moved-node", ParentID: "new-parent"})
+
+	want := map[string]string{
+		"issues/":                                   "",
+		"issues/old-parent.md":                      "x\n",
+		"issues/area.md":                            "x\n",
+		"issues/area/":                              "",
+		"issues/area/new-parent.md":                 "x\n",
+		"issues/area/new-parent/":                   "",
+		"issues/area/new-parent/moved-node.md":      "x\n",
+		"issues-closed/":                            "",
+		"issues-closed/area/":                       "",
+		"issues-closed/area/new-parent/":            "",
+		"issues-closed/area/new-parent/moved-node/": "",
+		"issues-closed/area/new-parent/moved-node/closed-child.md": "x\n",
+	}
+	if got := snapshotDir(t, filepath.Dir(openRoot)); !reflect.DeepEqual(got, want) {
+		t.Errorf("tree = %v, want %v", got, want)
+	}
+	node, isFound := mustLoadRoots(t, openRoot, closedRoot).Lookup("closed-child")
+	if !isFound || node.ParentID != "moved-node" {
+		t.Errorf("closed-child: found = %t parent = %q, want moved-node", isFound, node.ParentID)
+	}
+}
+
+func TestPlanMove_ClosedNode_StaysInTheClosedRoot(t *testing.T) {
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "old-parent.md", "new-parent.md")
+	writeNodes(t, closedRoot, "old-parent/closed-node.md")
+
+	toParent := tree.Destination{ID: "closed-node", ParentID: "new-parent"}
+	below := moveTwoRoots(t, openRoot, closedRoot, "closed-node", toParent)
+	top := moveTwoRoots(t, openRoot, closedRoot, "closed-node", tree.Destination{ID: "closed-node"})
+
+	if want := filepath.Join(closedRoot, "new-parent", "closed-node.md"); below.NewPath != want {
+		t.Errorf("below new-parent: NewPath = %s, want %s", below.NewPath, want)
+	}
+	if want := filepath.Join(closedRoot, "closed-node.md"); top.NewPath != want {
+		t.Errorf("at the top: NewPath = %s, want %s", top.NewPath, want)
+	}
+	want := map[string]string{
+		"issues/":                      "",
+		"issues/old-parent.md":         "x\n",
+		"issues/new-parent.md":         "x\n",
+		"issues-closed/":               "",
+		"issues-closed/closed-node.md": "x\n",
+	}
+	if got := snapshotDir(t, filepath.Dir(openRoot)); !reflect.DeepEqual(got, want) {
+		t.Errorf("tree = %v, want %v", got, want)
+	}
+}
+
+// moveTwoRoots plans and applies one move in the tree stored across the open and the closed root,
+// failing the test on any error or warning.
+func moveTwoRoots(t *testing.T, openRoot string, closedRoot string, id string, to tree.Destination) *tree.Move {
+	t.Helper()
+	move, err := mustLoadRoots(t, openRoot, closedRoot).PlanMove(id, to, issueKind)
+	if err != nil {
+		t.Fatalf("PlanMove(%s): %v", id, err)
+	}
+	if warnings, err := move.Plan.Apply(); err != nil || len(warnings) > 0 {
+		t.Fatalf("Apply(%s) = %v, %v", id, warnings, err)
+	}
+	return move
+}

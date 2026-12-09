@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/airiclenz/capcom/internal/nodefile"
 )
@@ -70,15 +71,17 @@ func (e *CleanupError) Unwrap() error {
 // changes, then carried out by Apply of its Plan. It knows nothing of the node files' format: a
 // caller that changes other files adds them with AddRewrite, and Apply writes those before it
 // removes anything, each only over a file that still holds the rewrite's Original (ErrChanged
-// otherwise), and takes one back only over a file that still holds the bytes it wrote. Its steps remove the node's empty children directory, when it has one, and
-// then the node file, so no directory is ever left without its node file; its cleanup removes the
-// parent's children directory when the removal emptied it.
+// otherwise), and takes one back only over a file that still holds the bytes it wrote. Its steps
+// remove the node's empty children directory in every root that has one, and then the node file, so
+// no directory is ever left without its node file; its cleanups remove, in each root, the parent's
+// children directory when the removal emptied it and each directory above it so emptied below the
+// root.
 type Removal struct {
 	// Node is the removed node.
 	Node Node
-	// ChildrenDir is the node's empty children directory, removed before the node file; "" when
-	// the node has none.
-	ChildrenDir string
+	// ChildrenDirs are the node's empty children directory in every root that has one, in the order
+	// of Tree.Roots, removed before the node file; none when the node has none.
+	ChildrenDirs []string
 
 	Plan
 }
@@ -89,12 +92,12 @@ type Removal struct {
 // reads the node file, so a node whose file does not parse is removed like any other.
 //
 // PlanRemove fails with ErrNotFound for an unknown node, a *ChildrenError for a node with
-// children, a *ChildrenDirError for a children directory that holds anything, and the
-// *fs.PathError of a children directory that cannot be read.
+// children in any root, a *ChildrenDirError for a children directory in any root that holds
+// anything, and the *fs.PathError of a children directory that cannot be read.
 //
 // Apply takes back the removals already made when a later one fails: a children directory comes
 // back with its permissions, and a node file byte for byte with its permissions. Failing to remove
-// the emptied parent directory fails nothing: Apply returns it as a *CleanupError warning.
+// an emptied directory fails nothing: Apply returns it as a *CleanupError warning.
 func (t *Tree) PlanRemove(id string, kind string) (*Removal, error) {
 	node, err := t.lookupExact(id)
 	if err != nil {
@@ -103,21 +106,29 @@ func (t *Tree) PlanRemove(id string, kind string) (*Removal, error) {
 	if children := t.ChildrenOf(node.ID); len(children) > 0 {
 		return nil, &ChildrenError{Node: node, Count: len(children), Kind: kind}
 	}
-	childrenDir := ChildrenDir(node.Path)
-	hasChildrenDir, err := checkChildrenDir(childrenDir, kind)
-	if err != nil {
-		return nil, err
+	nodeRoot := t.rootOf(node)
+	removal := &Removal{Node: node}
+	emptiedRoots := map[string]bool{nodeRoot: true}
+	for i, childrenDir := range t.mirroredPaths(ChildrenDir(node.Path), nodeRoot) {
+		hasChildrenDir, err := checkChildrenDir(childrenDir, kind)
+		if err != nil {
+			return nil, err
+		}
+		if hasChildrenDir {
+			removal.ChildrenDirs = append(removal.ChildrenDirs, childrenDir)
+			removal.steps = append(removal.steps, removal.removeDirStep(childrenDir))
+			emptiedRoots[filepath.Clean(t.roots[i])] = true
+		}
 	}
 
-	removal := &Removal{Node: node}
-	if hasChildrenDir {
-		removal.ChildrenDir = childrenDir
-		removal.steps = append(removal.steps, removal.removeDirStep(childrenDir))
-	}
 	removal.steps = append(removal.steps, removal.removeFileStep(node.Path))
-	if node.ParentID != "" {
-		parentDir := filepath.Dir(node.Path)
-		removal.AddCleanup(func() error { return removeEmptyDir(parentDir, removal.doRemove) })
+	parentDir := filepath.Dir(node.Path)
+	for _, root := range t.roots {
+		root = filepath.Clean(root)
+		if emptiedRoots[root] {
+			dir := mirrorPath(parentDir, nodeRoot, root)
+			removal.AddCleanup(func() error { return removeEmptiedDirs(dir, root, removal.doRemove) })
+		}
 	}
 	return removal, nil
 }
@@ -192,20 +203,33 @@ func (r *Removal) removeFileStep(path string) step {
 	}
 }
 
-// removeEmptyDir removes dir with remove when nothing is left in it and leaves it when anything is.
-// A dir that cannot be read or removed fails with a *CleanupError naming it.
-func removeEmptyDir(dir string, remove func(path string) error) error {
-	entries, err := os.ReadDir(dir)
-	if err == nil && len(entries) > 0 {
-		return nil
-	}
-	if err == nil {
-		err = remove(dir)
-	}
-	if err != nil {
-		return &CleanupError{Path: dir, Err: err}
+// removeEmptiedDirs removes dir with remove when nothing is left in it, then each directory above it
+// that the removal leaves empty, up to but never including root, and stops at the first directory
+// that holds anything. A dir that is root or lies outside it is left as it is. A directory that
+// cannot be read or removed fails with a *CleanupError naming it, and the ones above it are left.
+func removeEmptiedDirs(dir string, root string, remove func(path string) error) error {
+	for dir = filepath.Clean(dir); isBelowRoot(dir, root); dir = filepath.Dir(dir) {
+		entries, err := os.ReadDir(dir)
+		if err == nil && len(entries) > 0 {
+			return nil
+		}
+		if err == nil {
+			err = remove(dir)
+		}
+		if err != nil {
+			return &CleanupError{Path: dir, Err: err}
+		}
 	}
 	return nil
+}
+
+// isBelowRoot reports whether path lies strictly below root, by their cleaned spellings.
+func isBelowRoot(path string, root string) bool {
+	relative, err := filepath.Rel(filepath.Clean(root), path)
+	if err != nil || relative == "." || relative == ".." {
+		return false
+	}
+	return !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
 // childCount phrases count children of the kind noun names: "1 child Note", "2 child issues".

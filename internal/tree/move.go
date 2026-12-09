@@ -3,7 +3,6 @@ package tree
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,33 +71,48 @@ type Rewrite struct {
 	Content []byte
 }
 
+// DirRename is one root's copy of a moved node's children directory, before and after the move.
+type DirRename struct {
+	// Old is the directory before the move.
+	Old string
+	// New is the directory after the move.
+	New string
+}
+
 // Move is a rename and re-parent of one node, worked out by PlanMove before anything on disk
 // changes, then carried out by Apply. It knows nothing of the node files' format: a caller that
-// changes file contents adds them with AddRewrite. Its renames are the steps of its Plan, and the
-// removal of the old parent's directory, when the move empties it, is its Plan's cleanup.
+// changes file contents adds them with AddRewrite. Its renames, and the directories they need
+// created, are the steps of its Plan, and the removal of each directory the move empties is its
+// Plan's cleanup.
 type Move struct {
 	// Node is the moved node, as it was before the move.
 	Node Node
 	// NewID is the node's id after the move.
 	NewID string
-	// NewPath is the node file after the move.
+	// NewPath is the node file after the move, in the root that holds the node file now.
 	NewPath string
+	// ChildrenDirs are the node's children directory in every root of the tree, in the order of
+	// Tree.Roots, whether or not the directory exists there: the move renames each one that does.
+	ChildrenDirs []DirRename
 
 	Plan
 }
 
 // PlanMove works out the move of the node with exact id id to the destination to, changing
 // nothing on disk. kind names the kind of node as a noun phrase with its article ("an issue",
-// "a Note") for the errors below. The node's children directory, with its whole subtree, moves
-// along with it. Every check runs here, before a caller reads any file for its rewrites.
+// "a Note") for the errors below. The node file stays in the root that holds it, at the path
+// PathIn gives there; its children directory in every root, with its whole subtree, moves along
+// with it, each in its own root. Every check runs here, before a caller reads any file for its
+// rewrites.
 //
 // PlanMove fails with ErrInvalidID for an invalid new id, a *TakenError for a new id another node
 // holds, ErrNotFound for an unknown node or parent, and ErrMoveIntoSubtree for a parent at or
 // below the node itself.
 //
-// When the move empties the old parent's children directory, PlanMove adds its removal as a
-// cleanup: failing to remove it fails nothing, and Plan.Apply returns it as a *CleanupError
-// warning. A caller wanting that warning calls Plan.Apply rather than Move.Apply.
+// When the move empties the old parent's children directory in a root, PlanMove adds its removal,
+// and that of each directory above it the removal empties below the root, as a cleanup: failing to
+// remove one fails nothing, and Plan.Apply returns it as a *CleanupError warning. A caller wanting
+// that warning calls Plan.Apply rather than Move.Apply.
 func (t *Tree) PlanMove(id string, to Destination, kind string) (*Move, error) {
 	node, err := t.lookupExact(id)
 	if err != nil {
@@ -107,16 +121,31 @@ func (t *Tree) PlanMove(id string, to Destination, kind string) (*Move, error) {
 	if err := t.checkDestination(node, to, kind); err != nil {
 		return nil, err
 	}
-	newPath, err := t.PathFor(to.ID, to.ParentID)
+	nodeRoot := t.rootOf(node)
+	newPath, err := t.PathIn(nodeRoot, to.ID, to.ParentID)
 	if err != nil {
 		return nil, err
 	}
 
 	move := &Move{Node: node, NewID: to.ID, NewPath: newPath}
+	oldDirs := t.mirroredPaths(ChildrenDir(node.Path), nodeRoot)
+	newDirs := t.mirroredPaths(ChildrenDir(newPath), nodeRoot)
+	for i := range oldDirs {
+		move.ChildrenDirs = append(move.ChildrenDirs, DirRename{Old: oldDirs[i], New: newDirs[i]})
+	}
 	if newPath != node.Path {
-		move.planRenames(t)
+		move.planRenames(t, nodeRoot, t.parentFile(to.ParentID))
 	}
 	return move, nil
+}
+
+// parentFile returns the node file of the node parentID, "" for the top of the tree. parentID is
+// "" or a node of the tree.
+func (t *Tree) parentFile(parentID string) string {
+	if parentID == rootParentID {
+		return ""
+	}
+	return t.nodes[t.byID[parentID]].Path
 }
 
 // lookupExact returns the node whose id is exactly id.
@@ -158,40 +187,41 @@ func (t *Tree) checkDestination(node Node, to Destination, kind string) error {
 	return nil
 }
 
-// planRenames adds the steps that carry m.Node to m.NewPath, in this fixed order: create the
-// destination directory when the new parent has no children yet, rename the node file, and rename
-// its children directory when it has one. Creating the destination directory first checks that the
-// new parent's node file is still there, so a parent removed since PlanMove fails the move instead
-// of getting a children directory again. When the node is its old parent's only child it adds a
-// cleanup that removes the old parent's directory once the move left it empty; failing that
-// removal keeps the move and becomes a *CleanupError warning of Plan.Apply.
-func (m *Move) planRenames(nodes *Tree) {
-	node := m.Node
-	newDir := filepath.Dir(m.NewPath)
-	if _, err := os.Stat(newDir); errors.Is(err, fs.ErrNotExist) {
-		m.steps = append(m.steps, step{
-			apply: func() error {
-				// The step exists only when the new parent had no children, so the parent has a
-				// node file; without it the parent was removed meanwhile.
-				if _, err := os.Lstat(newDir + nodeExtension); err != nil {
-					return err
-				}
-				return os.Mkdir(newDir, movedDirPermissions)
-			},
-			undo: func() error { return os.Remove(newDir) },
-		})
+// planRenames adds the steps that carry m.Node, whose file lies below nodeRoot, to m.NewPath, in
+// this fixed order: create the missing directories above the new node file, rename the node file,
+// then, in the order of the tree's roots, create the missing directories above each root's new
+// children directory and rename the children directory, for every root that holds one. Creating a
+// directory first checks that parentFile, the new parent's node file ("" at the top of the tree),
+// is still there, in whichever root, so a parent removed since PlanMove fails the move instead of
+// getting a children directory again. For every root the move takes an entry out of, it adds a
+// cleanup that removes the old parent's directory there once the move left it empty, and each
+// directory above it so emptied below the root; failing such a removal keeps the move and becomes a
+// *CleanupError warning of Plan.Apply.
+func (m *Move) planRenames(nodes *Tree, nodeRoot string, parentFile string) {
+	roots := nodes.Roots()
+	m.steps = append(m.steps, m.makeDirsStep(filepath.Dir(m.NewPath), parentFile))
+	m.steps = append(m.steps, m.fileRenameStep(m.Node.Path, m.NewPath))
+	emptied := map[string]bool{nodeRoot: true}
+	for i, dirs := range m.ChildrenDirs {
+		if info, err := os.Stat(dirs.Old); err != nil || !info.IsDir() {
+			continue
+		}
+		m.steps = append(m.steps, m.makeDirsStep(filepath.Dir(dirs.New), parentFile))
+		m.steps = append(m.steps, m.renameStep(dirs.Old, dirs.New))
+		emptied[filepath.Clean(roots[i])] = true
 	}
 
-	m.steps = append(m.steps, m.fileRenameStep(node.Path, m.NewPath))
-	childrenDir := ChildrenDir(node.Path)
-	if info, err := os.Stat(childrenDir); err == nil && info.IsDir() {
-		newChildrenDir := ChildrenDir(m.NewPath)
-		m.steps = append(m.steps, m.renameStep(childrenDir, newChildrenDir))
+	oldDir, newDir := filepath.Dir(m.Node.Path), filepath.Dir(m.NewPath)
+	if oldDir == newDir {
+		return
 	}
-
-	oldDir := filepath.Dir(node.Path)
-	if node.ParentID != "" && oldDir != newDir && len(nodes.ChildrenOf(node.ParentID)) == 1 {
-		m.AddCleanup(func() error { return removeEmptyDir(oldDir, m.doRemove) })
+	for _, root := range roots {
+		root = filepath.Clean(root)
+		if !emptied[root] {
+			continue
+		}
+		dir := mirrorPath(oldDir, nodeRoot, root)
+		m.AddCleanup(func() error { return removeEmptiedDirs(dir, root, m.doRemove) })
 	}
 }
 

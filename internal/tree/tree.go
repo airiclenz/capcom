@@ -65,11 +65,13 @@ type Tree struct {
 	// roots are the roots passed to Load, in order; the first is the one PathFor creates in.
 	roots []string
 	// fsys is the FS Load read the tree through; Claimant lists the orphan directories through it.
-	fsys     nodefile.FS
-	nodes    []Node
-	byID     map[string]int
-	byAlias  map[string]int
-	children map[string][]int
+	fsys  nodefile.FS
+	nodes []Node
+	// nodeRoots holds the root of each of nodes, in the same order, cleaned as filepath.Clean does.
+	nodeRoots []string
+	byID      map[string]int
+	byAlias   map[string]int
+	children  map[string][]int
 	// leftOut are the node files Load left out for a repeated id, ordered by id, then path.
 	leftOut []Node
 	// refusals maps every name the membership verdicts refuse to its verdict: a name two or more
@@ -329,6 +331,7 @@ func newTree(roots []string, aliases AliasFunc, nodes []Node, facts []FileFact, 
 		tree.byID[node.ID] = len(tree.nodes)
 		tree.children[node.ParentID] = append(tree.children[node.ParentID], len(tree.nodes))
 		tree.nodes = append(tree.nodes, node)
+		tree.nodeRoots = append(tree.nodeRoots, facts[i].Root)
 	}
 	for alias, i := range membership.Aliases {
 		tree.byAlias[alias] = keptAt[i]
@@ -387,26 +390,74 @@ func (t *Tree) ChildrenOf(id string) []Node {
 
 // PathFor returns the file a node named id stores at when placed below parentID ("" for the top
 // level), whether or not it exists yet: a top-level node in the first root, a node below a parent
-// in the children directory beside the parent's file. It fails with ErrInvalidID for an invalid id
-// and with ErrNotFound when parentID is not a node of the tree. A parent whose children directory
-// exists as anything but a real directory, a symlink or a file, fails with a *Error naming that
-// path and wrapping ErrNotDirectory, so nothing is written through it; a missing one is fine.
+// in the children directory beside the parent's file, in the parent's own root. It fails as PathIn
+// does.
 func (t *Tree) PathFor(id string, parentID string) (string, error) {
+	root := t.roots[0]
+	if parent, found := t.byID[parentID]; found {
+		root = t.nodeRoots[parent]
+	}
+	return t.PathIn(root, id, parentID)
+}
+
+// PathIn returns the file a node named id stores at under root when placed below parentID ("" for
+// the top level), whether or not it exists yet: a top-level node directly in root, a node below a
+// parent in the parent's children directory mirrored into root, the path it has relative to the
+// parent's own root joined onto root. root is one of Roots; neither it nor the directories above
+// the file need exist.
+//
+// PathIn fails with ErrInvalidID for an invalid id, with ErrNotFound when parentID is not a node of
+// the tree, and with an error naming root when it is not a root of the tree. A children directory
+// at the mirrored path that exists as anything but a real directory, a symlink or a file, fails
+// with a *Error naming that path and wrapping ErrNotDirectory, so nothing is written through it; a
+// missing one is fine.
+func (t *Tree) PathIn(root string, id string, parentID string) (string, error) {
 	if err := ValidateID(id); err != nil {
 		return "", err
 	}
+	if !t.hasRoot(root) {
+		return "", fmt.Errorf("%s: not a root of the tree", root)
+	}
 	if parentID == rootParentID {
-		return filepath.Join(t.roots[0], id+nodeExtension), nil
+		return filepath.Join(root, id+nodeExtension), nil
 	}
 	parent, found := t.byID[parentID]
 	if !found {
 		return "", fmt.Errorf("parent id %q %w", parentID, ErrNotFound)
 	}
-	childrenDir := ChildrenDir(t.nodes[parent].Path)
+	childrenDir := mirrorPath(ChildrenDir(t.nodes[parent].Path), t.nodeRoots[parent], root)
 	if err := checkRealDir(childrenDir, parentID); err != nil {
 		return "", err
 	}
 	return filepath.Join(childrenDir, id+nodeExtension), nil
+}
+
+// hasRoot reports whether root is one of the tree's roots, compared cleaned.
+func (t *Tree) hasRoot(root string) bool {
+	cleaned := filepath.Clean(root)
+	return slices.ContainsFunc(t.roots, func(treeRoot string) bool {
+		return filepath.Clean(treeRoot) == cleaned
+	})
+}
+
+// rootOf returns the root that holds the file of node, cleaned. node is a node of the tree.
+func (t *Tree) rootOf(node Node) string {
+	return t.nodeRoots[t.byID[node.ID]]
+}
+
+// mirroredPaths returns path, which lies below the root fromRoot, mirrored into every root of the
+// tree, in the order of Roots.
+func (t *Tree) mirroredPaths(path string, fromRoot string) []string {
+	paths := make([]string, 0, len(t.roots))
+	for _, root := range t.roots {
+		paths = append(paths, mirrorPath(path, fromRoot, root))
+	}
+	return paths
+}
+
+// mirrorPath returns path, which lies below the root fromRoot, at the same place below toRoot.
+func mirrorPath(path string, fromRoot string, toRoot string) string {
+	return filepath.Join(toRoot, relativeDir(path, filepath.Clean(fromRoot)))
 }
 
 // checkRealDir refuses dir, the children directory of the node parentID, when it exists as
