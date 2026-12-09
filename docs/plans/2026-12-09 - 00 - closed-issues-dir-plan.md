@@ -254,7 +254,11 @@ closed root. `internal/batch/run.go` `runner.run` checks if-match against the pa
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/cli/`
 **Commit:** `feat(apply): stage the move of a closed issue`
 
-## 8. capcom check reads both roots and heals misplaced issues
+## 8. capcom check reads both roots and heals misplaced issues — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): checker.loadTree now takes the roots to load (the issue tree passes store.IssueRoots), so its two Knowledge-tree callers in internal/check/notes.go and internal/check/seed.go, files the item does not list, pass []string{KnowledgeDir()}: a mechanical call-site update of that signature change, no behaviour change.
+NOTES (2026-12-09): nodestore's issue home hook (issueHome, item 5) now names no root for a status the config does not declare, so check.Heal leaves such a hand-edited issue in place instead of moving it to .capcom/issues/; Edit is unaffected, since it validates the status before it relocates.
+NOTES (2026-12-09): the resolver-free entry is nodestore.Kind.Relocate(path) (Written, bool, error); it moves nothing for a file that does not parse, and check.Heal skips every file of a repeated id (tree LeftOut), so the same id in both roots is reported by Run and never moved. A failed move is typed through app.kindFailure (path/line, hint `capcom check`).
 
 **What:**
 **Goal:** at format 7, `capcom check` reports the same id in both roots as a problem and moves every

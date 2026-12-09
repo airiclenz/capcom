@@ -234,6 +234,46 @@ func (k *Kind[T]) relocate(moved relocation, id string, original []byte, data []
 	return Written{ID: id, Path: newFile, ETag: nodefile.ETag(data)}, commented, nil
 }
 
+// Relocate moves the node file at path, an absolute path below one of the Kind's roots, to the
+// mirrored path in the root the Kind's home hook names for the node it holds, as an Edit that
+// relocates moves it, and reports whether it moved it. It is for a node file that a hand edit left
+// in the wrong root: it needs no Resolver, loads no tree and leaves the file's bytes as they are, so
+// it is the caller's to have found the file, and to skip one whose id another file also has.
+//
+// It moves nothing, and reports false with no error, when the Kind has no home hook, when the file
+// does not parse or its node is one the hook places in no root, since its root cannot then be known,
+// and when the file already lies in its root. A file that cannot be read fails with a *FileError at
+// it, and the move fails as relocate documents. The Written names the node by the file's id, at its
+// new path, with the Notes the move rewrote whose frontmatter held a YAML comment on its
+// Effects.DroppedComments; the Kind's sync hook then runs, its outcome on the same Effects. The read
+// and the move go through the Kind's FS (WithFS).
+func (k *Kind[T]) Relocate(path string) (Written, bool, error) {
+	if k.home == nil {
+		return Written{}, false, nil
+	}
+	data, err := k.fsys.ReadRegularFile(path)
+	if err != nil {
+		return Written{}, false, k.fileError(path, err)
+	}
+	node, err := k.codec.Parse(k.relative(path), data)
+	if err != nil {
+		return Written{}, false, nil
+	}
+	moved, isRelocated := k.relocation(path, node)
+	if !isRelocated {
+		return Written{}, false, nil
+	}
+	written, commentedNotes, err := k.relocate(moved, tree.IDOf(path), data, data)
+	if err != nil {
+		return Written{}, false, err
+	}
+	for _, note := range commentedNotes {
+		written.DroppedComments.add(note)
+	}
+	k.runSync(&written.Effects)
+	return written, true, nil
+}
+
 // readNote returns the Note file at path, read through the Kind's FS, as read and as planned, which
 // are the same, for planRefRewrites.
 func (k *Kind[T]) readNote(path string) ([]byte, []byte, error) {

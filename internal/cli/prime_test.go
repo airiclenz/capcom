@@ -706,3 +706,15 @@ func TestPrime_AdditionalContextWithJSON_IsAUsageErrorNamingBoth(t *testing.T) {
 		t.Errorf("prime --additional-context --json = %d, stdout %q; want 2 naming both flags", exitCode, stdout)
 	}
 }
+
+func TestPrime_ClosedRootInUse_MisplacedIssues_MovesNothing(t *testing.T) {
+	root := newMisplacedStore(t)
+
+	mustRun(t, root, "prime")
+
+	for _, name := range []string{".capcom/issues/shipped.md", ".capcom/issues-closed/back.md"} {
+		if _, isFound := readRootFile(t, root, name); !isFound {
+			t.Errorf("%s is gone, want prime to leave every file where it is", name)
+		}
+	}
+}

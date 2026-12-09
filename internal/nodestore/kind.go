@@ -141,8 +141,9 @@ func Issues(s *store.Store, resolver Resolver) *Kind[issue.Issue] {
 
 // issueHome returns the home hook of the issue tree of s: at a store format that keeps closed issues
 // apart (store.Store.ClosedRootInUse), the closed issues' directory for an issue in a closed category
-// and the issues directory for any other, a standing issue staying wherever it is; nil below that
-// format, where every issue lives in the issues directory.
+// and the issues directory for any other, a standing issue, and one whose status the config does not
+// declare, staying wherever it is; nil below that format, where every issue lives in the issues
+// directory.
 func issueHome(s *store.Store) func(issue.Issue) string {
 	if !s.ClosedRootInUse() {
 		return nil
@@ -152,10 +153,15 @@ func issueHome(s *store.Store) func(issue.Issue) string {
 		if node.IsStanding {
 			return ""
 		}
-		if category, _ := cfg.CategoryOf(node.Status); category.IsClosed() {
+		category, isDeclared := cfg.CategoryOf(node.Status)
+		switch {
+		case !isDeclared:
+			return ""
+		case category.IsClosed():
 			return closedRoot
+		default:
+			return openRoot
 		}
-		return openRoot
 	}
 }
 

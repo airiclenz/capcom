@@ -1118,3 +1118,135 @@ func TestRun_ManyFilesLoadedInParallel_SameProblemsInPathOrderEveryRun(t *testin
 		}
 	}
 }
+
+// issuesClosed is the store path of the closed issues' directory, relative to the working tree root.
+const issuesClosed = ".capcom/issues-closed/"
+
+// closedRootConfig is the config of a store at the format that keeps closed issues apart.
+var closedRootConfig = "format: " + strconv.Itoa(config.FormatClosedDir) + "\n"
+
+// doneIssueFile is a valid issue in the done category whose frontmatter ends with extra.
+func doneIssueFile(extra string) string {
+	return "---\ntitle: Some issue\nstatus: done\ntype: task\npriority: 2\n" +
+		"created: 2026-10-11T09:00:00Z\nclosed: 2026-10-12T09:00:00Z\nreason: finished\n" + extra + "---\n"
+}
+
+// openStore opens the store in root and fails the test on error.
+func openStore(t *testing.T, root string) *store.Store {
+	t.Helper()
+	opened, err := store.Open(root)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	return opened
+}
+
+// assertFile fails the test unless the slash path below root exists exactly when isPresent says.
+func assertFile(t *testing.T, root string, name string, isPresent bool) {
+	t.Helper()
+	_, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
+	if exists := err == nil; exists != isPresent {
+		t.Errorf("%s exists = %v, want %v", name, exists, isPresent)
+	}
+}
+
+func TestRun_ClosedRootInUse_SameIDInBothRoots_ReportsBothFiles(t *testing.T) {
+	root := newRepo(t)
+	writeFiles(t, root, map[string]string{
+		".capcom/config.yaml":         closedRootConfig,
+		issues + "dup-issue.md":       issueFile(""),
+		issuesClosed + "dup-issue.md": doneIssueFile(""),
+	})
+
+	problems := runCheck(t, root)
+
+	want := []string{issuesClosed + "dup-issue.md:0:duplicate", issues + "dup-issue.md:0:duplicate"}
+	if got := locations(t, problems); !reflect.DeepEqual(got, want) {
+		t.Errorf("problems = %v, want %v", got, want)
+	}
+}
+
+func TestRun_ClosedRootInUse_MisplacedIssues_MovesNothing(t *testing.T) {
+	root := newRepo(t)
+	writeFiles(t, root, map[string]string{
+		".capcom/config.yaml":        closedRootConfig,
+		issues + "shipped.md":        doneIssueFile(""),
+		issuesClosed + "reopened.md": issueFile(""),
+	})
+
+	if problems := runCheck(t, root); len(problems) != 0 {
+		t.Errorf("problems = %v, want none", problems)
+	}
+	assertFile(t, root, issues+"shipped.md", true)
+	assertFile(t, root, issuesClosed+"reopened.md", true)
+}
+
+func TestHeal_MisplacedIssues_MovesEachToTheRootItBelongsIn(t *testing.T) {
+	root := newRepo(t)
+	writeFiles(t, root, map[string]string{
+		".capcom/config.yaml":        closedRootConfig,
+		issues + "epic.md":           issueFile(""),
+		issues + "epic/shipped.md":   doneIssueFile("deps: [no-such-issue]\n"),
+		issuesClosed + "reopened.md": issueFile(""),
+		issuesClosed + "old-task.md": doneIssueFile(""),
+		knowledge + "guide.md":       "---\ntitle: Guide\nrefs: [.capcom/issues/epic/shipped.md]\n---\n",
+	})
+	opened := openStore(t, root)
+
+	moves, err := check.Heal(opened)
+
+	if err != nil {
+		t.Fatalf("Heal: %v", err)
+	}
+	var got []string
+	for _, moved := range moves {
+		got = append(got, moved.ID+" -> "+moved.Path)
+	}
+	want := []string{"reopened -> " + issues + "reopened.md", "shipped -> " + issuesClosed + "epic/shipped.md"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("moves = %q, want %q", got, want)
+	}
+	assertFile(t, root, issues+"epic", false)
+	assertFile(t, root, issuesClosed+"reopened.md", false)
+	assertFile(t, root, issuesClosed+"old-task.md", true)
+	wantProblems := []string{issuesClosed + "epic/shipped.md:9:missing-dep"}
+	if problems := locations(t, runCheck(t, root)); !reflect.DeepEqual(problems, wantProblems) {
+		t.Errorf("problems after Heal = %v, want %v: the dep named at the moved file, the Note ref followed", problems, wantProblems)
+	}
+}
+
+func TestHeal_NothingToMove_MovesNothing(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+	}{
+		{"same id in both roots", map[string]string{
+			".capcom/config.yaml":         closedRootConfig,
+			issues + "dup-issue.md":       doneIssueFile(""),
+			issuesClosed + "dup-issue.md": issueFile(""),
+		}},
+		{"below the closed-root format", map[string]string{
+			issues + "shipped.md": doneIssueFile(""),
+		}},
+		{"every issue in its root", map[string]string{
+			".capcom/config.yaml":       closedRootConfig,
+			issues + "open-task.md":     issueFile(""),
+			issuesClosed + "shipped.md": doneIssueFile(""),
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := newRepo(t)
+			writeFiles(t, root, test.files)
+
+			moves, err := check.Heal(openStore(t, root))
+
+			if err != nil || len(moves) != 0 {
+				t.Errorf("Heal = %+v, %v; want no move", moves, err)
+			}
+			for name := range test.files {
+				assertFile(t, root, name, true)
+			}
+		})
+	}
+}

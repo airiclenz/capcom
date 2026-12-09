@@ -14,6 +14,10 @@
 // lists under agents.guides that neither resolves to AGENTS.md nor imports it, and one that cannot
 // be read; a missing guide, or one that links outside the working tree, is no problem.
 //
+// At the store format that keeps closed issues apart, Run reads the issue tree across both of its
+// roots, and an id in both is a repeated id like any other. Heal, the one step that writes, moves an
+// issue whose file a hand edit left in the wrong root to the root it belongs in; Run never moves one.
+//
 // Apart from the problems, SeedWarnings lists the seeded Notes the base set of this binary holds a
 // newer text for, as warnings: such a Note is valid, and Run never reports it.
 package check

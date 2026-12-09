@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -74,23 +75,29 @@ func fixtureStoreDir(format int) string {
 	return filepath.Join("testdata", "stores", fmt.Sprintf("format-%d", format))
 }
 
-// fixtureIDs returns the sorted ids of the markdown files below the fixture store's sub directory
-// (issues or knowledge): a node's id is its file name without .md.
-func fixtureIDs(t *testing.T, format int, sub string) []string {
+// fixtureIDs returns the sorted ids of the markdown files below the fixture store's sub
+// directories (issues and issues-closed, or knowledge), a missing one holding none: a node's id is
+// its file name without .md.
+func fixtureIDs(t *testing.T, format int, subs ...string) []string {
 	t.Helper()
-	dir := filepath.Join(fixtureStoreDir(format), sub)
 	var ids []string
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	for _, sub := range subs {
+		dir := filepath.Join(fixtureStoreDir(format), sub)
+		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
+				ids = append(ids, strings.TrimSuffix(entry.Name(), ".md"))
+			}
+			return nil
+		})
 		if err != nil {
-			return err
+			t.Fatalf("WalkDir %s: %v", dir, err)
 		}
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
-			ids = append(ids, strings.TrimSuffix(entry.Name(), ".md"))
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("WalkDir %s: %v", dir, err)
 	}
 	slices.Sort(ids)
 	return ids
@@ -134,7 +141,7 @@ func TestFormatFixture_Reads(t *testing.T) {
 	for format := config.MissingFormat; format <= config.FormatVersion; format++ {
 		t.Run(fmt.Sprintf("format-%d", format), func(t *testing.T) {
 			root := copyFixtureStore(t, format)
-			wantIssues := fixtureIDs(t, format, "issues")
+			wantIssues := fixtureIDs(t, format, "issues", "issues-closed")
 			wantNotes := fixtureIDs(t, format, "knowledge")
 
 			if problems := runFixtureJSON(t, root, "check"); string(problems) != "[]" {

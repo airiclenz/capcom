@@ -44,7 +44,7 @@ func addKeysFormatTooOld[T any](
 	}
 }
 
-// loadTree loads the tree in dir, recording each of its load problems with every file it names
+// loadTree loads the tree stored across roots, recording each of its load problems with every file it names
 // relative to the working tree root, and returns what could be placed. A repeated id is recorded
 // as the index warns it, through diagnose.NameClashes: one problem for every file of the id, each
 // naming another. noun names one node of the kind, "issue" or "Note", as tree.Load takes it.
@@ -53,12 +53,12 @@ func addKeysFormatTooOld[T any](
 // key in the file at a path aliases parsed, or 0; an alias problem cites it, as the index's
 // warning does.
 func (c *checker) loadTree(
-	dir string,
+	roots []string,
 	noun string,
 	aliases tree.AliasFunc,
 	aliasesLine func(path string) int,
 ) (*tree.Tree, error) {
-	loaded, err := tree.LoadParallel([]string{dir}, noun, aliases)
+	loaded, err := tree.LoadParallel(roots, noun, aliases)
 	var problems tree.Errors
 	if !errors.As(err, &problems) {
 		return loaded, err

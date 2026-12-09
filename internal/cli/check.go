@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 
@@ -8,6 +10,7 @@ import (
 
 	"github.com/airiclenz/capcom/internal/check"
 	"github.com/airiclenz/capcom/internal/cli/output"
+	"github.com/airiclenz/capcom/internal/nodestore"
 	"github.com/airiclenz/capcom/internal/store"
 )
 
@@ -20,11 +23,15 @@ const (
 		"A write made through a capcom command is already validated: one that leaves a problem check " +
 		"reports warns with check's own words for it. Run check after a hand edit of a store file, " +
 		"after a merge, and before committing hand-edited store files.\n\n" +
+		"At store format 7 closed issues live in .capcom/issues-closed/. Before it checks, check " +
+		"moves every issue a hand edit of its status left in the wrong root to the right one, " +
+		"rewriting the Note refs that name its file, and prints moved: <id> -> <path> for each.\n\n" +
+		"Moves alone exit 0. An id in both roots is a problem check leaves for you to resolve.\n\n" +
 		"A Note that capcom know seed added, that is still as it was seeded and that this capcom " +
 		"ships a newer text for is no problem: check prints a warning: line for it, naming capcom " +
 		"know seed --update, and the exit code stays as it is without it.\n\n" +
 		"The --json data is the list of problems as {path, line, code, message} objects; the " +
-		"warnings are in the envelope's warnings member."
+		"warnings, each moved: line among them, are in the envelope's warnings member."
 	checkExample = "  capcom check          # validate the whole store\n" +
 		"  capcom check --json   # the problems as a JSON envelope"
 )
@@ -33,6 +40,9 @@ const (
 // every problem as `path:line: message`. Any problem exits 1 after the list; the --json data is the
 // list itself, as {path, line, code, message} objects. An outdated seeded Note is a warning, not a
 // problem: it is in the result's Warnings, with or without problems, and changes no exit code.
+// Before the check, each issue in the wrong root of the issue tree moves to the right one
+// (app.checkStore): a checkMovedLine for each goes ahead of the problems in text and among the
+// warnings in --json, and changes no exit code either.
 func (a *app) newCheckCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:     "check",
@@ -45,48 +55,91 @@ func (a *app) newCheckCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			problems, warnings, err := checkProblems(cwd)
+			checked, err := a.checkStore(cwd)
 			if err != nil {
 				return err
 			}
-			data := append([]check.Problem{}, problems...)
+			data := append([]check.Problem{}, checked.problems...)
 			var text strings.Builder
-			for _, problem := range problems {
+			moveLines := make([]string, 0, len(checked.moves))
+			for _, moved := range checked.moves {
+				moveLines = append(moveLines, fmt.Sprintf(checkMovedLine, moved.ID, moved.Path))
+			}
+			warnings := checked.warnings
+			if a.isJSON {
+				warnings = append(moveLines, warnings...)
+			} else {
+				for _, line := range moveLines {
+					text.WriteString(line + "\n")
+				}
+			}
+			for _, problem := range checked.problems {
 				text.WriteString(problem.String() + "\n")
 			}
 			result := output.Result{Kind: "check", Data: data, Text: text.String(), Warnings: warnings}
 			if err := a.emit(cmd, result); err != nil {
 				return err
 			}
-			if len(problems) == 0 {
+			if len(checked.problems) == 0 {
 				return nil
 			}
 			// The problems are the result, so the failure only sets the exit code: --json keeps
 			// kind check without an error member, and text mode writes nothing to stderr.
-			return output.Rendered(output.Errorf(output.CodeInvalid, "%d problems found", len(problems)))
+			return output.Rendered(output.Errorf(output.CodeInvalid, "%d problems found", len(checked.problems)))
 		}),
 	}
 }
 
-// checkProblems opens the store of the git working tree containing cwd and checks it, returning
-// its problems and the warnings of its outdated seeded Notes (check.SeedWarnings). A config.yaml
-// that cannot be used is the one problem reported, not a failure, and such a store gives no
-// warning; any other open or check failure is returned as the store failure it is.
-func checkProblems(cwd string) (problems []check.Problem, warnings []string, err error) {
+// checkMovedLine is the line check prints for each issue it moved to the root it belongs in: the
+// id, then its file after the move. Text mode prints it ahead of the problems, and --json as one of
+// the envelope's warnings.
+const checkMovedLine = "moved: %s -> %s"
+
+// checked is what check found in a store: the issues it moved first (check.Heal), then the problems
+// and the warnings of its outdated seeded Notes.
+type checked struct {
+	moves    []nodestore.Written
+	problems []check.Problem
+	warnings []string
+}
+
+// checkStore opens the store of the git working tree containing cwd, moves each issue a hand edit
+// left in the wrong root to the root it belongs in (check.Heal), and then checks it, returning the
+// moves, its problems and the warnings of its outdated seeded Notes (check.SeedWarnings). It keeps
+// the store on the app and notes each move as a write of its issue, so emit warns of another
+// session's Tree lock, and of the Notes' frontmatter comments a move dropped. A config.yaml that
+// cannot be used is the one problem reported, not a failure, and such a store is neither healed nor
+// gives a warning; a failed move is typed as any issue write's failure, and any other open or
+// check failure is returned as the store failure it is.
+func (a *app) checkStore(cwd string) (checked, error) {
 	opened, err := store.Open(cwd)
 	if err != nil {
 		if problems := check.ConfigProblems(err); problems != nil {
-			return problems, nil, nil
+			return checked{problems: problems}, nil
 		}
-		return nil, nil, output.StoreFailure(err)
+		return checked{}, output.StoreFailure(err)
 	}
-	problems, err = check.Run(opened)
+	a.store = opened
+	moves, err := check.Heal(opened)
+	for _, moved := range moves {
+		a.noteWrite(moved.ID)
+		a.warnDroppedComments(moved.Effects)
+	}
 	if err != nil {
-		return nil, nil, output.StoreFailure(err)
+		var file *nodestore.FileError
+		var conflict *nodestore.ConflictError
+		if errors.As(err, &file) || errors.As(err, &conflict) {
+			return checked{}, a.kindFailure(err, issueIDs)
+		}
+		return checked{}, output.StoreFailure(err)
 	}
-	warnings, err = check.SeedWarnings(opened)
+	problems, err := check.Run(opened)
 	if err != nil {
-		return nil, nil, output.StoreFailure(err)
+		return checked{}, output.StoreFailure(err)
 	}
-	return problems, warnings, nil
+	warnings, err := check.SeedWarnings(opened)
+	if err != nil {
+		return checked{}, output.StoreFailure(err)
+	}
+	return checked{moves: moves, problems: problems, warnings: warnings}, nil
 }

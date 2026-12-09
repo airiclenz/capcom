@@ -1,6 +1,7 @@
 package check
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,8 +10,45 @@ import (
 	"github.com/airiclenz/capcom/internal/diagnose"
 	"github.com/airiclenz/capcom/internal/issue"
 	"github.com/airiclenz/capcom/internal/nodestore"
+	"github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/tree"
 )
+
+// Heal moves every issue of the opened store s whose file lies in the wrong root of the issue tree,
+// as a hand edit of its status leaves it, to the mirrored path in the root it belongs in
+// (nodestore.Kind.Relocate), and returns each move made, ordered by id. It moves nothing
+// below the store format that keeps closed issues apart (store.Store.ClosedRootInUse). It reads the
+// files and never the index, and leaves alone every file Run reports a problem for that leaves its
+// root unknown: one that does not parse or whose status the config does not declare, one whose id
+// another file also has, in either root, and one below a directory without its node file. The load
+// problems of the tree are Run's to report, not failures here.
+//
+// Heal is the one check step that writes, so only the commands that may move a file call it, ahead
+// of Run: Run itself stays read-only. A directory that cannot be read fails it before any move, and
+// a move that fails stops it, returning the moves already made with the failure, typed as
+// nodestore.Kind.Relocate types it.
+func Heal(s *store.Store) ([]nodestore.Written, error) {
+	if !s.ClosedRootInUse() {
+		return nil, nil
+	}
+	loaded, err := tree.Load(s.IssueRoots(), "issue", nil)
+	var problems tree.Errors
+	if err != nil && !errors.As(err, &problems) {
+		return nil, err
+	}
+	issues := nodestore.Issues(s, nil)
+	var moves []nodestore.Written
+	for _, node := range loaded.Nodes() {
+		written, isMoved, err := issues.Relocate(node.Path)
+		if err != nil {
+			return moves, err
+		}
+		if isMoved {
+			moves = append(moves, written)
+		}
+	}
+	return moves, nil
+}
 
 // parsedIssue is one issue file of the tree with what parsing it gave.
 type parsedIssue struct {
@@ -51,7 +89,7 @@ func (c *checker) issues() error {
 		return reading.Aliases, nil
 	}
 	aliasesLine := func(path string) int { return parsed[path].AliasesLine() }
-	loaded, err := c.loadTree(c.store.IssuesDir(), "issue", readAliases, aliasesLine)
+	loaded, err := c.loadTree(c.store.IssueRoots(), "issue", readAliases, aliasesLine)
 	if err != nil {
 		return err
 	}

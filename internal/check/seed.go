@@ -50,7 +50,7 @@ func SeedWarnings(s *store.Store) ([]string, error) {
 		return reading.Aliases, nil
 	}
 	aliasesLine := func(path string) int { return parsed[path].AliasesLine() }
-	loaded, err := run.loadTree(s.KnowledgeDir(), "Note", readAliases, aliasesLine)
+	loaded, err := run.loadTree([]string{s.KnowledgeDir()}, "Note", readAliases, aliasesLine)
 	if err != nil {
 		return nil, err
 	}

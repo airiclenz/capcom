@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/airiclenz/capcom/internal/config"
@@ -140,5 +141,76 @@ func TestCreate_ClosedRootInUse_OrphanDirectoryInTheOtherRoot_BlocksTheWrite(t *
 	}
 	if files := nodeFiles(t, s.IssuesDir()); len(files) != 0 {
 		t.Errorf("issues/ holds %v, want nothing written", files)
+	}
+}
+
+func TestRelocate_ClosedIssueInTheIssuesDirectory_MovesItAndRewritesNoteRefs(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t,
+		map[string]string{"epic.md": refIssue("", ""), "epic/task.md": closedRefIssue},
+		nil,
+		map[string]string{"nref.md": refNote("Refs", "refs: [.capcom/issues/epic/task.md]\n", "")},
+	)
+	oldPath := filepath.Join(s.IssuesDir(), "epic", "task.md")
+
+	written, isMoved, err := Issues(s, nil).Relocate(oldPath)
+
+	if err != nil || !isMoved {
+		t.Fatalf("Relocate = %+v, %v, %v; want it moved", written, isMoved, err)
+	}
+	newPath := filepath.Join(s.IssuesClosedDir(), "epic", "task.md")
+	if written.ID != "task" || written.Path != ".capcom/issues-closed/epic/task.md" {
+		t.Errorf("Written = %+v, want task at .capcom/issues-closed/epic/task.md", written)
+	}
+	if got := readFile(t, newPath); got != closedRefIssue {
+		t.Errorf("moved file = %q, want its bytes kept as %q", got, closedRefIssue)
+	}
+	assertMissing(t, oldPath)
+	if note := parseNoteAt(t, s.KnowledgeDir(), "nref.md"); !slices.Equal(note.Refs, []string{".capcom/issues-closed/epic/task.md"}) {
+		t.Errorf("nref refs = %v, want the ref to follow the file", note.Refs)
+	}
+}
+
+func TestRelocate_OpenIssueInTheClosedRoot_MovesItBack(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t, nil, map[string]string{"task.md": refIssue("", "")}, nil)
+
+	written, isMoved, err := Issues(s, nil).Relocate(filepath.Join(s.IssuesClosedDir(), "task.md"))
+
+	if err != nil || !isMoved || written.Path != ".capcom/issues/task.md" {
+		t.Fatalf("Relocate = %+v, %v, %v; want it moved to .capcom/issues/task.md", written, isMoved, err)
+	}
+	assertMissing(t, filepath.Join(s.IssuesClosedDir(), "task.md"))
+}
+
+func TestRelocate_NothingToMove_ReportsFalseAndLeavesTheFile(t *testing.T) {
+	t.Parallel()
+	undeclared := strings.Replace(closedRefIssue, "status: done", "status: shipped", 1)
+	tests := []struct {
+		name    string
+		format  int
+		content string
+	}{
+		{"an issue already in its root", config.FormatClosedDir, refIssue("", "")},
+		{"a status the config does not declare", config.FormatClosedDir, undeclared},
+		{"a file that does not parse", config.FormatClosedDir, "---\ntitle: [\n---\n"},
+		{"a standing issue that is closed", config.FormatClosedDir, strings.Replace(closedRefIssue, "---\n", "---\nstanding: true\n", 1)},
+		{"a closed issue below the closed-root format", config.FormatClosedDir - 1, closedRefIssue},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			s := storeAt(t, test.format)
+			path := writeNodeFile(t, s.IssuesDir(), "task.md", test.content)
+
+			written, isMoved, err := Issues(s, nil).Relocate(path)
+
+			if err != nil || isMoved || written != (Written{}) {
+				t.Errorf("Relocate = %+v, %v, %v; want no move and no error", written, isMoved, err)
+			}
+			if got := readFile(t, path); got != test.content {
+				t.Errorf("file = %q, want it left as %q", got, test.content)
+			}
+		})
 	}
 }

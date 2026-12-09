@@ -463,3 +463,141 @@ func TestWrites_BodyWithoutConflictMarkers_DoNotWarn(t *testing.T) {
 		t.Errorf("update = %d stderr = %q warnings = %v, want none", exitCode, stderr, warnings)
 	}
 }
+
+// newMisplacedStore creates a store at the format that keeps closed issues apart holding shipped,
+// hand-edited to done under .capcom/issues/, and back, hand-edited to open under
+// .capcom/issues-closed/, with the Note guide naming shipped's file.
+func newMisplacedStore(t *testing.T) string {
+	t.Helper()
+	root := newClosedRootStore(t,
+		map[string]string{"shipped.md": readIssue("Shipped", "done", "", "")},
+		map[string]string{"back.md": readIssue("Back", "open", "", "")},
+	)
+	writeNoteFiles(t, root, map[string]string{
+		"guide.md": "---\ntitle: Guide\nrefs: [.capcom/issues/shipped.md]\n---\n",
+	})
+	return root
+}
+
+// checkMovedLines are the lines check prints for newMisplacedStore's two moves, in id order.
+var checkMovedLines = []string{
+	"moved: back -> .capcom/issues/back.md",
+	"moved: shipped -> .capcom/issues-closed/shipped.md",
+}
+
+func TestCheck_ClosedRootInUse_HandEditedStatus_MovesBothWaysAndExitsZero(t *testing.T) {
+	root := newMisplacedStore(t)
+
+	stdout, stderr, exitCode := runCLI(t, root, "check")
+
+	want := strings.Join(checkMovedLines, "\n") + "\n"
+	if exitCode != ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%s", exitCode, stdout, stderr, want)
+	}
+	for name, isPresent := range map[string]bool{
+		".capcom/issues/back.md":           true,
+		".capcom/issues-closed/back.md":    false,
+		".capcom/issues-closed/shipped.md": true,
+		".capcom/issues/shipped.md":        false,
+	} {
+		if _, isFound := readRootFile(t, root, name); isFound != isPresent {
+			t.Errorf("%s present = %v, want %v", name, isFound, isPresent)
+		}
+	}
+	if note, _ := readRootFile(t, root, ".capcom/knowledge/guide.md"); !strings.Contains(note, "refs: [.capcom/issues-closed/shipped.md]") {
+		t.Errorf("guide = %q, want its ref to follow shipped", note)
+	}
+	if again := mustRun(t, root, "check"); again != "" {
+		t.Errorf("second check = %q, want no output once healed", again)
+	}
+}
+
+func TestCheck_ClosedRootInUse_JSON_CarriesEachMoveAsAWarning(t *testing.T) {
+	root := newMisplacedStore(t)
+
+	stdout, _, exitCode := runCLI(t, root, "check", "--json")
+
+	var envelope struct {
+		Kind     string          `json:"kind"`
+		Data     json.RawMessage `json:"data"`
+		Warnings []string        `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
+		t.Fatalf("Unmarshal: %v\n%s", err, stdout)
+	}
+	if exitCode != ExitOK || envelope.Kind != "check" || string(envelope.Data) != "[]" {
+		t.Errorf("check --json = %d: %s\nwant 0, kind check and an empty problem list", exitCode, stdout)
+	}
+	if !reflect.DeepEqual(envelope.Warnings, checkMovedLines) {
+		t.Errorf("warnings = %q, want %q", envelope.Warnings, checkMovedLines)
+	}
+}
+
+func TestCheck_ClosedRootInUse_HandEditToDoneWithABadDep_NamesTheProblemAtTheMovedFile(t *testing.T) {
+	root := newClosedRootStore(t,
+		map[string]string{"shipped.md": readIssue("Shipped", "done", "deps: [no-such-issue]\n", "")},
+		nil,
+	)
+
+	stdout, _, exitCode := runCLI(t, root, "check")
+
+	want := "moved: shipped -> .capcom/issues-closed/shipped.md\n" +
+		".capcom/issues-closed/shipped.md:6: dependency \"no-such-issue\" names no issue by id or by an alias only one issue has\n"
+	if exitCode != ExitError || stdout != want {
+		t.Errorf("check = %d, stdout:\n%s\nwant 1 and\n%s", exitCode, stdout, want)
+	}
+}
+
+func TestCheck_ClosedRootInUse_SameIDInBothRoots_ReportsItAndMovesNothing(t *testing.T) {
+	root := newClosedRootStore(t,
+		map[string]string{"dup-issue.md": readIssue("Open copy", "done", "", "")},
+		map[string]string{"dup-issue.md": readIssue("Closed copy", "done", "", "")},
+	)
+
+	stdout, _, exitCode := runCLI(t, root, "check")
+
+	if exitCode != ExitError || strings.Contains(stdout, "moved:") ||
+		!strings.Contains(stdout, `.capcom/issues-closed/dup-issue.md: duplicate id "dup-issue"`) ||
+		!strings.Contains(stdout, `.capcom/issues/dup-issue.md: duplicate id "dup-issue"`) {
+		t.Errorf("check = %d, stdout:\n%s\nwant 1, both files named as a duplicate and no move", exitCode, stdout)
+	}
+	for _, name := range []string{".capcom/issues/dup-issue.md", ".capcom/issues-closed/dup-issue.md"} {
+		if _, isFound := readRootFile(t, root, name); !isFound {
+			t.Errorf("%s is gone, want both files left in place", name)
+		}
+	}
+}
+
+func TestCheck_ClosedRootInUse_CleanStore_ExitsZeroWithNoOutput(t *testing.T) {
+	root := newClosedRootStore(t,
+		map[string]string{"open-task.md": readIssue("Open task", "open", "", "")},
+		map[string]string{"shipped.md": readIssue("Shipped", "done", "", "")},
+	)
+
+	stdout, stderr, exitCode := runCLI(t, root, "check")
+
+	if exitCode != ExitOK || stdout != "" || stderr != "" {
+		t.Fatalf("check = %d, stdout %q, stderr %q; want 0 and no output", exitCode, stdout, stderr)
+	}
+}
+
+func TestCheck_ClosedRootInUse_MoveUnderAForeignLock_Warns(t *testing.T) {
+	root := newMisplacedStore(t)
+	acquireToken(t, root, "other-session")
+
+	stdout, _, exitCode := runCLI(t, root, "check")
+
+	if exitCode != ExitOK || strings.Count(stdout, lockWarnAdvice) != 1 ||
+		!strings.Contains(lockWarning(stdout), "locked by other-session (item 12)") {
+		t.Errorf("check = %d, stdout:\n%s\nwant 0 and one lock warning naming other-session", exitCode, stdout)
+	}
+}
+
+func TestCheck_ClosedRootInUse_NothingToMoveUnderAForeignLock_IsSilent(t *testing.T) {
+	root := newClosedRootStore(t, map[string]string{"open-task.md": readIssue("Open task", "open", "", "")}, nil)
+	acquireToken(t, root, "other-session")
+
+	if stdout := mustRun(t, root, "check"); stdout != "" {
+		t.Errorf("check = %q, want no output: a check that moves nothing writes nothing", stdout)
+	}
+}

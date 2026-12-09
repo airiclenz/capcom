@@ -41,7 +41,7 @@ func (c *checker) notes() error {
 		return reading.Aliases, nil
 	}
 	aliasesLine := func(path string) int { return parsed[path].AliasesLine() }
-	loaded, err := c.loadTree(c.store.KnowledgeDir(), "Note", readAliases, aliasesLine)
+	loaded, err := c.loadTree([]string{c.store.KnowledgeDir()}, "Note", readAliases, aliasesLine)
 	if err != nil {
 		return err
 	}
