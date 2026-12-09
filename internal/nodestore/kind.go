@@ -23,7 +23,8 @@ type Kind[T any] struct {
 	// nodes are created in the first.
 	roots []string
 	// knowledgeDir is the directory that holds the store's Knowledge tree, whose Notes' Refs a move
-	// rewrites when they name the moved node file or its children directory.
+	// rewrites when they name the moved node file or its children directory, and an Edit's
+	// relocation when they name the relocated node file.
 	knowledgeDir string
 	// worktreeRoot is the top directory of the git working tree.
 	worktreeRoot string
@@ -47,6 +48,10 @@ type Kind[T any] struct {
 	fsys nodefile.FS
 	// sync is the hook WithSync sets, run once after each write that lands; nil runs none.
 	sync SyncFunc
+	// home returns the root of roots a node belongs in by its content, or "" when it may stay in
+	// whichever root it is in; Edit moves a node file it puts elsewhere there. nil, as for a Note
+	// and for an issue below the store format that keeps closed issues apart, moves none.
+	home func(node T) string
 }
 
 // SyncFunc is a Kind's sync hook: it brings what the caller keeps in step with the tree up to date
@@ -130,6 +135,27 @@ func Issues(s *store.Store, resolver Resolver) *Kind[issue.Issue] {
 		applyRemoval: (*tree.Removal).Apply,
 		formatGate:   s.RequireFormat,
 		fsys:         nodefile.Disk{},
+		home:         issueHome(s),
+	}
+}
+
+// issueHome returns the home hook of the issue tree of s: at a store format that keeps closed issues
+// apart (store.Store.ClosedRootInUse), the closed issues' directory for an issue in a closed category
+// and the issues directory for any other, a standing issue staying wherever it is; nil below that
+// format, where every issue lives in the issues directory.
+func issueHome(s *store.Store) func(issue.Issue) string {
+	if !s.ClosedRootInUse() {
+		return nil
+	}
+	cfg, openRoot, closedRoot := s.Config, s.IssuesDir(), s.IssuesClosedDir()
+	return func(node issue.Issue) string {
+		if node.IsStanding {
+			return ""
+		}
+		if category, _ := cfg.CategoryOf(node.Status); category.IsClosed() {
+			return closedRoot
+		}
+		return openRoot
 	}
 }
 
@@ -173,9 +199,12 @@ func (k *Kind[T]) WithSync(sync SyncFunc) *Kind[T] {
 
 // WithFS returns a copy of the Kind that reads and writes the tree through fsys: the Tree load, with
 // its directory listings and ReadContent's reads, RecoverAliases' reads, Create's parent check and
-// write, and Edit's read, re-check and write. Format, Move and Remove still read, and Move and
-// Remove still write, the node files on the disk, so a Kind given an FS other than nodefile.Disk is
-// for Create and Edit only.
+// write, and Edit's read, re-check and write. An Edit that moves the node file to another root of
+// its tree also moves it, removes the directories it empties and reads and rewrites the Notes whose
+// Refs name it through fsys, which must then be a nodefile.Relocator, or the Edit fails; only its
+// walk of the Knowledge tree lists the directories on the disk. Format, Move and Remove still read,
+// and Move and Remove still write, the node files on the disk, so a Kind given an FS other than
+// nodefile.Disk is for Create and Edit only.
 func (k *Kind[T]) WithFS(fsys nodefile.FS) *Kind[T] {
 	routed := *k
 	routed.fsys = fsys

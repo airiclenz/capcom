@@ -177,7 +177,12 @@ Depends on item 2.
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/cli/`
 **Commit:** `feat(store): read issues from both roots at format 7`
 
-## 5. Relocate an issue when a write changes its root
+## 5. Relocate an issue when a write changes its root — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): re-derived from "the relocation uses item 3's PlanRelocate": PlanRelocate needs a loaded Tree and applies through tree.Plan.Apply (os.Rename), which the item's regression guard forbids (no Tree load, only k.fsys); Kind.relocate computes the mirrored path from the file's path relative to its root and moves through the new optional nodefile.Relocator (MoveFile, RemoveEmptyDir), with its own undo stack taking back the move, the content write and the Note rewrites on failure.
+NOTES (2026-12-09): the Note-ref planning is shared, not copied: planNoteRefs now delegates to a new Kind.planRefRewrites (walk, read, parse, rewrite), which relocate calls with knowledge.RewriteFileRefs (new in verify.go: rewrites refs to the file only, never its children dir). internal/nodestore/write.go needed no change: place is reused as is.
+NOTES (2026-12-09): a relocation's Note rewrites that drop a frontmatter comment join Effects.DroppedComments after the issue's own (new) path; Notes whose Refs cannot be checked are left as they are and not reported (Written has no channel for them; check/know verify still flags a stale ref); a directory the move empties that cannot be removed is left silently; issues-closed/ made by a move that is then rolled back stays, empty.
+NOTES (2026-12-09): a standing issue never relocates (home hook returns no root for it); a staged write (stage.Overlay, no Relocator) that needs a move fails with a *FileError "the file system cannot move a node file to another root" until item 7.
 
 **What:** Recast at the regression check (2026-12-09).
 **Goal:** at format 7, a direct (unstaged) issue write whose result is closed while the file is in

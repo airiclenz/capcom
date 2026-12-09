@@ -3,17 +3,21 @@ package nodestore
 import (
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/issue"
 	"github.com/airiclenz/capcom/internal/knowledge"
 	"github.com/airiclenz/capcom/internal/nodefile"
+	"github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/tree"
 )
 
@@ -471,5 +475,274 @@ func TestCommentDrops_Paths_ListsEachAddedPathInOrder(t *testing.T) {
 	want := []string{".capcom/issues/a.md", ".capcom/knowledge/b.md"}
 	if got := drops.Paths(); !slices.Equal(got, want) {
 		t.Errorf("Paths = %q, want %q", got, want)
+	}
+}
+
+// relocatedAt is the time the relocation tests close and reopen their issue at.
+var relocatedAt = time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+
+// closeChange returns a change closing an issue as done under cfg.
+func closeChange(cfg config.Config) func(issue.Issue) (issue.Issue, error) {
+	return func(node issue.Issue) (issue.Issue, error) {
+		return issue.Close(node, cfg, "done", "finished", relocatedAt)
+	}
+}
+
+// reopenChange returns a change reopening a closed issue as open under cfg.
+func reopenChange(cfg config.Config) func(issue.Issue) (issue.Issue, error) {
+	return func(node issue.Issue) (issue.Issue, error) {
+		author := func() (string, error) { return "tester", nil }
+		return issue.Reopen(node, cfg, "open", "not done", author, relocatedAt)
+	}
+}
+
+// relocatedIssues returns the issue store of s resolving id to its file at path, a slash path
+// relative to the working tree root.
+func relocatedIssues(s *store.Store, id string, path string) *Kind[issue.Issue] {
+	return Issues(s, fakeResolver{id: Target{ID: id, Path: path}})
+}
+
+// assertMissing fails t unless nothing is at path.
+func assertMissing(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Lstat(%s) err = %v, want nothing there", path, err)
+	}
+}
+
+// noRelocatorFS is a nodefile.FS reading and writing the disk that is no nodefile.Relocator.
+type noRelocatorFS struct {
+	nodefile.FS
+}
+
+func TestEdit_ClosedRootInUse_Close_MovesTheFileRemovesEmptiedDirsAndRewritesNoteRefs(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t,
+		map[string]string{"epic.md": refIssue("", ""), "epic/task.md": refIssue("", "")},
+		nil,
+		map[string]string{"nref.md": refNote("Refs", "refs: [.capcom/issues/epic/task.md#Body]\n", "")},
+	)
+	issues := relocatedIssues(s, "task", ".capcom/issues/epic/task.md")
+
+	written, err := issues.Edit("task", "", closeChange(s.Config))
+
+	if err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+	newPath := filepath.Join(s.IssuesClosedDir(), "epic", "task.md")
+	want := Written{ID: "task", Path: ".capcom/issues-closed/epic/task.md", ETag: nodefile.ETag([]byte(readFile(t, newPath)))}
+	if written != want {
+		t.Errorf("Written = %+v, want %+v", written, want)
+	}
+	if got := parseIssueAt(t, filepath.Join(s.IssuesClosedDir(), "epic"), "task.md"); got.Status != "done" {
+		t.Errorf("moved issue status = %q, want done", got.Status)
+	}
+	assertMissing(t, filepath.Join(s.IssuesDir(), "epic"))
+	if note := parseNoteAt(t, s.KnowledgeDir(), "nref.md"); !slices.Equal(note.Refs, []string{".capcom/issues-closed/epic/task.md#Body"}) {
+		t.Errorf("nref refs = %v, want the ref to follow the file", note.Refs)
+	}
+}
+
+func TestEdit_ClosedRootInUse_Reopen_MovesTheFileBackAndRemovesEmptiedDirs(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t,
+		map[string]string{"epic.md": refIssue("", "")},
+		map[string]string{"epic/task.md": closedRefIssue},
+		map[string]string{"nref.md": refNote("Refs", "refs: [.capcom/issues-closed/epic/task.md]\n", "")},
+	)
+	issues := relocatedIssues(s, "task", ".capcom/issues-closed/epic/task.md")
+
+	written, err := issues.Edit("task", "", reopenChange(s.Config))
+
+	if err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+	if want := ".capcom/issues/epic/task.md"; written.Path != want {
+		t.Errorf("Written.Path = %q, want %q", written.Path, want)
+	}
+	if got := parseIssueAt(t, filepath.Join(s.IssuesDir(), "epic"), "task.md"); got.Status != "open" {
+		t.Errorf("moved issue status = %q, want open", got.Status)
+	}
+	assertMissing(t, filepath.Join(s.IssuesClosedDir(), "epic"))
+	if _, err := os.Stat(s.IssuesClosedDir()); err != nil {
+		t.Errorf("issues-closed/ stat: %v, want the root itself kept", err)
+	}
+	if note := parseNoteAt(t, s.KnowledgeDir(), "nref.md"); !slices.Equal(note.Refs, []string{".capcom/issues/epic/task.md"}) {
+		t.Errorf("nref refs = %v, want the ref to follow the file", note.Refs)
+	}
+}
+
+func TestEdit_BelowTheClosedFormat_Close_StaysInTheIssuesDirectory(t *testing.T) {
+	t.Parallel()
+	s := newRefStore(t, map[string]string{"task.md": refIssue("", "")},
+		map[string]string{"nref.md": refNote("Refs", "refs: [.capcom/issues/task.md]\n", "")})
+	issues := relocatedIssues(s, "task", ".capcom/issues/task.md")
+
+	written, err := issues.Edit("task", "", closeChange(s.Config))
+
+	if err != nil || written.Path != ".capcom/issues/task.md" {
+		t.Fatalf("Edit = %+v, %v; want it written in place", written, err)
+	}
+	assertMissing(t, s.IssuesClosedDir())
+	if note := parseNoteAt(t, s.KnowledgeDir(), "nref.md"); !slices.Equal(note.Refs, []string{".capcom/issues/task.md"}) {
+		t.Errorf("nref refs = %v, want them untouched", note.Refs)
+	}
+}
+
+func TestEdit_ClosedRootInUse_DoneToDropped_StaysInTheClosedRoot(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t, nil, map[string]string{"task.md": closedRefIssue}, nil)
+	issues := relocatedIssues(s, "task", ".capcom/issues-closed/task.md")
+
+	written, err := issues.Edit("task", "", func(node issue.Issue) (issue.Issue, error) {
+		node.Status = "dropped"
+		return node, nil
+	})
+
+	if err != nil || written.Path != ".capcom/issues-closed/task.md" {
+		t.Fatalf("Edit = %+v, %v; want it written in place", written, err)
+	}
+	if got := parseIssueAt(t, s.IssuesClosedDir(), "task.md"); got.Status != "dropped" {
+		t.Errorf("status = %q, want dropped", got.Status)
+	}
+	assertMissing(t, filepath.Join(s.IssuesDir(), "task.md"))
+}
+
+func TestEdit_ClosedRootInUse_Close_LeavesRefsToTheChildrenThatStayPut(t *testing.T) {
+	t.Parallel()
+	refs := "refs: [.capcom/issues/task.md, .capcom/issues/task, .capcom/issues/task/sub.md]\n"
+	s := newClosedRootStore(t,
+		map[string]string{"task.md": refIssue("", ""), "task/sub.md": refIssue("", "")},
+		nil,
+		map[string]string{"nref.md": refNote("Refs", refs, "")},
+	)
+	issues := relocatedIssues(s, "task", ".capcom/issues/task.md")
+
+	if _, err := issues.Edit("task", "", closeChange(s.Config)); err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+
+	want := []string{".capcom/issues-closed/task.md", ".capcom/issues/task", ".capcom/issues/task/sub.md"}
+	if note := parseNoteAt(t, s.KnowledgeDir(), "nref.md"); !slices.Equal(note.Refs, want) {
+		t.Errorf("nref refs = %v, want %v", note.Refs, want)
+	}
+	if _, err := os.Stat(filepath.Join(s.IssuesDir(), "task", "sub.md")); err != nil {
+		t.Errorf("sub.md stat: %v, want the child left in issues/task/", err)
+	}
+}
+
+func TestEdit_ClosedRootInUse_CommentedIssue_NamesTheNewPathOnDroppedComments(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t,
+		map[string]string{"task.md": refIssue("labels: [cli] # kept by hand\n", "")},
+		nil,
+		map[string]string{"nref.md": refNote("Refs", "# a comment\nrefs: [.capcom/issues/task.md]\n", "")},
+	)
+	issues := relocatedIssues(s, "task", ".capcom/issues/task.md")
+
+	written, err := issues.Edit("task", "", closeChange(s.Config))
+
+	if err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+	want := []string{".capcom/issues-closed/task.md", ".capcom/knowledge/nref.md"}
+	if got := written.DroppedComments.Paths(); !slices.Equal(got, want) {
+		t.Errorf("DroppedComments = %v, want %v", got, want)
+	}
+}
+
+func TestEdit_ClosedRootInUse_FileAlreadyAtTheNewPath_FailsAndChangesNothing(t *testing.T) {
+	t.Parallel()
+	open := refIssue("", "")
+	s := newClosedRootStore(t,
+		map[string]string{"task.md": open},
+		map[string]string{"task.md": closedRefIssue},
+		nil,
+	)
+	issues := relocatedIssues(s, "task", ".capcom/issues/task.md")
+
+	_, err := issues.Edit("task", "", closeChange(s.Config))
+
+	var failure *FileError
+	if !errors.As(err, &failure) || failure.Path != ".capcom/issues-closed/task.md" {
+		t.Fatalf("Edit err = %v, want a *FileError at the closed root's file", err)
+	}
+	if got := readFile(t, filepath.Join(s.IssuesDir(), "task.md")); got != open {
+		t.Errorf("open file = %q, want it unchanged", got)
+	}
+	if got := readFile(t, filepath.Join(s.IssuesClosedDir(), "task.md")); got != closedRefIssue {
+		t.Errorf("closed file = %q, want it unchanged", got)
+	}
+}
+
+func TestEdit_ClosedRootInUse_FSWithoutRelocator_FailsANeededMoveClearly(t *testing.T) {
+	t.Parallel()
+	open := refIssue("", "")
+	s := newClosedRootStore(t, map[string]string{"task.md": open}, nil, nil)
+	issues := relocatedIssues(s, "task", ".capcom/issues/task.md").WithFS(noRelocatorFS{FS: nodefile.Disk{}})
+
+	_, err := issues.Edit("task", "", closeChange(s.Config))
+
+	var failure *FileError
+	if !errors.As(err, &failure) || failure.Path != ".capcom/issues/task.md" ||
+		!strings.Contains(failure.Message, "cannot move a node file to another root") {
+		t.Fatalf("Edit err = %v, want a *FileError at the issue saying it cannot move", err)
+	}
+	if got := readFile(t, filepath.Join(s.IssuesDir(), "task.md")); got != open {
+		t.Errorf("issue file = %q, want it unchanged", got)
+	}
+	assertMissing(t, s.IssuesClosedDir())
+}
+
+func TestEdit_ClosedRootInUse_FSWithoutRelocator_WritesAnEditThatStaysInPlace(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t, map[string]string{"task.md": refIssue("", "")}, nil, nil)
+	issues := relocatedIssues(s, "task", ".capcom/issues/task.md").WithFS(noRelocatorFS{FS: nodefile.Disk{}})
+	calls := 0
+
+	written, err := issues.Edit("task", "", retitle("Renamed", &calls))
+
+	if err != nil || written.Path != ".capcom/issues/task.md" {
+		t.Errorf("Edit = %+v, %v; want it written in place", written, err)
+	}
+}
+
+// failingReplaceFS is the disk, a nodefile.Relocator, whose ReplaceFile fails at failPath.
+type failingReplaceFS struct {
+	nodefile.Disk
+	failPath string
+}
+
+// ReplaceFile fails at failPath and replaces any other file on the disk.
+func (f failingReplaceFS) ReplaceFile(path string, content io.Reader) error {
+	if path == f.failPath {
+		return &fs.PathError{Op: "replace", Path: path, Err: fs.ErrPermission}
+	}
+	return f.Disk.ReplaceFile(path, content)
+}
+
+func TestEdit_ClosedRootInUse_NoteRewriteFails_TakesTheRelocationBack(t *testing.T) {
+	t.Parallel()
+	open, note := refIssue("", ""), refNote("Refs", "refs: [.capcom/issues/epic/task.md]\n", "")
+	s := newClosedRootStore(t,
+		map[string]string{"epic.md": refIssue("", ""), "epic/task.md": open},
+		nil,
+		map[string]string{"nref.md": note},
+	)
+	failing := failingReplaceFS{failPath: filepath.Join(s.KnowledgeDir(), "nref.md")}
+	issues := relocatedIssues(s, "task", ".capcom/issues/epic/task.md").WithFS(failing)
+
+	_, err := issues.Edit("task", "", closeChange(s.Config))
+
+	var failure *FileError
+	if !errors.As(err, &failure) || failure.Path != ".capcom/issues/epic/task.md" {
+		t.Fatalf("Edit err = %v, want a *FileError at the issue", err)
+	}
+	if got := readFile(t, filepath.Join(s.IssuesDir(), "epic", "task.md")); got != open {
+		t.Errorf("issue file = %q, want it back unchanged", got)
+	}
+	assertMissing(t, filepath.Join(s.IssuesClosedDir(), "epic"))
+	if got := readFile(t, filepath.Join(s.KnowledgeDir(), "nref.md")); got != note {
+		t.Errorf("nref = %q, want it unchanged", got)
 	}
 }

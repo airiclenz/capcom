@@ -107,6 +107,14 @@ func RewriteRefs(refs []string, oldFile string, newFile string, oldDir string, n
 	return rewritten, true
 }
 
+// RewriteFileRefs returns refs with every Ref that names the node file oldFile rewritten to
+// newFile, matched and rewritten as RewriteRefs does, and reports whether any Ref was. It is for a
+// node file that moves alone: a Ref naming its children directory or a path below it is kept, as
+// is every other Ref. refs is returned unchanged, not copied, when no Ref is rewritten.
+func RewriteFileRefs(refs []string, oldFile string, newFile string) ([]string, bool) {
+	return RewriteRefs(refs, oldFile, newFile, noDir, noDir)
+}
+
 // RefsNaming returns the Refs of refs that name a node file, file, its children directory dir or a
 // path below it, matched as RewriteRefs matches them, in order; nil when none does. file and dir are
 // relative to the working tree root with forward slashes.
@@ -120,8 +128,12 @@ func RefsNaming(refs []string, file string, dir string) []string {
 	return naming
 }
 
+// noDir is the children directory movedRef is given for a node file that moves alone: no Ref is
+// matched against a directory.
+const noDir = ""
+
 // movedRef returns ref rewritten as RewriteRefs rewrites it, and whether it names the moved file or
-// directory at all.
+// directory at all; with oldDir noDir only the file is matched.
 func movedRef(ref string, oldFile string, newFile string, oldDir string, newDir string) (string, bool) {
 	refPath, symbol, err := splitRef(ref)
 	if err != nil {
@@ -132,6 +144,8 @@ func movedRef(ref string, oldFile string, newFile string, oldDir string, newDir 
 	switch {
 	case cleaned == oldFile:
 		moved = newFile
+	case oldDir == noDir:
+		return ref, false
 	case cleaned == oldDir:
 		moved = newDir
 	case strings.HasPrefix(cleaned, oldDir+"/"):

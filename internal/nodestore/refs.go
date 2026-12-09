@@ -166,44 +166,60 @@ func (k *Kind[T]) planRename(nodes *tree.Tree, own T, move *nodeMove, rewrites *
 
 // planNoteRefs adds to rewrites the rewrite of every Note file of the store's Knowledge tree whose
 // Refs name move's node file, its children directory in any root of the tree or a path below it,
-// recording it in
-// move.refsRewritten. A Note already among rewrites is rewritten from the content planned for it,
-// the moved Note's own file from move.content, which follows the rewrite. A Note that does not
-// parse or cannot be read, and the Knowledge directory when it cannot be walked, join
-// move.unreadNotes; a Note move.unread already lists is skipped.
+// recording it in move.refsRewritten, as planRefRewrites plans them. A Note already among rewrites
+// is rewritten from the content planned for it, the moved Note's own file from move.content, which
+// follows the rewrite. A Note that does not parse or cannot be read, and the Knowledge directory
+// when it cannot be walked, join move.unreadNotes; a Note move.unread already lists is skipped.
 func (k *Kind[T]) planNoteRefs(move *nodeMove, rewrites *rewriteSet) {
+	read := func(path string) ([]byte, []byte, error) { return move.noteContent(path, rewrites) }
+	rewrite := func(refs []string) ([]string, bool) { return k.movedRefs(move.Move, refs) }
+	rewritten, unread := k.planRefRewrites(rewrites, move.unread, read, rewrite)
+	if planned, isPlanned := rewrites.find(move.Node.Path); isPlanned {
+		move.content = planned.Content
+	}
+	move.refsRewritten = append(move.refsRewritten, rewritten...)
+	move.unreadNotes = append(move.unreadNotes, unread...)
+}
+
+// planRefRewrites adds to rewrites the rewrite of every Note file of the store's Knowledge tree
+// whose Refs rewrite changes, and returns those Notes, in walk order, and the Notes whose Refs could
+// not be checked: those read fails on or that do not parse, and the Knowledge directory itself when
+// it cannot be walked. read returns a Note file as read from disk and as planned so far; a Note
+// skip lists is left out. It changes nothing on disk.
+func (k *Kind[T]) planRefRewrites(
+	rewrites *rewriteSet,
+	skip []string,
+	read func(path string) ([]byte, []byte, error),
+	rewrite func(refs []string) ([]string, bool),
+) (rewritten []string, unread []string) {
 	// The walk's problems are files it leaves out of the tree, no Notes; the index warns about them.
 	notes, _, err := tree.Walk([]string{k.knowledgeDir})
 	if err != nil {
-		move.unreadNotes = append(move.unreadNotes, k.knowledgeDir)
-		return
+		return nil, []string{k.knowledgeDir}
 	}
 	for _, note := range notes {
-		if slices.Contains(move.unread, note.Path) {
+		if slices.Contains(skip, note.Path) {
 			continue
 		}
-		original, current, err := move.noteContent(note.Path, rewrites)
+		original, current, err := read(note.Path)
 		if err != nil {
-			move.unreadNotes = append(move.unreadNotes, note.Path)
+			unread = append(unread, note.Path)
 			continue
 		}
 		parsed, err := knowledge.Parse(note.Path, current)
 		if err != nil {
-			move.unreadNotes = append(move.unreadNotes, note.Path)
+			unread = append(unread, note.Path)
 			continue
 		}
-		refs, isRewritten := k.movedRefs(move.Move, parsed.Refs)
+		refs, isRewritten := rewrite(parsed.Refs)
 		if !isRewritten {
 			continue
 		}
 		parsed.Refs = refs
-		content := parsed.Serialize()
-		rewrites.put(tree.Rewrite{Path: note.Path, Original: original, Content: content})
-		if note.Path == move.Node.Path {
-			move.content = content
-		}
-		move.refsRewritten = append(move.refsRewritten, note.Path)
+		rewrites.put(tree.Rewrite{Path: note.Path, Original: original, Content: parsed.Serialize()})
+		rewritten = append(rewritten, note.Path)
 	}
+	return rewritten, unread
 }
 
 // movedRefs returns refs with every Ref naming the node file of move, its children directory in any
