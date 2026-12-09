@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-09
+
 - `go run ./cmd/release dist` no longer empties part of the checkout when `--out` names a directory inside the source tree: an `--out` that is the tree, holds it or lies inside it is refused before anything is deleted (`--out <dir> overlaps the source tree <src> and would be emptied: use <src>/dist or a directory outside the tree`), and only the default `<src>/dist`, however spelled, may be emptied. Before, a mistyped `--out docs` or `--out .git` deleted that directory before any archive was written.
 - `go run ./cmd/release publish` no longer fails the tag step on the first failed look at origin's tags while it waits for the CI-made tag: one or two failures in a row are polled through, a third fails the step naming the error (`list origin's tags: <error>`), a cancelled run stops the wait at once, and a wait that times out after a failed look names that error (`origin had no tag vX.Y.Z after <timeout> (the last failed look: <error>): ...`). Before, one network blip during the wait ended the publish run although the tag appeared seconds later.
 - The agent eval harness's sweep (`go run ./cmd/agenteval`) now kills a process group whose pgid the system reused after an earlier group with that pgid ended: a group counts as live when its last line in the process group ledger lists it as started, and a group listed twice is killed once. Before, any `-<pgid>` line in the ledger spared every group with that pgid, so a reused pgid's live group could outlive the run.
