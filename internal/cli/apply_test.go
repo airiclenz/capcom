@@ -360,3 +360,95 @@ func TestApply_OutsideGitJSON_SaysToRunCapcomInsideTheRepository(t *testing.T) {
 		t.Errorf("stdout = %q, want no --help hint outside git", stdout)
 	}
 }
+
+// newClosedRootApplyStore creates a store at the store format that keeps closed issues apart, with
+// blocker open, waiting open and depending on blocker, and other open, and a Note whose refs name
+// blocker's file.
+func newClosedRootApplyStore(t *testing.T) string {
+	t.Helper()
+	root := newClosedRootStore(t, map[string]string{
+		"blocker.md": readIssue("Blocker", "open", "", "\nThe blocker.\n"),
+		"waiting.md": readIssue("Waiting", "open", "deps: [blocker]\n", "\nThe waiting one.\n"),
+		"other.md":   readIssue("Other", "open", "", "\nThe other.\n"),
+	}, nil)
+	writeNoteFiles(t, root, map[string]string{
+		"blocker-notes.md": "---\ntitle: Blocker notes\nrefs: [.capcom/issues/blocker.md]\n---\n",
+	})
+	return root
+}
+
+// closeTwo closes blocker, which makes waiting Ready, and other.
+const closeTwo = `- op: close
+  id: blocker
+  reason: fixed
+- op: close
+  id: other
+  reason: done
+`
+
+func TestApply_ClosedRootInUse_ClosingTwoIssues_MovesBoth(t *testing.T) {
+	root := newClosedRootApplyStore(t)
+	writeApplyFile(t, root, closeTwo)
+
+	stdout, stderr, exitCode := runCLI(t, root, "apply", applyFile)
+
+	if exitCode != ExitOK || stderr != "" {
+		t.Fatalf("exit = %d, stderr = %q; want 0 and no warning", exitCode, stderr)
+	}
+	if want := "1  close  blocker  closed\n2  close  other  closed\nnow ready: waiting\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+	files := capcomFiles(t, root)
+	for _, id := range []string{"blocker", "other"} {
+		if content, isMoved := files[".capcom/issues-closed/"+id+".md"]; !isMoved || !strings.Contains(content, "status: done") {
+			t.Errorf("%s in the closed issues' directory = %q %v, want it closed there", id, content, isMoved)
+		}
+		if _, isLeft := files[".capcom/issues/"+id+".md"]; isLeft {
+			t.Errorf("%s still in .capcom/issues/", id)
+		}
+	}
+	want := "refs: [.capcom/issues-closed/blocker.md]\n"
+	if note := readNoteFile(t, root, "blocker-notes.md"); !strings.Contains(note, want) {
+		t.Errorf("blocker-notes.md = %q; want it to contain %q", note, want)
+	}
+}
+
+func TestApply_ClosedRootInUse_FailingThirdOperation_MovesNeither(t *testing.T) {
+	root := newClosedRootApplyStore(t)
+	writeApplyFile(t, root, closeTwo+"- op: update\n  id: no-such-issue\n  priority: 1\n")
+	before := capcomFiles(t, root)
+
+	_, stderr, exitCode := runCLI(t, root, "apply", applyFile)
+
+	if exitCode == ExitOK {
+		t.Fatalf("exit = 0, want a failure")
+	}
+	if want := applyFile + ":7: operation 3 (update): "; !strings.Contains(stderr, want) {
+		t.Errorf("stderr = %q, want it to contain %q", stderr, want)
+	}
+	if after := capcomFiles(t, root); !maps.Equal(after, before) {
+		t.Errorf(".capcom/ changed:\nbefore = %v\nafter = %v", before, after)
+	}
+	if _, err := os.Lstat(filepath.Join(root, ".capcom", "issues-closed")); !os.IsNotExist(err) {
+		t.Errorf(".capcom/issues-closed: Lstat err = %v, want it missing", err)
+	}
+}
+
+func TestApply_ClosedRootInUse_DryRun_MovesNothing(t *testing.T) {
+	root := newClosedRootApplyStore(t)
+	writeApplyFile(t, root, closeTwo)
+	before := capcomFiles(t, root)
+
+	stdout := mustRun(t, root, "apply", applyFile, "--dry-run")
+
+	want := dryRunLine + "\n1  close  blocker  closed\n2  close  other  closed\nnow ready: waiting\n"
+	if stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+	if after := capcomFiles(t, root); !maps.Equal(after, before) {
+		t.Errorf(".capcom/ changed:\nbefore = %v\nafter = %v", before, after)
+	}
+	if _, err := os.Lstat(filepath.Join(root, ".capcom", "issues-closed")); !os.IsNotExist(err) {
+		t.Errorf(".capcom/issues-closed: Lstat err = %v, want it missing", err)
+	}
+}

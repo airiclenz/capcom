@@ -96,8 +96,9 @@ type Outcome struct {
 // log dates its entry with at in local time, as capcom log does. A close without a status takes the
 // first done status; one naming an undeclared status is an *ops.ValueError and one outside the
 // closed categories a *CategoryError, before the issue is read. An if-match is compared with the
-// etag the issue's file had on disk before the batch (stage.Overlay.OriginalETag), a mismatch being
-// a *nodestore.ConflictError, and one on an issue an earlier operation created is
+// etag the issue's file had on disk before the batch (stage.Overlay.OriginalETag), at the path it
+// had then even when a close of the batch moved it to another root, a mismatch being a
+// *nodestore.ConflictError, and one on an issue an earlier operation created is
 // ErrIfMatchCreated; the write itself runs with no if-match. Closing an issue already Closed, by
 // the batch or before it, fails. The first failure stops the run and returns as an *OpError naming
 // the operation.
@@ -244,8 +245,9 @@ func (r *runner) closeStatus(given string) (string, error) {
 }
 
 // checkIfMatch compares ifMatch with the etag the file at path, relative to the working tree root
-// with forward slashes, had before the batch: nil when they match, a *nodestore.ConflictError when
-// they do not, ErrIfMatchCreated when an earlier operation created the file.
+// with forward slashes, had before the batch, or, for a file a staged move brought to path, the
+// file it moved from: nil when they match, a *nodestore.ConflictError when they do not,
+// ErrIfMatchCreated when an earlier operation created the file.
 func (r *runner) checkIfMatch(path string, ifMatch string) error {
 	absolute := filepath.Join(r.ops.Store().WorktreeRoot, filepath.FromSlash(path))
 	etag, err := r.overlay.OriginalETag(absolute)

@@ -13,6 +13,7 @@ import (
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/ops"
+	"github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/tree"
 )
 
@@ -355,5 +356,129 @@ func TestCatalog_List_EveryIssueStaged_SelectsAsTheIndexDoes(t *testing.T) {
 				t.Errorf("index.List = %v, want %v", indexIDs, test.wantIDs)
 			}
 		})
+	}
+}
+
+// newClosedRootIssueStore is newIssueStore at the store format that keeps closed issues apart, its
+// files keyed by their slash path below the issues directory without the extension, so a child
+// sits below its parent.
+func newClosedRootIssueStore(t *testing.T, files map[string]string) (*store.Store, *index.Index) {
+	t.Helper()
+	root := t.TempDir()
+	s := &store.Store{
+		Root:         filepath.Join(root, ".capcom"),
+		WorktreeRoot: root,
+		GitDir:       filepath.Join(root, ".git"),
+		GitCommonDir: filepath.Join(root, ".git"),
+		Config:       config.Default(),
+	}
+	s.Config.Format = config.FormatClosedDir
+	for name, content := range files {
+		path := filepath.Join(s.IssuesDir(), filepath.FromSlash(name)+".md")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, content)
+	}
+	x, err := index.Open(s, index.ModeRefresh)
+	if err != nil {
+		t.Fatalf("index.Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := x.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	return s, x
+}
+
+// newClosedStage returns the Catalog of a stage over a format-7 store holding release-notes at the
+// top of the tree and parent-task with its child-task, with release-notes and child-task staged
+// closed, so both moved to the closed issues' directory.
+func newClosedStage(t *testing.T) ops.Catalog {
+	t.Helper()
+	s, x := newClosedRootIssueStore(t, map[string]string{
+		"release-notes":          issueText("Release notes", "open"),
+		"parent-task":            issueText("Parent task", "open"),
+		"parent-task/child-task": issueText("Child task", "open"),
+	})
+	staged, overlay := newStaged(s, x)
+	for _, id := range []string{"release-notes", "child-task"} {
+		if _, err := staged.Close(id, "", "done", "shipped", closedAt); err != nil {
+			t.Fatalf("Close %s: %v", id, err)
+		}
+	}
+	return overlay.Catalog(x)
+}
+
+func TestCatalog_Resolve_StagedClose_IsTheIssueAtItsMovedPath(t *testing.T) {
+	tests := []struct {
+		name       string
+		ref        string
+		wantID     string
+		wantPath   string
+		wantParent string
+	}{
+		{
+			name:     "a top-level issue by its id",
+			ref:      "release-notes",
+			wantID:   "release-notes",
+			wantPath: ".capcom/issues-closed/release-notes.md",
+		},
+		{
+			name:     "a top-level issue by its prefix",
+			ref:      "release-n",
+			wantID:   "release-notes",
+			wantPath: ".capcom/issues-closed/release-notes.md",
+		},
+		{
+			name:       "a child by its prefix",
+			ref:        "child-t",
+			wantID:     "child-task",
+			wantPath:   ".capcom/issues-closed/parent-task/child-task.md",
+			wantParent: "parent-task",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			c := newClosedStage(t)
+
+			entry, err := c.Resolve(test.ref)
+
+			if err != nil {
+				t.Fatalf("Resolve(%q): %v", test.ref, err)
+			}
+			if entry.ID != test.wantID || entry.Path != test.wantPath || entry.ParentID != test.wantParent {
+				t.Errorf(
+					"Resolve(%q) = %s at %s below %q; want %s at %s below %q",
+					test.ref, entry.ID, entry.Path, entry.ParentID, test.wantID, test.wantPath, test.wantParent,
+				)
+			}
+			if entry.Status != "done" {
+				t.Errorf("Resolve(%q) status = %q, want the staged close's done", test.ref, entry.Status)
+			}
+		})
+	}
+}
+
+func TestCatalog_List_StagedClose_ListsTheIssueOnceAtItsMovedPath(t *testing.T) {
+	c := newClosedStage(t)
+
+	entries, err := c.List(index.Filter{IsClosedIncluded: true})
+
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	var got []string
+	for _, entry := range entries {
+		got = append(got, entry.ID+"@"+entry.Path)
+	}
+	want := []string{
+		"child-task@.capcom/issues-closed/parent-task/child-task.md",
+		"release-notes@.capcom/issues-closed/release-notes.md",
+		"parent-task@.capcom/issues/parent-task.md",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("List = %v, want %v", got, want)
 	}
 }

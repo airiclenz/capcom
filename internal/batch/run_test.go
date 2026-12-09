@@ -52,6 +52,20 @@ func issueText(title string, status string, deps ...string) string {
 // index needs no git, so GitDir is a plain directory.
 func newFixture(t *testing.T, files map[string]string) fixture {
 	t.Helper()
+	return newFixtureWith(t, config.Default(), files)
+}
+
+// newClosedRootFixture is newFixture at the store format that keeps closed issues apart.
+func newClosedRootFixture(t *testing.T, files map[string]string) fixture {
+	t.Helper()
+	cfg := config.Default()
+	cfg.Format = config.FormatClosedDir
+	return newFixtureWith(t, cfg, files)
+}
+
+// newFixtureWith is newFixture over a store with the config cfg.
+func newFixtureWith(t *testing.T, cfg config.Config, files map[string]string) fixture {
+	t.Helper()
 	t.Setenv("GIT_AUTHOR_NAME", runAuthor)
 	root := t.TempDir()
 	s := &store.Store{
@@ -59,7 +73,7 @@ func newFixture(t *testing.T, files map[string]string) fixture {
 		WorktreeRoot: root,
 		GitDir:       filepath.Join(root, ".git"),
 		GitCommonDir: filepath.Join(root, ".git"),
-		Config:       config.Default(),
+		Config:       cfg,
 	}
 	if err := os.MkdirAll(s.IssuesDir(), 0o755); err != nil {
 		t.Fatal(err)
@@ -467,4 +481,83 @@ func TestRun_EmptyUpdate_RewritesTheIssueUnchanged(t *testing.T) {
 		t.Errorf("rewritten issue = %q, want it unchanged: %q", rewritten, original)
 	}
 	f.assertUnwritten(t, "base")
+}
+
+// closedBasePath is the path of the issue base once a close moved it to the closed issues'
+// directory.
+const closedBasePath = ".capcom/issues-closed/base.md"
+
+func TestRun_ClosedRoot_LogAfterClose_WritesTheMovedFile(t *testing.T) {
+	f := newClosedRootFixture(t, map[string]string{"base": issueText("Base", "open")})
+
+	outcome, err := f.run(t, `
+- op: close
+  id: base
+  reason: shipped
+- op: log
+  id: base
+  text: noted after the close
+`)
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, result := range outcome.Results {
+		if result.Path != closedBasePath {
+			t.Errorf("operation %d (%s) path = %q, want %q", result.Position, result.Kind, result.Path, closedBasePath)
+		}
+	}
+	content := f.staged(t, closedBasePath)
+	if !strings.Contains(content, "status: done") || !strings.Contains(content, "noted after the close") {
+		t.Errorf("staged moved file = %q, want the close and the log entry", content)
+	}
+	f.assertUnwritten(t, "base")
+	if _, err := os.Lstat(f.store.IssuesClosedDir()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("closed issues' directory on disk: Lstat err = %v, want it missing", err)
+	}
+}
+
+func TestRun_ClosedRoot_NowReady_NamesTheIssueTheClosedBlockerHeld(t *testing.T) {
+	f := newClosedRootFixture(t, map[string]string{
+		"blocker": issueText("Blocker", "open"),
+		"waiting": issueText("Waiting", "open", "blocker"),
+	})
+
+	outcome, err := f.run(t, "- op: close\n  id: blocker\n  reason: done\n")
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if want := []string{"waiting"}; !reflect.DeepEqual(outcome.NowReady, want) {
+		t.Errorf("NowReady = %v, want %v", outcome.NowReady, want)
+	}
+}
+
+func TestRun_ClosedRoot_IfMatchAfterAClose_ComparesWithTheFileBeforeTheBatch(t *testing.T) {
+	f := newClosedRootFixture(t, map[string]string{"base": issueText("Base", "open")})
+	before := f.diskETag(t, "base")
+
+	_, err := f.run(t, fmt.Sprintf(`
+- op: close
+  id: base
+  reason: shipped
+  if-match: %s
+- op: log
+  id: base
+  text: noted after the close
+  if-match: %s
+`, before, before))
+	if err != nil {
+		t.Fatalf("Run with the etag before the batch: %v", err)
+	}
+	stale := nodefile.ETag([]byte(f.staged(t, closedBasePath)))
+	_, err = f.run(t, fmt.Sprintf("- op: log\n  id: base\n  text: once more\n  if-match: %s\n", stale))
+
+	var conflict *nodestore.ConflictError
+	if !errors.As(err, &conflict) {
+		t.Fatalf("Run with the moved file's staged etag: err = %v, want a conflict", err)
+	}
+	if conflict.IfMatch != stale || conflict.ETag != before {
+		t.Errorf("conflict = %+v, want if-match %s against the etag before the batch %s", conflict, stale, before)
+	}
 }

@@ -17,8 +17,9 @@ import (
 const issueExtension = ".md"
 
 // Catalog returns the ops.Catalog of the issues as the Overlay holds them, over x, the index of the
-// Overlay's store as the disk holds it: every issue file staged in the issue tree stands in place of
-// the index's entry for it, and every staged create is an issue the index does not know yet. It
+// Overlay's store as the disk holds it: every issue file staged in the issue tree, in any of its
+// roots, stands in place of the index's entry for its issue, a moved one at its new path, and every
+// staged create is an issue the index does not know yet. It
 // reads the Overlay on every call, so it sees each write staged before it; x is read, never
 // refreshed. ops.Staged over the Overlay, the store's format gate (store.Store.RequireFormat) and
 // this Catalog runs the writes as they run on disk, with nothing written until Plan's tree.Plan is
@@ -123,9 +124,10 @@ func mergeStaged(
 }
 
 // List returns the usable issues filter selects, as index.Index.List does, among the issues as the
-// Overlay holds them: the index's entries with every staged file's entry in place of the index's,
-// and the staged creates added, each staged entry kept only when filter selects it, all in tree
-// order (by path, byte by byte, as the index orders them) and capped at filter.Limit.
+// Overlay holds them: the index's entries with every staged file's entry in place of the index's
+// entry for its issue, by id or by path, a file a staged move took away dropped, and the staged
+// creates added, so each issue is listed once; each staged entry kept only when filter selects it,
+// all in tree order (by path, byte by byte, as the index orders them) and capped at filter.Limit.
 func (c catalog) List(filter index.Filter) ([]index.Entry, error) {
 	unlimited := filter
 	unlimited.Limit = 0
@@ -133,16 +135,18 @@ func (c catalog) List(filter index.Filter) ([]index.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	stagedPaths := map[string]bool{}
+	stagedPaths := c.removedPaths()
+	stagedIDs := map[string]bool{}
 	var merged []index.Entry
 	for _, staged := range c.staged() {
 		stagedPaths[staged.entry.Path] = true
+		stagedIDs[staged.entry.ID] = true
 		if staged.isUsable && isSelected(filter, staged.entry) {
 			merged = append(merged, staged.entry)
 		}
 	}
 	for _, entry := range entries {
-		if !stagedPaths[entry.Path] {
+		if !stagedPaths[entry.Path] && !stagedIDs[entry.ID] {
 			merged = append(merged, entry)
 		}
 	}
@@ -155,22 +159,39 @@ func (c catalog) List(filter index.Filter) ([]index.Entry, error) {
 	return merged, nil
 }
 
-// staged returns every issue file the Overlay stages in the issue tree, in the order each was first
-// written, decoded as the index decodes it: its id from its name, its parent from its directory.
+// removedPaths returns the issue files on disk a staged move took away, relative to the working
+// tree root with forward slashes, as the index names them.
+func (c catalog) removedPaths() map[string]bool {
+	s := c.overlay.store
+	roots := issueRoots(s)
+	removed := map[string]bool{}
+	for path := range c.overlay.removed {
+		if _, isIssue := issueRootOf(roots, path); isIssue {
+			relPath, _ := store.RelativePath(s.WorktreeRoot, path)
+			removed[relPath] = true
+		}
+	}
+	return removed
+}
+
+// staged returns every issue file the Overlay stages in the issue tree, in whichever of its roots,
+// in the order each was first written, decoded as the index decodes it: its id from its name, its
+// parent from its directory relative to the root that holds it.
 func (c catalog) staged() []stagedIssue {
 	s := c.overlay.store
-	issuesDir := filepath.Clean(s.IssuesDir())
+	roots := issueRoots(s)
 	reader := nodestore.IssueReader(s.Config)
 	var issues []stagedIssue
 	for _, path := range c.overlay.order {
-		if !isIssueFile(issuesDir, path) {
+		root, isIssue := issueRootOf(roots, path)
+		if !isIssue {
 			continue
 		}
 		file := c.overlay.files[path]
 		relPath, _ := store.RelativePath(s.WorktreeRoot, path)
 		reading := reader.Decode(relPath, file.data)
 		parentID := ""
-		if dir := filepath.Dir(path); dir != issuesDir {
+		if dir := filepath.Dir(path); dir != root {
 			parentID = tree.IDOf(dir)
 		}
 		issues = append(issues, stagedIssue{
@@ -183,13 +204,28 @@ func (c catalog) staged() []stagedIssue {
 	return issues
 }
 
-// isIssueFile reports whether the clean absolute path is a node file inside issuesDir.
-func isIssueFile(issuesDir string, path string) bool {
-	if !strings.HasSuffix(path, issueExtension) {
-		return false
+// issueRoots returns the roots of the issue tree of s (store.Store.IssueRoots), each clean.
+func issueRoots(s *store.Store) []string {
+	roots := s.IssueRoots()
+	for i, root := range roots {
+		roots[i] = filepath.Clean(root)
 	}
-	relative, err := filepath.Rel(issuesDir, path)
-	return err == nil && filepath.IsLocal(relative)
+	return roots
+}
+
+// issueRootOf returns the root of roots, each clean, that holds the clean absolute path, and
+// whether path is a node file inside one of them.
+func issueRootOf(roots []string, path string) (string, bool) {
+	if !strings.HasSuffix(path, issueExtension) {
+		return "", false
+	}
+	for _, root := range roots {
+		relative, err := filepath.Rel(root, path)
+		if err == nil && filepath.IsLocal(relative) {
+			return root, true
+		}
+	}
+	return "", false
 }
 
 // exactMatch returns the staged issue whose id is name, or else the first one with name among its

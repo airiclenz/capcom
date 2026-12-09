@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/stage"
 	"github.com/airiclenz/capcom/internal/store"
@@ -230,6 +231,223 @@ func TestOverlay_OriginalETag_IsTheFileAsTheBatchFoundIt(t *testing.T) {
 	}
 	if !errors.Is(newErr, fs.ErrNotExist) {
 		t.Errorf("OriginalETag(created) err = %v, want fs.ErrNotExist", newErr)
+	}
+}
+
+// moveFixture is a store at the store format that keeps closed issues apart, holding one issue file
+// in a group directory of the issues directory, with an Overlay over it and the path the file has
+// in the closed issues' directory, which does not exist yet.
+type moveFixture struct {
+	overlay   *stage.Overlay
+	issuesDir string
+	closedDir string
+	groupDir  string
+	existing  string
+	moved     string
+}
+
+// newMoveFixture creates the store of a moveFixture, its issue file at group/moved-node.md.
+func newMoveFixture(t *testing.T) moveFixture {
+	t.Helper()
+	root := t.TempDir()
+	s := &store.Store{Root: filepath.Join(root, ".capcom"), WorktreeRoot: root}
+	s.Config.Format = config.FormatClosedDir
+	groupDir := filepath.Join(s.IssuesDir(), "group")
+	if err := os.MkdirAll(groupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := filepath.Join(groupDir, "moved-node.md")
+	writeFile(t, existing, existingContent)
+	return moveFixture{
+		overlay:   stage.New(s),
+		issuesDir: s.IssuesDir(),
+		closedDir: s.IssuesClosedDir(),
+		groupDir:  groupDir,
+		existing:  existing,
+		moved:     filepath.Join(s.IssuesClosedDir(), "group", "moved-node.md"),
+	}
+}
+
+// stageEditAndMove stages an edit of the issue file, read first as Edit reads it, then its move to
+// the closed issues' directory, as a relocating Edit stages them.
+func (f moveFixture) stageEditAndMove(t *testing.T) {
+	t.Helper()
+	if _, err := f.overlay.ReadRegularFile(f.existing); err != nil {
+		t.Fatalf("ReadRegularFile: %v", err)
+	}
+	if err := f.overlay.MoveFile(f.existing, f.moved); err != nil {
+		t.Fatalf("MoveFile: %v", err)
+	}
+	if err := f.overlay.ReplaceFile(f.moved, strings.NewReader(editedContent)); err != nil {
+		t.Fatalf("ReplaceFile: %v", err)
+	}
+}
+
+// assertMissing fails the test unless nothing is at path on disk.
+func assertMissing(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%s: Lstat err = %v, want it missing on disk", path, err)
+	}
+}
+
+func TestOverlay_StagedMove_ReadsSeeTheFileAtItsNewPath(t *testing.T) {
+	f := newMoveFixture(t)
+	f.stageEditAndMove(t)
+
+	if data, err := f.overlay.ReadRegularFile(f.moved); err != nil || string(data) != editedContent {
+		t.Errorf("ReadRegularFile(moved) = %q %v, want the staged edit", data, err)
+	}
+	if _, err := f.overlay.Lstat(f.existing); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Lstat(old path) err = %v, want fs.ErrNotExist", err)
+	}
+	if _, err := f.overlay.ReadRegularFile(f.existing); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ReadRegularFile(old path) err = %v, want fs.ErrNotExist", err)
+	}
+	if err := f.overlay.ReplaceFile(f.existing, strings.NewReader(editedContent)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ReplaceFile(old path) err = %v, want fs.ErrNotExist", err)
+	}
+	assertDirNames(t, f.overlay, f.groupDir)
+	assertDirNames(t, f.overlay, f.closedDir, "group")
+	assertDirNames(t, f.overlay, filepath.Dir(f.moved), "moved-node.md")
+	if etag, err := f.overlay.OriginalETag(f.moved); err != nil || etag != nodefile.ETag([]byte(existingContent)) {
+		t.Errorf("OriginalETag(moved) = %q %v, want the ETag of the file it moved from", etag, err)
+	}
+	assertFile(t, f.existing, existingContent)
+	assertMissing(t, f.closedDir)
+}
+
+func TestOverlay_StagedMove_ApplyMovesTheFileAndRemovesTheEmptiedDirectory(t *testing.T) {
+	f := newMoveFixture(t)
+	f.stageEditAndMove(t)
+
+	warnings, err := f.overlay.Plan().Apply()
+
+	if err != nil || len(warnings) != 0 {
+		t.Fatalf("Apply = %v %v, want no warning and no error", warnings, err)
+	}
+	assertFile(t, f.moved, editedContent)
+	assertMissing(t, f.existing)
+	assertMissing(t, f.groupDir)
+	if info, err := os.Lstat(f.issuesDir); err != nil || !info.IsDir() {
+		t.Errorf("issues directory after Apply: %v %v, want it kept", info, err)
+	}
+}
+
+func TestOverlay_StagedMove_FileChangedAfterStaging_ApplyLeavesItWhereItWas(t *testing.T) {
+	f := newMoveFixture(t)
+	f.stageEditAndMove(t)
+	writeFile(t, f.existing, concurrentEdit)
+
+	_, err := f.overlay.Plan().Apply()
+
+	if !errors.Is(err, tree.ErrChanged) || !strings.Contains(err.Error(), f.existing) {
+		t.Fatalf("Apply err = %v, want tree.ErrChanged naming %s", err, f.existing)
+	}
+	assertFile(t, f.existing, concurrentEdit)
+	assertMissing(t, f.closedDir)
+}
+
+func TestOverlay_StagedMove_LaterCreateClashes_TakesBackTheMove(t *testing.T) {
+	f := newMoveFixture(t)
+	f.stageEditAndMove(t)
+	clash := filepath.Join(f.issuesDir, "clashing-node.md")
+	if err := f.overlay.CreateFile(clash, strings.NewReader(createdContent)); err != nil {
+		t.Fatalf("CreateFile: %v", err)
+	}
+	writeFile(t, clash, concurrentEdit)
+
+	_, err := f.overlay.Plan().Apply()
+
+	if !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("Apply err = %v, want fs.ErrExist for the clashing create", err)
+	}
+	assertFile(t, f.existing, existingContent)
+	assertMissing(t, f.closedDir)
+}
+
+func TestOverlay_MoveFile_Refusals(t *testing.T) {
+	f := newMoveFixture(t)
+	missing := filepath.Join(f.groupDir, "missing-node.md")
+	taken := filepath.Join(f.groupDir, "taken-node.md")
+	writeFile(t, taken, existingContent)
+
+	missingErr := f.overlay.MoveFile(missing, f.moved)
+	takenErr := f.overlay.MoveFile(f.existing, taken)
+
+	if !errors.Is(missingErr, fs.ErrNotExist) {
+		t.Errorf("MoveFile of a missing file: err = %v, want fs.ErrNotExist", missingErr)
+	}
+	if !errors.Is(takenErr, fs.ErrExist) || !strings.Contains(takenErr.Error(), taken) {
+		t.Errorf("MoveFile onto a file: err = %v, want fs.ErrExist naming it", takenErr)
+	}
+	assertDirNames(t, f.overlay, f.groupDir, "moved-node.md", "taken-node.md")
+	if _, err := f.overlay.Lstat(f.closedDir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Lstat(closed directory) err = %v, want nothing staged", err)
+	}
+}
+
+func TestOverlay_MoveFile_BackToItsPath_StagesNoMove(t *testing.T) {
+	f := newMoveFixture(t)
+	f.stageEditAndMove(t)
+	if err := f.overlay.MoveFile(f.moved, f.existing); err != nil {
+		t.Fatalf("MoveFile back: %v", err)
+	}
+	for _, dir := range []string{filepath.Dir(f.moved), f.closedDir} {
+		if err := f.overlay.RemoveEmptyDir(dir); err != nil {
+			t.Fatalf("RemoveEmptyDir(%s): %v", dir, err)
+		}
+	}
+
+	if _, err := f.overlay.Plan().Apply(); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+
+	assertFile(t, f.existing, editedContent)
+	assertMissing(t, f.closedDir)
+}
+
+func TestOverlay_StagedCreateMoved_IsCreatedAtItsNewPath(t *testing.T) {
+	f := newMoveFixture(t)
+	created := filepath.Join(f.groupDir, "new-node.md")
+	createdMoved := filepath.Join(f.closedDir, "group", "new-node.md")
+	if err := f.overlay.CreateFile(created, strings.NewReader(createdContent)); err != nil {
+		t.Fatalf("CreateFile: %v", err)
+	}
+	if err := f.overlay.MoveFile(created, createdMoved); err != nil {
+		t.Fatalf("MoveFile: %v", err)
+	}
+
+	_, etagErr := f.overlay.OriginalETag(createdMoved)
+	_, err := f.overlay.Plan().Apply()
+
+	if !errors.Is(etagErr, fs.ErrNotExist) {
+		t.Errorf("OriginalETag(moved create) err = %v, want fs.ErrNotExist", etagErr)
+	}
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	assertFile(t, createdMoved, createdContent)
+	assertMissing(t, created)
+	assertFile(t, f.existing, existingContent)
+}
+
+func TestOverlay_RemoveEmptyDir_Refusals(t *testing.T) {
+	f := newMoveFixture(t)
+	f.stageEditAndMove(t)
+
+	stagedErr := f.overlay.RemoveEmptyDir(f.closedDir)
+	diskErr := f.overlay.RemoveEmptyDir(f.groupDir)
+
+	if stagedErr == nil {
+		t.Errorf("RemoveEmptyDir of a staged directory holding the move: err = nil, want a refusal")
+	}
+	if diskErr == nil {
+		t.Errorf("RemoveEmptyDir of a directory on disk: err = nil, want a refusal")
+	}
+	assertDirNames(t, f.overlay, f.closedDir, "group")
+	if info, err := os.Lstat(f.groupDir); err != nil || !info.IsDir() {
+		t.Errorf("group directory on disk: %v %v, want it kept", info, err)
 	}
 }
 

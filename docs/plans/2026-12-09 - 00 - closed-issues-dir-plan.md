@@ -231,7 +231,10 @@ path code; add a UI test. Regenerate every golden whose fixture closes `old-logi
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/ui/`
 **Commit:** `feat(cli): close and reopen move the issue between roots`
 
-## 7. capcom apply stages a relocation
+## 7. capcom apply stages a relocation — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the Plan's move step and its emptied-directory cleanup are written in internal/stage/plan.go (nodefile.MoveFileExclusive in a tree.Plan.AddStep, a *tree.CleanupError cleanup), since tree.Plan exposes no move step and internal/tree is outside the item's Files.
+NOTES (2026-12-09): stage.Overlay.RemoveEmptyDir removes only a staged directory; a directory on disk is refused (best effort in nodestore's relocate), and the Plan's cleanup removes it once the move lands. batch/run.go changed in its doc comments only: OriginalETag already answers for a moved path with the file it moved from.
 
 **What:**
 **Goal:** at format 7, a `close` op in `capcom apply` moves the issue as a direct close does, all or
