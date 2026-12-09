@@ -186,3 +186,21 @@ func TestStaged_StageDroppedUncommitted_LeavesTheStoreUntouched(t *testing.T) {
 		t.Errorf("store =\n%v\nwant it as before\n%v", after, before)
 	}
 }
+
+func TestStaged_CloseOfASoleChild_NamesNoLeftDirectory(t *testing.T) {
+	s, x := newClosedRootIssueStore(t, map[string]string{
+		"parent-task":            issueText("Parent task", "open"),
+		"parent-task/child-task": issueText("Child task", "open"),
+	})
+	staged, overlay := newStaged(s, x)
+
+	closed, err := staged.Close("child-task", "", "done", "shipped", closedAt)
+
+	if err != nil || closed.LeftDirs != "" {
+		t.Fatalf("Close = LeftDirs %q, %v; want none named: the Plan removes it once the move lands", closed.LeftDirs, err)
+	}
+	if _, err := overlay.Plan().Apply(); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	assertMissing(t, filepath.Join(s.IssuesDir(), "parent-task"))
+}

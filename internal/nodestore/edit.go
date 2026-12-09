@@ -53,9 +53,11 @@ var beforeRecheck = func(path string) {}
 //
 // Once the write has landed, a node file whose frontmatter held a YAML comment, which the
 // canonical form written does not keep, is named on Effects.DroppedComments at the path written,
-// followed by the Notes a relocation rewrote that held one, and the Kind's sync hook runs
-// (WithSync), its outcome on the Written's Effects. The read, the re-check and the write go through
-// the Kind's FS (WithFS), and the gate is the Kind's FormatGate (WithFormatGate).
+// followed by the Notes a relocation rewrote that held one; a relocation names the Notes it could
+// not check on Effects.UncheckedNotes and an emptied directory it could not remove on
+// Effects.LeftDirs, as relocate documents. The Kind's sync hook then runs (WithSync), its outcome
+// on the Written's Effects. The read, the re-check and the write go through the Kind's FS
+// (WithFS), and the gate is the Kind's FormatGate (WithFormatGate).
 func (k *Kind[T]) Edit(ref string, ifMatch string, change func(T) (T, error)) (Written, error) {
 	if k.resolver == nil {
 		return Written{}, errNoResolver
@@ -177,10 +179,12 @@ func (k *Kind[T]) relocation(path string, node T) (relocation, bool) {
 // the new path, and the write replaces the moved file atomically. Each Ref of a Note of the store's
 // Knowledge tree naming the old file is then rewritten to the new one (knowledge.RewriteFileRefs);
 // a Ref to the node's children directory, which stays where it is, is not, and a Note whose Refs
-// cannot be checked is left as it is. Last, the directory the old file leaves and each directory
-// above it so emptied, up to but never including its root, are removed, best effort: one left in
-// place is no failure. It returns the node written and the Notes it rewrote whose frontmatter held a
-// YAML comment, relative to the working tree root with forward slashes.
+// cannot be checked is left as it is, named on the Written's Effects.UncheckedNotes. Last, the
+// directory the old file leaves and each directory above it so emptied, up to but never including
+// its root, are removed, best effort: one left in place is no failure, and the first that holds no
+// entry yet could not be removed is named on Effects.LeftDirs. It returns the node written and the
+// Notes it rewrote whose frontmatter held a YAML comment, relative to the working tree root with
+// forward slashes.
 //
 // Before it changes anything, an FS that is no nodefile.Relocator fails with a *FileError at the old
 // file. Once it has started, a failing step takes back those already made, newest first: a file
@@ -196,19 +200,20 @@ func (k *Kind[T]) relocate(moved relocation, id string, original []byte, data []
 	}
 	rewrites := &rewriteSet{}
 	oldFile, newFile := k.relative(moved.oldPath), k.relative(moved.newPath)
-	k.planRefRewrites(rewrites, nil, k.readNote, func(refs []string) ([]string, bool) {
+	_, unread := k.planRefRewrites(rewrites, nil, k.readNote, func(refs []string) ([]string, bool) {
 		return knowledge.RewriteFileRefs(refs, oldFile, newFile)
 	})
 
+	// A failed move or rollback is the error returned; a directory it leaves is not reported.
 	if err := relocator.MoveFile(moved.oldPath, moved.newPath); err != nil {
-		removeEmptiedDirs(relocator, filepath.Dir(moved.newPath), moved.newRoot)
+		k.removeEmptiedDirs(relocator, filepath.Dir(moved.newPath), moved.newRoot)
 		return Written{}, nil, k.moveFailure(moved, id, err)
 	}
 	var undo undoStack
 	undo.push(func() error {
 		err := relocator.MoveFile(moved.newPath, moved.oldPath)
 		if err == nil {
-			removeEmptiedDirs(relocator, filepath.Dir(moved.newPath), moved.newRoot)
+			k.removeEmptiedDirs(relocator, filepath.Dir(moved.newPath), moved.newRoot)
 		}
 		return err
 	})
@@ -225,13 +230,19 @@ func (k *Kind[T]) relocate(moved relocation, id string, original []byte, data []
 		}
 		undo.push(func() error { return k.fsys.ReplaceFile(rewrite.Path, bytes.NewReader(rewrite.Original)) })
 	}
-	removeEmptiedDirs(relocator, filepath.Dir(moved.oldPath), moved.oldRoot)
+	written := Written{ID: id, Path: newFile, ETag: nodefile.ETag(data)}
+	if left, isLeft := k.removeEmptiedDirs(relocator, filepath.Dir(moved.oldPath), moved.oldRoot); isLeft {
+		written.LeftDirs.add(left)
+	}
+	for _, path := range unread {
+		written.UncheckedNotes.add(k.relative(path))
+	}
 
 	var commented []string
 	for _, path := range commentedPaths(rewrites.rewrites) {
 		commented = append(commented, k.relative(path))
 	}
-	return Written{ID: id, Path: newFile, ETag: nodefile.ETag(data)}, commented, nil
+	return written, commented, nil
 }
 
 // Relocate moves the node file at path, an absolute path below one of the Kind's roots, to the
@@ -245,8 +256,9 @@ func (k *Kind[T]) relocate(moved relocation, id string, original []byte, data []
 // and when the file already lies in its root. A file that cannot be read fails with a *FileError at
 // it, and the move fails as relocate documents. The Written names the node by the file's id, at its
 // new path, with the Notes the move rewrote whose frontmatter held a YAML comment on its
-// Effects.DroppedComments; the Kind's sync hook then runs, its outcome on the same Effects. The read
-// and the move go through the Kind's FS (WithFS).
+// Effects.DroppedComments, and the Notes it could not check and an emptied directory it could not
+// remove on its Effects.UncheckedNotes and Effects.LeftDirs; the Kind's sync hook then runs, its
+// outcome on the same Effects. The read and the move go through the Kind's FS (WithFS).
 func (k *Kind[T]) Relocate(path string) (Written, bool, error) {
 	if k.home == nil {
 		return Written{}, false, nil
@@ -342,13 +354,25 @@ func (u undoStack) rollBack() []error {
 
 // removeEmptiedDirs removes dir, when nothing is left in it, and each directory above it so
 // emptied, up to but never including root, through relocator. It stops at the first directory it
-// cannot remove, one still holding an entry or any other failure, which is left in place.
-func removeEmptiedDirs(relocator nodefile.Relocator, dir string, root string) {
+// cannot remove, which is left in place, and reports it with why when the Kind's FS lists no entry
+// in it. A directory still holding an entry, one that cannot be listed, and one whose removal the
+// FS defers until its writes land (nodefile.ErrRemovalDeferred) stop it with nothing reported.
+func (k *Kind[T]) removeEmptiedDirs(relocator nodefile.Relocator, dir string, root string) (LeftDir, bool) {
 	for ; isStrictlyBelow(dir, root); dir = filepath.Dir(dir) {
-		if relocator.RemoveEmptyDir(dir) != nil {
-			return
+		err := relocator.RemoveEmptyDir(dir)
+		if err == nil {
+			continue
 		}
+		if errors.Is(err, nodefile.ErrRemovalDeferred) {
+			return LeftDir{}, false
+		}
+		entries, listErr := k.fsys.ReadDir(dir)
+		if listErr != nil || len(entries) > 0 {
+			return LeftDir{}, false
+		}
+		return LeftDir{Path: k.relative(dir), Reason: k.relativeText(err.Error())}, true
 	}
+	return LeftDir{}, false
 }
 
 // relativeBelow returns path relative to root, and whether path lies below root at all.

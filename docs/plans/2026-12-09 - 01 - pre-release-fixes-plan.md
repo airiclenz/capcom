@@ -64,7 +64,15 @@ root; each table row pins the `still exists` path of its own root.
 - `go vet ./cmd/agenteval/`
 **Commit:** `test(agenteval): cover move-under-parent across both issue roots`
 
-## 2. A relocation records the Notes it could not check and the directories it left
+## 2. A relocation records the Notes it could not check and the directories it left — ✅ DONE (2026-12-09)
+
+NOTES (2026-12-09): the Overlay-staged close of a sole child is tested in internal/stage/staged_test.go (TestStaged_CloseOfASoleChild_NamesNoLeftDirectory), not closed_root_test.go: internal/stage imports internal/nodestore, so nodestore's internal tests cannot import stage; closed_root_test.go covers the deferral with an FS double whose RemoveEmptyDir wraps nodefile.ErrRemovalDeferred.
+
+NOTES (2026-12-09): new API for item 3: Effects.UncheckedNotes (type NoteSkips, Paths()) and Effects.LeftDirs (type DirsLeft, Dirs() []LeftDir{Path, Reason}); Reason is k.relativeText(err.Error()) on one line. The sentinel is nodefile.ErrRemovalDeferred, wrapped by stage's errDirOnDisk (its message now reads "removal deferred: a directory on disk is removed only when the staged writes land").
+
+NOTES (2026-12-09): a directory whose removal failed and that the Kind's FS cannot list is not reported (guard (b): record only when the listing shows no entry); the rollback calls of removeEmptiedDirs ignore its result, as planned.
+
+NOTES (2026-12-09): no CHANGELOG entry for this item: nothing user-visible changes until item 3 renders the warnings.
 
 **What:** First half of relocation-silent-skips (the CLI half is item 3): `Kind.relocate`
 (internal/nodestore/edit.go) discards the unread Notes `planRefRewrites` returns, and

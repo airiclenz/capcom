@@ -53,8 +53,9 @@ var errNotDirectory = errors.New("not a directory")
 var errDirNotEmpty = errors.New("directory not empty")
 
 // errDirOnDisk refuses the removal of a directory on disk: the Overlay stages none, and the Plan of
-// a staged move removes the directories the move empties once it lands.
-var errDirOnDisk = errors.New("a directory on disk is removed only when the staged writes land")
+// a staged move removes the directories the move empties once it lands. It wraps
+// nodefile.ErrRemovalDeferred, so a relocation does not report the directory as left in place.
+var errDirOnDisk = fmt.Errorf("%w: a directory on disk is removed only when the staged writes land", nodefile.ErrRemovalDeferred)
 
 // Overlay is a nodefile.FS and a nodefile.Relocator over the disk with every write and move kept in
 // memory. Reads see the staged files first and the disk below them; ReplaceFile, CreateFile,
@@ -330,7 +331,7 @@ func (o *Overlay) take(path string) (*stagedFile, error) {
 // RemoveEmptyDir removes the staged directory dir when nothing is in it as the Overlay holds it. A
 // staged directory holding an entry fails with a *fs.PathError naming it that wraps
 // errDirNotEmpty, and a directory on disk is left as it is, failing with one that wraps
-// errDirOnDisk: Plan removes the directories on disk a staged move empties once the move lands. A
+// errDirOnDisk, a nodefile.ErrRemovalDeferred: Plan removes the directories on disk a staged move empties once the move lands. A
 // path that is no directory fails with one wrapping errNotDirectory, and a missing one as Lstat
 // fails on it.
 func (o *Overlay) RemoveEmptyDir(dir string) error {

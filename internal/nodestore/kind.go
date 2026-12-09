@@ -97,6 +97,15 @@ type Effects struct {
 	// DroppedComments lists the files the write rewrote whose frontmatter held a YAML comment,
 	// which the canonical form it writes does not keep; empty when it dropped none.
 	DroppedComments CommentDrops
+	// UncheckedNotes lists the Note files whose Refs a write that relocated the node file could not
+	// check against its old path, one that cannot be read or does not parse, and the Knowledge
+	// directory itself when it could not be walked; each was left as it is. Empty when the write
+	// moved no node file or checked every Note.
+	UncheckedNotes NoteSkips
+	// LeftDirs lists each emptied directory a write that relocated the node file could not remove,
+	// with why; each was left in place and the write has landed. Empty when it moved no node file,
+	// removed every directory it emptied, or the FS removes them once its writes land.
+	LeftDirs DirsLeft
 }
 
 // CommentDrops lists the files, relative to the working tree root with forward slashes, whose
@@ -118,6 +127,63 @@ func (d *CommentDrops) add(path string) {
 		*d += "\n"
 	}
 	*d += CommentDrops(path)
+}
+
+// NoteSkips lists the Note files, relative to the working tree root with forward slashes, whose
+// Refs a relocation could not check, in walk order. It is a string, the paths separated by newlines,
+// so that Effects stays comparable with ==; Paths lists them.
+type NoteSkips string
+
+// Paths returns the files s lists, in order; nil when it lists none.
+func (s NoteSkips) Paths() []string {
+	return CommentDrops(s).Paths()
+}
+
+// add appends path to the files s lists.
+func (s *NoteSkips) add(path string) {
+	drops := CommentDrops(*s)
+	drops.add(path)
+	*s = NoteSkips(drops)
+}
+
+// LeftDir is an emptied directory a write could not remove: Path, relative to the working tree
+// root with forward slashes, and Reason, the text of the failure to remove it on one line, with the
+// paths inside the working tree relative to its root.
+type LeftDir struct {
+	Path   string
+	Reason string
+}
+
+// DirsLeft lists the emptied directories a write could not remove, in the order it met them. It is
+// a string, one directory per line, its Path and Reason separated by a tab, so that Effects stays
+// comparable with ==; Dirs lists them.
+type DirsLeft string
+
+// leftDirSeparator separates a LeftDir's Path from its Reason on its line of a DirsLeft. No Path
+// holds one: a directory a write empties is named by node ids.
+const leftDirSeparator = "\t"
+
+// Dirs returns the directories d lists, in order; nil when it lists none.
+func (d DirsLeft) Dirs() []LeftDir {
+	if d == "" {
+		return nil
+	}
+	lines := strings.Split(string(d), "\n")
+	dirs := make([]LeftDir, 0, len(lines))
+	for _, line := range lines {
+		path, reason, _ := strings.Cut(line, leftDirSeparator)
+		dirs = append(dirs, LeftDir{Path: path, Reason: reason})
+	}
+	return dirs
+}
+
+// add appends dir to the directories d lists, any line break in its Reason turned into a space.
+func (d *DirsLeft) add(dir LeftDir) {
+	if *d != "" {
+		*d += "\n"
+	}
+	reason := strings.ReplaceAll(dir.Reason, "\n", " ")
+	*d += DirsLeft(dir.Path + leftDirSeparator + reason)
 }
 
 // Issues returns the node store of the issue tree of s, stored across s.IssueRoots, whose config

@@ -75,9 +75,14 @@ type Relocator interface {
 	// left as they are. A directory it created stays when the move fails.
 	MoveFile(oldPath string, newPath string) error
 	// RemoveEmptyDir removes the directory dir when nothing is in it, failing, with dir left as it
-	// is, when it holds an entry or is not a directory.
+	// is, when it holds an entry or is not a directory. An FS that removes dir only once its writes
+	// land fails with an error wrapping ErrRemovalDeferred, which is no failure to report.
 	RemoveEmptyDir(dir string) error
 }
+
+// ErrRemovalDeferred reports a Relocator's RemoveEmptyDir that left the directory in place for now
+// because the FS removes it once its writes land.
+var ErrRemovalDeferred = errors.New("removal deferred")
 
 // MoveFile moves the file at oldPath to newPath with MoveFileExclusive.
 func (Disk) MoveFile(oldPath string, newPath string) error {

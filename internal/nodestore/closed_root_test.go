@@ -2,6 +2,7 @@ package nodestore
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/airiclenz/capcom/internal/config"
+	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/tree"
 )
@@ -212,5 +214,145 @@ func TestRelocate_NothingToMove_ReportsFalseAndLeavesTheFile(t *testing.T) {
 				t.Errorf("file = %q, want it left as %q", got, test.content)
 			}
 		})
+	}
+}
+
+// brokenNote is the content of a Note file that does not parse.
+const brokenNote = "---\ntitle: [\n---\n"
+
+func TestEdit_ClosedRootInUse_Close_NamesTheNoteThatDoesNotParseOnUncheckedNotes(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t,
+		map[string]string{"task.md": refIssue("", "")},
+		nil,
+		map[string]string{"broken.md": brokenNote, "nref.md": refNote("Refs", "refs: [.capcom/issues/task.md]\n", "")},
+	)
+	issues := relocatedIssues(s, "task", ".capcom/issues/task.md")
+
+	written, err := issues.Edit("task", "", closeChange(s.Config))
+
+	if err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+	if want := []string{".capcom/knowledge/broken.md"}; !slices.Equal(written.UncheckedNotes.Paths(), want) {
+		t.Errorf("UncheckedNotes = %q, want %v", written.UncheckedNotes, want)
+	}
+	if got := readFile(t, filepath.Join(s.KnowledgeDir(), "broken.md")); got != brokenNote {
+		t.Errorf("broken.md = %q, want it left as it is", got)
+	}
+}
+
+func TestEdit_ClosedRootInUse_Close_ChecksEveryNote_NamesNoneOnUncheckedNotes(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t,
+		map[string]string{"task.md": refIssue("", "")},
+		nil,
+		map[string]string{"nref.md": refNote("Refs", "refs: [.capcom/issues/task.md]\n", "")},
+	)
+	issues := relocatedIssues(s, "task", ".capcom/issues/task.md")
+
+	written, err := issues.Edit("task", "", closeChange(s.Config))
+
+	if err != nil || written.UncheckedNotes != "" || written.LeftDirs != "" {
+		t.Errorf("Edit = UncheckedNotes %q, LeftDirs %q, %v; want none", written.UncheckedNotes, written.LeftDirs, err)
+	}
+}
+
+func TestRelocate_ClosedIssue_NamesTheNoteThatDoesNotParseOnUncheckedNotes(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t, map[string]string{"task.md": closedRefIssue}, nil, map[string]string{"broken.md": brokenNote})
+
+	written, isMoved, err := Issues(s, nil).Relocate(filepath.Join(s.IssuesDir(), "task.md"))
+
+	if err != nil || !isMoved {
+		t.Fatalf("Relocate = %+v, %v, %v; want it moved", written, isMoved, err)
+	}
+	if want := []string{".capcom/knowledge/broken.md"}; !slices.Equal(written.UncheckedNotes.Paths(), want) {
+		t.Errorf("UncheckedNotes = %q, want %v", written.UncheckedNotes, want)
+	}
+}
+
+// refusingRemoveDirFS is the disk, a nodefile.Relocator, whose RemoveEmptyDir removes nothing and
+// fails with err.
+type refusingRemoveDirFS struct {
+	nodefile.Disk
+	err error
+}
+
+// RemoveEmptyDir fails with a *fs.PathError naming dir that wraps f.err.
+func (f refusingRemoveDirFS) RemoveEmptyDir(dir string) error {
+	return &fs.PathError{Op: "remove", Path: dir, Err: f.err}
+}
+
+func TestEdit_ClosedRootInUse_Close_EmptiedDirectoryNotRemoved_IsNamedOnLeftDirs(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t, map[string]string{"epic.md": refIssue("", ""), "epic/task.md": refIssue("", "")}, nil, nil)
+	issues := relocatedIssues(s, "task", ".capcom/issues/epic/task.md").
+		WithFS(refusingRemoveDirFS{err: fs.ErrPermission})
+
+	written, err := issues.Edit("task", "", closeChange(s.Config))
+
+	if err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+	reason := "remove " + filepath.Join(".capcom", "issues", "epic") + ": permission denied"
+	want := []LeftDir{{Path: ".capcom/issues/epic", Reason: reason}}
+	if got := written.LeftDirs.Dirs(); !slices.Equal(got, want) {
+		t.Errorf("LeftDirs = %+v, want %+v", got, want)
+	}
+	if info, err := os.Stat(filepath.Join(s.IssuesDir(), "epic")); err != nil || !info.IsDir() {
+		t.Errorf("issues/epic stat: %v, want the directory left in place", err)
+	}
+}
+
+func TestEdit_ClosedRootInUse_Close_DirectoryNotRemoved_NamesNoneOnLeftDirs(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		open  map[string]string
+		cause error
+	}{
+		{
+			name:  "a directory still holding a sibling",
+			open:  map[string]string{"epic.md": refIssue("", ""), "epic/task.md": refIssue("", ""), "epic/other.md": refIssue("", "")},
+			cause: fs.ErrPermission,
+		},
+		{
+			name:  "a removal the FS defers until its writes land",
+			open:  map[string]string{"epic.md": refIssue("", ""), "epic/task.md": refIssue("", "")},
+			cause: nodefile.ErrRemovalDeferred,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			s := newClosedRootStore(t, test.open, nil, nil)
+			issues := relocatedIssues(s, "task", ".capcom/issues/epic/task.md").
+				WithFS(refusingRemoveDirFS{err: test.cause})
+
+			written, err := issues.Edit("task", "", closeChange(s.Config))
+
+			if err != nil || written.LeftDirs != "" {
+				t.Errorf("Edit = LeftDirs %q, %v; want none named", written.LeftDirs, err)
+			}
+		})
+	}
+}
+
+func TestDirsLeft_Dirs_ListsEachAddedDirectoryInOrder(t *testing.T) {
+	t.Parallel()
+	var left DirsLeft
+	left.add(LeftDir{Path: ".capcom/issues/a", Reason: "remove a: permission denied"})
+	left.add(LeftDir{Path: ".capcom/issues/b", Reason: "two\nlines"})
+
+	want := []LeftDir{
+		{Path: ".capcom/issues/a", Reason: "remove a: permission denied"},
+		{Path: ".capcom/issues/b", Reason: "two lines"},
+	}
+	if got := left.Dirs(); !slices.Equal(got, want) {
+		t.Errorf("Dirs = %+v, want %+v", got, want)
+	}
+	if got := DirsLeft("").Dirs(); got != nil {
+		t.Errorf("Dirs of none = %+v, want nil", got)
 	}
 }
