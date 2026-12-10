@@ -107,7 +107,10 @@ internal/check/seed.go — SeedWarnings; internal/check/check_test.go — closed
 **Commit:** `fix(check): report a problem once when the load retries`
 Depends on item 2.
 
-## 4. export reads a body moved since the index refresh
+## 4. export reads a body moved since the index refresh — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the CLI test asserts the text-mode warning on stdout, not stderr as the item's Tests line says: capcom's text renderer writes every `warning:` line to stdout (internal/cli/output/output.go textRenderer.Render); the --json case asserts the envelope's warnings.
+NOTES (2026-12-10): `capcom export --help` text left unchanged (it does not describe failure cases); the new warning is documented on WriteHTML's and exportHTML's doc comments.
 
 **What:**
 **Goal:** `capcom export --html` on a store whose closed root is in use succeeds when an issue's file moved between roots after the index refresh (its page carries the body read from the other root), and when the file is in neither root the issue is left out of the issue pages and every page list, with one warning `<path>: gone since the index refresh, left out of the export`; exit 0.

@@ -69,16 +69,16 @@ func isBlockingProblem(problem *tree.Error, targets []string, roots []string) bo
 		if !errors.Is(problem, tree.ErrOrphanDirectory) {
 			continue
 		}
-		if slices.Contains(mirroredPaths(tree.ChildrenDir(target), roots), problem.Path) {
+		if slices.Contains(MirroredPaths(tree.ChildrenDir(target), roots), problem.Path) {
 			return true
 		}
 	}
 	return false
 }
 
-// mirroredPaths returns path, relative like roots and lying below one of them, at the same place
+// MirroredPaths returns path, relative like roots and lying below one of them, at the same place
 // below every root of roots; a path below none of them is returned alone.
-func mirroredPaths(path string, roots []string) []string {
+func MirroredPaths(path string, roots []string) []string {
 	for _, root := range roots {
 		rest, isBelow := strings.CutPrefix(path, root+"/")
 		if !isBelow {

@@ -66,29 +66,31 @@ type page struct {
 // lies inside it, with ErrHoldsStore when it holds st.Root, and with ErrForeignDir when it exists,
 // is not empty and holds no marker file. A missing dir is created. Every page is rendered before dir is touched; then the marker file is written, every
 // other entry of dir is removed and the pages are written, each atomically. A failure after the
-// marker leaves a directory the next export accepts. It returns the number of pages written, the
-// marker file not counted. Errors name the path they concern.
-func WriteHTML(dir string, st *store.Store, ix *index.Index) (int, error) {
-	pages, err := issuePages(st, ix)
+// marker leaves a directory the next export accepts. An Issue file moved to another issue root
+// since ix was refreshed is read there; one gone from every issue root is left out of every page
+// and list, and the warnings returned name each such file. It returns the number of pages
+// written, the marker file not counted, and those warnings. Errors name the path they concern.
+func WriteHTML(dir string, st *store.Store, ix *index.Index) (int, []string, error) {
+	pages, warnings, err := issuePages(st, ix)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	notes, err := notePages(st, ix)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	pages = append(pages, notes...)
 	target, err := prepareDir(dir, st.Root)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	for _, written := range pages {
 		path := filepath.Join(target, filepath.FromSlash(written.path))
 		if err := nodefile.WriteFileAtomic(path, bytes.NewReader(written.content)); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
-	return len(pages), nil
+	return len(pages), warnings, nil
 }
 
 // prepareDir resolves dir, checks it against the directory rules WriteHTML documents, writes the

@@ -1,6 +1,8 @@
 package export
 
 import (
+	"errors"
+	"io/fs"
 	"path"
 	"path/filepath"
 	"strings"
@@ -79,51 +81,94 @@ type issueData struct {
 	Body       string
 }
 
+// goneWarning follows the path of an Issue file gone from every issue root since the index refresh,
+// in the warning that leaves the Issue out of the export.
+const goneWarning = ": gone since the index refresh, left out of the export"
+
+// readIssue is an Issue the index lists with the body read from its file.
+type readIssue struct {
+	entry index.Entry
+	body  string
+}
+
 // issuePages renders the Issue pages of the export from ix: index.html, issues.html and one page
-// per Issue, closed and dropped ones included, in tree order. Readiness and order come from
-// briefing.ReadyList, the tree from outline.Issues and the dependency links from the
-// issue.DepGraph of every Issue; each body is read from its file. It fails when the index or a
-// file cannot be read.
-func issuePages(st *store.Store, ix *index.Index) ([]page, error) {
+// per Issue, closed and dropped ones included, in tree order. Each body is read from its file
+// first; an Issue whose file is gone from every issue root since the index refresh is left out of
+// every page and list, with a warning naming its path among the returned warnings. Readiness and
+// order come from briefing.ReadyList, the tree from outline.Issues and the dependency links from
+// the issue.DepGraph of every Issue kept. It fails when the index or a file cannot be read.
+func issuePages(st *store.Store, ix *index.Index) ([]page, []string, error) {
 	entries, err := ix.List(index.Filter{IsClosedIncluded: true})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	issues, warnings, err := readIssues(st, entries)
+	if err != nil {
+		return nil, nil, err
+	}
+	kept := make([]index.Entry, 0, len(issues))
+	isKept := make(map[string]bool, len(issues))
+	for _, read := range issues {
+		kept = append(kept, read.entry)
+		isKept[read.entry.ID] = true
 	}
 	ready, err := briefing.ReadyList(ix, st.Config, briefing.ReadyOptions{Root: st.WorktreeRoot})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	readyRows := make([]*issueRow, 0, len(ready))
 	for _, item := range ready {
-		readyRows = append(readyRows, newIssueRow(item.Entry, topRoot))
+		if isKept[item.Entry.ID] {
+			readyRows = append(readyRows, newIssueRow(item.Entry, topRoot))
+		}
 	}
 	indexContent, err := render(indexPage, readyData{frame: frame{PageTitle: "Ready", Root: topRoot}, Ready: readyRows})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	rows := outline.Issues(entries, true).Rows(nil, outline.UnlimitedDepth)
+	rows := outline.Issues(kept, true).Rows(nil, outline.UnlimitedDepth)
 	treeContent, err := render(issuesPage, treeData{frame: frame{PageTitle: "Issues", Root: topRoot}, Roots: nestRows(rows)})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	pages := make([]page, 0, len(entries)+2)
+	pages := make([]page, 0, len(issues)+2)
 	pages = append(pages, page{path: indexPage, content: indexContent}, page{path: issuesPage, content: treeContent})
-	graph := issue.NewDepGraph(index.Nodes(entries))
-	reader := nodestore.IssueReader(st.Config)
-	for _, entry := range entries {
-		body, err := readBody(st, reader, entry)
+	graph := issue.NewDepGraph(index.Nodes(kept))
+	for _, read := range issues {
+		content, err := render("issue.html", newIssueData(read.entry, graph, read.body))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		content, err := render("issue.html", newIssueData(entry, graph, body))
-		if err != nil {
-			return nil, err
-		}
-		pages = append(pages, page{path: issuePagePath(entry.ID, topRoot), content: content})
+		pages = append(pages, page{path: issuePagePath(read.entry.ID, topRoot), content: content})
 	}
-	return pages, nil
+	return pages, warnings, nil
+}
+
+// readIssues reads the body of every Issue of entries, in their order, through readBody. An Issue
+// whose file is gone from every issue root is left out, with a warning naming its path. It fails
+// when a file cannot be read.
+func readIssues(st *store.Store, entries []index.Entry) ([]readIssue, []string, error) {
+	reader := nodestore.IssueReader(st.Config)
+	roots := make([]string, 0, len(st.IssueRoots()))
+	for _, root := range st.IssueRoots() {
+		roots = append(roots, st.Relative(root))
+	}
+	issues := make([]readIssue, 0, len(entries))
+	var warnings []string
+	for _, entry := range entries {
+		body, isFound, err := readBody(st, reader, roots, entry)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !isFound {
+			warnings = append(warnings, entry.Path+goneWarning)
+			continue
+		}
+		issues = append(issues, readIssue{entry: entry, body: body})
+	}
+	return issues, warnings, nil
 }
 
 // newIssueRow returns the row of entry as a page whose links start from root prints it.
@@ -196,18 +241,37 @@ func newIssueData(entry index.Entry, graph issue.DepGraph, body string) issueDat
 }
 
 // readBody returns the body of the Issue file of entry, Log included, as reader reads it; a file
-// that no longer parses gives its findings in place of the body. It fails when the file cannot be
-// read.
-func readBody(st *store.Store, reader nodestore.Reader[issue.Issue], entry index.Entry) (string, error) {
-	absolute := filepath.Join(st.WorktreeRoot, filepath.FromSlash(entry.Path))
-	reading, err := reader.Read(absolute, entry.Path)
-	if err != nil {
-		return "", err
+// that no longer parses gives its findings in place of the body. A file gone from entry.Path since
+// the index refresh is read at its mirrored path below each other root of roots, the issue roots
+// relative to the working tree root with forward slashes, where a move between roots put it;
+// isFound is false when it is in none of them. It fails when a file cannot be read.
+func readBody(
+	st *store.Store,
+	reader nodestore.Reader[issue.Issue],
+	roots []string,
+	entry index.Entry,
+) (body string, isFound bool, err error) {
+	paths := []string{entry.Path}
+	for _, mirrored := range nodestore.MirroredPaths(entry.Path, roots) {
+		if mirrored != entry.Path {
+			paths = append(paths, mirrored)
+		}
 	}
-	if !reading.IsParsed() {
-		return findingsText(reading.Findings()), nil
+	for _, relative := range paths {
+		absolute := filepath.Join(st.WorktreeRoot, filepath.FromSlash(relative))
+		reading, err := reader.Read(absolute, relative)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", false, err
+		}
+		if !reading.IsParsed() {
+			return findingsText(reading.Findings()), true, nil
+		}
+		return reading.Node.Body, true, nil
 	}
-	return reading.Node.Body, nil
+	return "", false, nil
 }
 
 // findingsText renders findings one per line.

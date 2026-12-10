@@ -182,3 +182,58 @@ func TestExport_JSON_GivesKindExport(t *testing.T) {
 		t.Errorf("envelope = %v, want kind export with dir %s and %v pages", envelope, dir, pages)
 	}
 }
+
+// setBeforeExportWrite installs hook as beforeExportWrite for the rest of the test.
+func setBeforeExportWrite(t *testing.T, hook func()) {
+	t.Helper()
+	previous := beforeExportWrite
+	beforeExportWrite = hook
+	t.Cleanup(func() { beforeExportWrite = previous })
+}
+
+func TestExport_IssueGoneSinceRefresh_WarnsAndLeavesItOut(t *testing.T) {
+	const want = ".capcom/issues/login-copy.md: gone since the index refresh, left out of the export"
+	tests := []struct {
+		name   string
+		format []string
+	}{
+		{name: "text"},
+		{name: "json", format: []string{"--json"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := newGoldenStore(t)
+			dir := filepath.Join(t.TempDir(), "site")
+			setBeforeExportWrite(t, func() {
+				if err := os.Remove(filepath.Join(root, ".capcom", "issues", "login-copy.md")); err != nil {
+					t.Fatalf("Remove: %v", err)
+				}
+			})
+
+			stdout, stderr, exitCode := runCLI(t, root, append([]string{"export", "--html", dir}, test.format...)...)
+
+			if exitCode != 0 {
+				t.Fatalf("exit = %d, want 0; stderr = %q", exitCode, stderr)
+			}
+			if test.format == nil {
+				if !strings.Contains(stdout, "warning: "+want+"\n") {
+					t.Errorf("stdout = %q, want the warning %q", stdout, want)
+				}
+			} else {
+				warnings, _ := decodeEnvelope(t, stdout)["warnings"].([]any)
+				if len(warnings) != 1 || warnings[0] != want {
+					t.Errorf("warnings = %v, want [%q]", warnings, want)
+				}
+			}
+			site := readSite(t, dir)
+			if _, isWritten := site["issues/login-copy.html"]; isWritten {
+				t.Error("issues/login-copy.html written, want it left out")
+			}
+			for _, page := range []string{"index.html", "issues.html"} {
+				if strings.Contains(string(site[page]), "login-copy") {
+					t.Errorf("%s still lists login-copy", page)
+				}
+			}
+		})
+	}
+}

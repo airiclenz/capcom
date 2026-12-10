@@ -58,9 +58,13 @@ func (a *app) newExportCommand() *cobra.Command {
 	return cmd
 }
 
-// exportHTML writes the HTML export into dir and reports the directory and the page count. A blank
-// dir is a usage error; a directory export.WriteHTML refuses fails with its message, which names
-// the directory.
+// beforeExportWrite runs in exportHTML just before export.WriteHTML, after the index refresh. It
+// is nil in production; tests set it to change the issue files at that moment.
+var beforeExportWrite func()
+
+// exportHTML writes the HTML export into dir and reports the directory and the page count, with a
+// warning for each Issue file gone since the index refresh. A blank dir is a usage error; a
+// directory export.WriteHTML refuses fails with its message, which names the directory.
 func (a *app) exportHTML(cmd *cobra.Command, dir string) error {
 	if strings.TrimSpace(dir) == "" {
 		return output.UsageErrorf("--%s is empty; name the directory to write into", flagHTML)
@@ -69,13 +73,17 @@ func (a *app) exportHTML(cmd *cobra.Command, dir string) error {
 	if err != nil {
 		return err
 	}
-	pages, err := export.WriteHTML(absolute, a.store, a.issueIndex)
+	if beforeExportWrite != nil {
+		beforeExportWrite()
+	}
+	pages, warnings, err := export.WriteHTML(absolute, a.store, a.issueIndex)
 	if err != nil {
 		return err
 	}
 	return a.emit(cmd, output.Result{
-		Kind: "export",
-		Data: exportData{Dir: absolute, Pages: pages},
-		Text: fmt.Sprintf("exported %d pages to %s\n", pages, absolute),
+		Kind:     "export",
+		Data:     exportData{Dir: absolute, Pages: pages},
+		Text:     fmt.Sprintf("exported %d pages to %s\n", pages, absolute),
+		Warnings: warnings,
 	})
 }

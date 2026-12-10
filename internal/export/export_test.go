@@ -90,7 +90,7 @@ func exportFixture(t *testing.T) (*store.Store, *index.Index) {
 // writeExport exports the fixture into dir and fails the test when the export fails.
 func writeExport(t *testing.T, dir string, st *store.Store, ix *index.Index) {
 	t.Helper()
-	if _, err := export.WriteHTML(dir, st, ix); err != nil {
+	if _, _, err := export.WriteHTML(dir, st, ix); err != nil {
 		t.Fatalf("WriteHTML: %v", err)
 	}
 }
@@ -162,7 +162,7 @@ func TestWriteHTML_ReturnsPageCount(t *testing.T) {
 	st, ix := exportFixture(t)
 	dir := filepath.Join(t.TempDir(), "site")
 
-	pages, err := export.WriteHTML(dir, st, ix)
+	pages, _, err := export.WriteHTML(dir, st, ix)
 
 	if err != nil {
 		t.Fatalf("WriteHTML: %v", err)
@@ -318,7 +318,7 @@ func TestWriteHTML_RefusesStoreDirs(t *testing.T) {
 				t.Skipf("symlinks unavailable on %s", runtime.GOOS)
 			}
 
-			_, err := export.WriteHTML(tc.dir, st, ix)
+			_, _, err := export.WriteHTML(tc.dir, st, ix)
 
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("WriteHTML(%s) = %v, want %v", tc.dir, err, tc.want)
@@ -346,7 +346,7 @@ func TestWriteHTML_RefusesForeignDir(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 
-	_, err = export.WriteHTML(dir, st, ix)
+	_, _, err = export.WriteHTML(dir, st, ix)
 
 	if !errors.Is(err, export.ErrForeignDir) {
 		t.Fatalf("WriteHTML = %v, want ErrForeignDir", err)
@@ -420,5 +420,77 @@ func TestWriteHTML_PageContent(t *testing.T) {
 	}
 	if count := strings.Count(depPage, "## Log"); count != 1 {
 		t.Errorf("dep-task's page prints the Log %d times, want 1:\n%s", count, depPage)
+	}
+}
+
+// moveIssueFile moves the issue file name, a slash path below the issue root from, to the same
+// path below the issue root to, as a move between roots after the index refresh does.
+func moveIssueFile(t *testing.T, name string, from string, to string) {
+	t.Helper()
+	source := filepath.Join(from, filepath.FromSlash(name))
+	target := filepath.Join(to, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.Rename(source, target); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+}
+
+func TestWriteHTML_ReadsIssueMovedSinceRefresh(t *testing.T) {
+	st, ix := exportFixture(t)
+	dir := t.TempDir()
+	moveIssueFile(t, "dep-task.md", st.IssuesDir(), st.IssuesClosedDir())
+
+	_, warnings, err := export.WriteHTML(dir, st, ix)
+
+	if err != nil {
+		t.Fatalf("WriteHTML: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %q, want none: the file was found in the closed root", warnings)
+	}
+	depPage := readPage(t, dir, "issues/dep-task.html")
+	if !strings.Contains(depPage, "Needs &lt;b&gt;bold&lt;/b&gt; handling.") {
+		t.Errorf("dep-task's page lacks the body read from issues-closed:\n%s", depPage)
+	}
+}
+
+func TestWriteHTML_LeavesOutIssueGoneSinceRefresh(t *testing.T) {
+	st, ix := exportFixture(t)
+	dir := t.TempDir()
+	if err := os.Remove(filepath.Join(st.IssuesDir(), "base-task.md")); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+
+	_, warnings, err := export.WriteHTML(dir, st, ix)
+
+	if err != nil {
+		t.Fatalf("WriteHTML: %v", err)
+	}
+	want := []string{".capcom/issues/base-task.md: gone since the index refresh, left out of the export"}
+	if !slices.Equal(warnings, want) {
+		t.Errorf("warnings = %q, want %q", warnings, want)
+	}
+	files := readTree(t, dir)
+	if _, isWritten := files["issues/base-task.html"]; isWritten {
+		t.Error("base-task's page was written, want it left out")
+	}
+	for name, content := range files {
+		if !strings.HasSuffix(name, ".html") {
+			continue
+		}
+		for _, match := range hrefPattern.FindAllStringSubmatch(string(content), -1) {
+			if strings.Contains(match[1], "base-task") {
+				t.Errorf("%s links %q, the Issue left out", name, match[1])
+			}
+			target := filepath.Join(dir, filepath.FromSlash(path.Join(path.Dir(name), match[1])))
+			if _, err := os.Stat(target); err != nil {
+				t.Errorf("%s links %q, which does not resolve: %v", name, match[1], err)
+			}
+		}
+	}
+	if depPage := string(files["issues/dep-task.html"]); !strings.Contains(depPage, "base-task (no such issue)") {
+		t.Errorf("dep-task's page does not print base-task as plain text:\n%s", depPage)
 	}
 }
