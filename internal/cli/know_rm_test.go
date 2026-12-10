@@ -373,3 +373,23 @@ func TestKnowRm_FileANoteRefNames_RemovesAndWarnsLikeCheck(t *testing.T) {
 		`.capcom/knowledge/fixture-refs.md: ref ".capcom/knowledge/testing-rules/git-fixtures.md": no such file or directory`,
 	})
 }
+
+func TestKnowRm_FileHeldUnderASecondName_RemovesBothNames(t *testing.T) {
+	root := newKnowStore(t)
+	secondName := knowledgePath(root, "testing-rules/release-flow.md")
+	if err := os.Link(knowledgePath(root, "release-flow.md"), secondName); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout := mustRun(t, root, "know", "rm", "release-flow")
+
+	if !strings.HasPrefix(stdout, "id: release-flow\npath: .capcom/knowledge/") {
+		t.Errorf("know rm stdout = %q", stdout)
+	}
+	if noteFileExists(t, root, "release-flow.md") || noteFileExists(t, root, "testing-rules/release-flow.md") {
+		t.Errorf("a name of release-flow is left")
+	}
+	if output, _, exitCode := runCLI(t, root, "know", "show", "release-flow"); exitCode != ExitNotFound {
+		t.Errorf("know show after rm = %d\n%s", exitCode, output)
+	}
+}

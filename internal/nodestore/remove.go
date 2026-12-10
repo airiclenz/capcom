@@ -46,8 +46,9 @@ func (e *DependentsError) Error() string {
 }
 
 // Remove deletes the node file of the node ref names (its id, one of its Aliases or a unique id
-// prefix) together with its own children directory when that is empty, then the parent's children
-// directory when the removal emptied it. The node's file is never parsed, so a node whose file
+// prefix), under every name it is held by (tree.Removal.LinkedCopies), together with its own
+// children directory when that is empty, then the parent's children directory when the removal
+// emptied it. The node's file is never parsed, so a node whose file
 // does not parse is removed like any other. Every other node's entries of the kind's reference
 // fields naming the node are dropped, those of a field that blocks a removal (an issue's deps)
 // only when shouldDropDeps; every file so rewritten whose frontmatter held a YAML comment is named
@@ -175,10 +176,12 @@ func (k *Kind[T]) removalApplyFailure(err error, removal *nodeRemoval) *FileErro
 }
 
 // removalPaths returns the files and directory removal's Apply changes: the files of the nodes
-// whose entries it drops, the children directory in every root that has one, and the node file.
+// whose entries it drops, the children directory in every root that has one, every other name of
+// the node file, and the node file.
 func removalPaths(removal *nodeRemoval) []string {
 	paths := slices.Clone(removal.rewritten)
 	paths = append(paths, removal.ChildrenDirs...)
+	paths = append(paths, removal.LinkedCopies...)
 	return append(paths, removal.Node.Path)
 }
 

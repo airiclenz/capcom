@@ -147,7 +147,13 @@ internal/index/refresh.go — newRefresher, refresher.warn; internal/index/index
 **Commit:** `feat(index): warn about a move stopped after its link`
 Depends on item 1.
 
-## 6. capcom rm removes both names of a linked pair
+## 6. capcom rm removes both names of a linked pair — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the linked copies are removed before the node file (after the node's empty children directories), so a removal stopped part-way leaves the node under its kept name; a copy at the node's own place in another root shares the node's children directories, one at another place has its own planned (refused when non-empty) and its directory cleaned up in each root it emptied, one cleanup per directory. The copy's children directories join Removal.ChildrenDirs; the copy paths are on the new exported field Removal.LinkedCopies.
+NOTES (2026-12-10): consequential edit — internal/tree/tree.go: made necessary by PlanRemove now reading LinkedCopies (the LinkedCopies doc comment named only check and the index refresh as callers that must not hide them).
+NOTES (2026-12-10): consequential edit — docs/site/concepts/issues.md: made necessary by capcom rm removing both names of a pair, which the passage on a stopped move now says.
+NOTES (2026-12-10): consequential edit — docs/site/reference/file-format.md: made necessary by capcom rm removing both names of a pair, which the capcom rm paragraph now says.
+NOTES (2026-12-10): internal/tree/tree_test.go (on the item's Files line) needed no change: the new tree tests all sit in remove_test.go. Added TestRemove_ClosedRootInUse_ApplyFailsOnTheSecondName_NamesIt to pin removalPaths naming the copy.
 
 **What:**
 Recast at the regression check (2026-12-10).

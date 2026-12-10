@@ -259,3 +259,117 @@ func TestRemovalApply_EmptyChildrenDirsInBothRoots_RemovesThemAndTheEmptiedMirro
 		t.Errorf("tree = %v, want %v", got, want)
 	}
 }
+
+// linkNode gives the file at the relative path from below dir the second name to, relative to
+// toDir, making to's parent directories.
+func linkNode(t *testing.T, dir string, from string, toDir string, to string) string {
+	t.Helper()
+	target := filepath.Join(toDir, filepath.FromSlash(to))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(dir, filepath.FromSlash(from)), target); err != nil {
+		t.Fatal(err)
+	}
+	return target
+}
+
+// countID counts the nodes of loaded with id id.
+func countID(loaded *tree.Tree, id string) int {
+	count := 0
+	for _, node := range loaded.Nodes() {
+		if node.ID == id {
+			count++
+		}
+	}
+	return count
+}
+
+func TestRemovalApply_FailsAfterRemovingTheLinkedCopy_LeavesOneFileUnderBothNames(t *testing.T) {
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "epic.md", "epic/story.md")
+	copyPath := linkNode(t, openRoot, "epic/story.md", closedRoot, "epic/story.md")
+	nodePath := filepath.Join(openRoot, "epic", "story.md")
+	removal, err := mustLoadRoots(t, openRoot, closedRoot).PlanRemove("story", issueKind)
+	if err != nil {
+		t.Fatalf("PlanRemove: %v", err)
+	}
+	tree.SetRemovalRemove(removal, func(path string) error {
+		if path == nodePath {
+			return errInjectedRemove
+		}
+		return os.Remove(path)
+	})
+
+	_, err = removal.Apply()
+
+	if !errors.Is(err, errInjectedRemove) {
+		t.Fatalf("Apply = %v, want the injected failure", err)
+	}
+	nodeInfo, nodeErr := os.Stat(nodePath)
+	copyInfo, copyErr := os.Stat(copyPath)
+	if nodeErr != nil || copyErr != nil || !os.SameFile(nodeInfo, copyInfo) {
+		t.Errorf("after the failed removal: %v, %v; want one file under both names", nodeErr, copyErr)
+	}
+	if count := countID(mustLoadRoots(t, openRoot, closedRoot), "story"); count != 1 {
+		t.Errorf("story loads %d times, want once", count)
+	}
+}
+
+// planRemoveOfMovedNote plans the removal of the Note kid in dir, held under two names, kid.md
+// and other/kid.md, as a stopped move leaves it, with the empty children directory of the name
+// the walk left out, or one holding a stray file when isStray; it returns the plan, the name left
+// out and the plan's error.
+func planRemoveOfMovedNote(t *testing.T, dir string, isStray bool) (*tree.Removal, string, error) {
+	t.Helper()
+	writeNodes(t, dir, "other.md", "kid.md")
+	linkNode(t, dir, "kid.md", dir, "other/kid.md")
+	copies := mustLoad(t, dir, nil).LinkedCopies()
+	if len(copies) != 1 {
+		t.Fatalf("LinkedCopies = %v, want one", copies)
+	}
+	copyPath := copies[0].Node.Path
+	childrenDir := tree.ChildrenDir(copyPath)
+	if err := os.Mkdir(childrenDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if isStray {
+		if err := os.WriteFile(filepath.Join(childrenDir, ".keep"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removal, err := mustLoad(t, dir, nil).PlanRemove("kid", noteKind)
+	return removal, copyPath, err
+}
+
+func TestRemovalApply_LinkedCopyAtAnotherPlace_RemovesBothNamesAndItsChildrenDir(t *testing.T) {
+	dir := t.TempDir()
+	removal, copyPath, err := planRemoveOfMovedNote(t, dir, false)
+	if err != nil {
+		t.Fatalf("PlanRemove: %v", err)
+	}
+
+	warnings, err := removal.Apply()
+
+	if err != nil || len(warnings) > 0 {
+		t.Fatalf("Apply = %v, %v", warnings, err)
+	}
+	if !reflect.DeepEqual(removal.LinkedCopies, []string{copyPath}) {
+		t.Errorf("LinkedCopies = %v, want [%s]", removal.LinkedCopies, copyPath)
+	}
+	want := map[string]string{"other.md": "x\n"}
+	if after := snapshotDir(t, dir); !reflect.DeepEqual(after, want) {
+		t.Errorf("tree after removal = %v, want %v", after, want)
+	}
+}
+
+func TestPlanRemove_LinkedCopysChildrenDirHoldsAFile_RefusedNamingTheDir(t *testing.T) {
+	dir := t.TempDir()
+
+	_, copyPath, err := planRemoveOfMovedNote(t, dir, true)
+
+	var refusal *tree.ChildrenDirError
+	if !errors.As(err, &refusal) || refusal.Dir != tree.ChildrenDir(copyPath) {
+		t.Errorf("PlanRemove = %v; want a *tree.ChildrenDirError naming %s", err, tree.ChildrenDir(copyPath))
+	}
+}

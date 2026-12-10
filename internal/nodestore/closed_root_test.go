@@ -471,3 +471,97 @@ func TestDirsLeft_Dirs_ListsEachAddedDirectoryInOrder(t *testing.T) {
 		t.Errorf("Dirs of none = %+v, want nil", got)
 	}
 }
+
+// linkedPairStore returns a store at the closed-root format holding epic and its child story in the
+// issues directory, story's file held under the same name in the closed issues' directory too, as
+// a move between the roots stopped after its link leaves it, and the path of that second name.
+func linkedPairStore(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	s := newClosedRootStore(t, map[string]string{"epic.md": plainIssue, "epic/story.md": plainIssue}, nil, nil)
+	copyPath := filepath.Join(s.IssuesClosedDir(), "epic", "story.md")
+	if err := os.MkdirAll(filepath.Dir(copyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(s.IssuesDir(), "epic", "story.md"), copyPath); err != nil {
+		t.Fatal(err)
+	}
+	return s, copyPath
+}
+
+// assertPairRemoved checks that the Remove of story from s's linked pair landed with no warning,
+// left neither name nor any directory below epic in either root, and that a fresh load has no story.
+func assertPairRemoved(t *testing.T, s *store.Store, removed Removed, err error) {
+	t.Helper()
+	if err != nil || len(removed.LeftInPlace) > 0 {
+		t.Fatalf("Remove = %+v, %v; want it removed with nothing left in place", removed, err)
+	}
+	for _, path := range []string{
+		filepath.Join(s.IssuesDir(), "epic"),
+		filepath.Join(s.IssuesClosedDir(), "epic"),
+	} {
+		if _, statErr := os.Lstat(path); !errors.Is(statErr, fs.ErrNotExist) {
+			t.Errorf("%s: %v; want it removed", path, statErr)
+		}
+	}
+	nodes, _, loadErr := Issues(s, nil).load()
+	if loadErr != nil {
+		t.Fatalf("load: %v", loadErr)
+	}
+	if node, isFound := nodes.Lookup("story"); isFound {
+		t.Errorf("a fresh load has story at %s; want it gone", node.Path)
+	}
+}
+
+func TestRemove_ClosedRootInUse_FileHeldUnderANameInEachRoot_RemovesBoth(t *testing.T) {
+	t.Parallel()
+	t.Run("both names there", func(t *testing.T) {
+		t.Parallel()
+		s, _ := linkedPairStore(t)
+
+		removed, _, err := Issues(s, nil).Remove("story", "", false)
+
+		assertPairRemoved(t, s, removed, err)
+	})
+	t.Run("the second name gone before the apply", func(t *testing.T) {
+		t.Parallel()
+		s, copyPath := linkedPairStore(t)
+		issues := Issues(s, nil)
+		issues.applyRemoval = func(removal *tree.Removal) ([]error, error) {
+			if err := os.Remove(copyPath); err != nil {
+				return nil, err
+			}
+			return removal.Apply()
+		}
+
+		removed, _, err := issues.Remove("story", "", false)
+
+		assertPairRemoved(t, s, removed, err)
+	})
+	t.Run("an empty children directory in the closed root", func(t *testing.T) {
+		t.Parallel()
+		s, copyPath := linkedPairStore(t)
+		if err := os.Mkdir(tree.ChildrenDir(copyPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		removed, _, err := Issues(s, nil).Remove("story", "", false)
+
+		assertPairRemoved(t, s, removed, err)
+	})
+}
+
+func TestRemove_ClosedRootInUse_ApplyFailsOnTheSecondName_NamesIt(t *testing.T) {
+	t.Parallel()
+	s, copyPath := linkedPairStore(t)
+	issues := Issues(s, nil)
+	issues.applyRemoval = func(*tree.Removal) ([]error, error) {
+		return nil, &fs.PathError{Op: "remove", Path: copyPath, Err: fs.ErrPermission}
+	}
+
+	_, _, err := issues.Remove("story", "", false)
+
+	var failure *FileError
+	if !errors.As(err, &failure) || failure.Path != ".capcom/issues-closed/epic/story.md" {
+		t.Errorf("err = %v, want a *FileError at .capcom/issues-closed/epic/story.md", err)
+	}
+}

@@ -537,3 +537,29 @@ func TestRm_FileANoteRefNames_RemovesAndWarnsLikeCheck(t *testing.T) {
 		`.capcom/knowledge/flow-refs.md: ref ".capcom/issues/release-flow.md#Ship": no such file or directory`,
 	})
 }
+
+func TestRm_FileHeldUnderASecondNameInTheClosedRoot_RemovesBothNames(t *testing.T) {
+	root := newRmStore(t)
+	openPath := filepath.Join(root, ".capcom", "issues", "renamed-issue.md")
+	closedPath := filepath.Join(root, ".capcom", "issues-closed", "renamed-issue.md")
+	if err := os.MkdirAll(filepath.Dir(closedPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(openPath, closedPath); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout := mustRun(t, root, "rm", "renamed-issue")
+
+	if stdout != "id: renamed-issue\npath: .capcom/issues/renamed-issue.md\n" {
+		t.Errorf("rm stdout = %q", stdout)
+	}
+	for _, path := range []string{openPath, closedPath} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("%s: Lstat err = %v, want it removed", path, err)
+		}
+	}
+	if output, _, exitCode := runCLI(t, root, "show", "renamed-issue"); exitCode != ExitNotFound {
+		t.Errorf("show after rm = %d\n%s", exitCode, output)
+	}
+}
