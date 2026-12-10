@@ -200,18 +200,6 @@ func (e bodyEdits) checkPairs() error {
 	)
 }
 
-// apply returns body with every replacement pair applied in order, each against the body the
-// pairs before it left, then every append in order (ops.EditBody). It fails, returning no body,
-// with the usage error of checkPairs when the pairs are uneven, and with the *ops.ReplacementError
-// of a pair whose old text is empty or does not occur exactly once, which writeFailure words, so a
-// failed edit writes nothing.
-func (e bodyEdits) apply(body string) (string, error) {
-	if err := e.checkPairs(); err != nil {
-		return "", err
-	}
-	return ops.EditBody(body, e.replacements(), e.appends)
-}
-
 // replacements returns the replacement pairs, each old text with the new text in its position;
 // checkPairs has already refused uneven pairs.
 func (e bodyEdits) replacements() []ops.Replacement {
