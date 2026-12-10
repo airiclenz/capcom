@@ -86,7 +86,7 @@ NOTES (2026-12-10): ADR 0022 refers to the ext map's record without a number ("h
 **Acceptance:** `capcom know show adr-0022 adr-0022-decision adr-0022-rejected`; `capcom check` reports no problems.
 **Commit:** `docs(decisions): record ADR 0022, the public Go API`
 
-## 2. Record ADR 0023: the ext map
+## 2. Record ADR 0023: the ext map — ✅ DONE (2026-12-10)
 
 **What:**
 **Goal:** a decision record `adr-0023` (with `-decision` and `-rejected` children) answers every question in `extension-field`'s body from the ratified ext calls, and a glossary Note `ext-map` under `glossary-structure` defines the term "ext map".

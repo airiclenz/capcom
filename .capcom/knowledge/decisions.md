@@ -31,3 +31,4 @@ The records:
 - `adr-0020`: capcom ships a base set of Notes embedded in the binary, and a seeded Note is the repository's own
 - `adr-0021`: Closed issues live in .capcom/issues-closed/ from store format 7, and capcom moves them on close, reopen, check and upgrade
 - `adr-0022`: The public Go API is one experimental facade package, store, with its own types, over the write path the CLI shares
+- `adr-0023`: An Issue carries an ext map of strings that capcom keeps, shows and sets but never interprets, from the store format after FormatClosedDir
