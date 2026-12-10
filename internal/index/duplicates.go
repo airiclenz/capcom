@@ -195,6 +195,7 @@ func (r *refresher) storeMembership(
 	if err != nil {
 		return err
 	}
+	r.verdictChanged = append(r.verdictChanged, changed...)
 	if err := r.updateNameVerdicts(nodes.kind, nameVerdictsOf(membership)); err != nil {
 		return err
 	}

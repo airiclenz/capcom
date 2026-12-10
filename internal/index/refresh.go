@@ -170,6 +170,7 @@ func (x *Index) readRefresh(
 	if report.Indexed, err = r.countIndexed(); err != nil {
 		return Report{}, false, x.databaseError(err)
 	}
+	report.foundGeneration, report.generation = generation, generation
 	return x.recordReport(report, r), true, nil
 }
 
@@ -191,9 +192,10 @@ func (x *Index) recordedAt(r *refresher, generation string) (map[string]recorded
 // writeRefresh brings the index up to date with the store in one IMMEDIATE transaction, taking the
 // write lock: it rebuilds every table when isForced or when the schema or configuration changed,
 // then walks the store under the lock and re-indexes only what changed since the files rows
-// recorded it, and renews the generation Stamps reports. The report it gives is recorded as the
-// one Report returns, and the files rows it committed are kept, with the new generation, for the
-// next refresh to compare with.
+// recorded it, and renews the generation Stamps reports. The report it gives names the generation
+// it found under the lock (none on a rebuild), the one it left and the files whose Stamp it may
+// have changed; it is recorded as the one Report returns, and the files rows it committed are
+// kept, with the new generation, for the next refresh to compare with.
 func (x *Index) writeRefresh(
 	ctx context.Context,
 	start time.Time,
@@ -218,6 +220,11 @@ func (x *Index) writeRefresh(
 	if err != nil {
 		return Report{}, x.databaseError(err)
 	}
+	if !report.rebuilt {
+		if report.foundGeneration, err = readGeneration(tx); err != nil {
+			return Report{}, x.databaseError(err)
+		}
+	}
 	r := x.newRefresher(ctx, tx, start)
 	found, err := walkStore(x.store, r)
 	if err != nil {
@@ -239,6 +246,8 @@ func (x *Index) writeRefresh(
 	if err != nil {
 		return Report{}, x.databaseError(err)
 	}
+	report.generation = generation
+	report.stampPaths = stampPaths(report.parsed, report.removed, r.verdictChanged)
 	if report.Indexed, err = r.countIndexed(); err != nil {
 		return Report{}, x.databaseError(err)
 	}
@@ -247,6 +256,14 @@ func (x *Index) writeRefresh(
 	}
 	x.kept = keptFiles{generation: generation, files: r.files}
 	return x.recordReport(report, r), nil
+}
+
+// stampPaths merges the paths of files a write refresh parsed again, dropped, or gave another
+// membership verdict into the path-ordered set Report keeps as stampPaths.
+func stampPaths(parsed, removed, verdictChanged []string) []string {
+	paths := slices.Concat(parsed, removed, verdictChanged)
+	slices.Sort(paths)
+	return slices.Compact(paths)
 }
 
 // recordReport gives report r's warnings, in path, line and message order, and records it as the
@@ -324,6 +341,9 @@ type refresher struct {
 	warnings []diagnose.Finding
 	// walkClaims are the names the files the walk left out claim, which replaceWalkClaims stores.
 	walkClaims []claim
+	// verdictChanged lists the files whose membership verdict storeMembership changed, in no
+	// order.
+	verdictChanged []string
 }
 
 // warn records a warning of kind about one file.

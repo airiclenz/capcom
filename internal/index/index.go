@@ -182,6 +182,15 @@ type Report struct {
 	// walkClaimsChanged is true when the names the files the walk leaves out claim differ from
 	// the ones the previous refresh stored.
 	walkClaimsChanged bool
+	// foundGeneration is the generation the refresh found the index at, read in the transaction
+	// it judged and wrote in: "" when it rebuilt every table or the index held none.
+	foundGeneration string
+	// generation is the generation the refresh left: foundGeneration when it wrote nothing.
+	generation string
+	// stampPaths lists, in path order, every file whose Stamp the refresh may have changed: the
+	// ones it parsed again or dropped, and the ones whose membership verdict it changed, which
+	// alone can flip a node row's excluded flag.
+	stampPaths []string
 	// Indexed is the number of issues every query sees once the refresh is done.
 	Indexed int
 	// Warnings are every file left out and every problem found, in path then line order. A
@@ -349,6 +358,7 @@ func (x *Index) Report() Report {
 	report := x.report
 	report.parsed = slices.Clone(report.parsed)
 	report.removed = slices.Clone(report.removed)
+	report.stampPaths = slices.Clone(report.stampPaths)
 	report.Warnings = slices.Clone(report.Warnings)
 	return report
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -45,20 +46,62 @@ func (x *Index) Stamps() (stamps Stamps, err error) {
 		if stamps.Generation, err = readGeneration(q); err != nil {
 			return err
 		}
-		if stamps.Issues, err = x.readStamps(q, issueNodes); err != nil {
+		if stamps.Issues, err = x.readStamps(q, issueNodes, ""); err != nil {
 			return err
 		}
-		stamps.Notes, err = x.readStamps(q, noteNodes)
+		stamps.Notes, err = x.readStamps(q, noteNodes, "")
 		return err
 	})
 	return stamps, err
 }
 
-// readStamps reads the Stamp of every node of nodes the queries see, by id.
-func (x *Index) readStamps(q querier, nodes nodeTable) (map[string]Stamp, error) {
+// StampsOf reads, in one read transaction, the part of Stamps the files at paths hold: the Stamp
+// of every Issue and Note the queries see whose file is at one of paths, relative to the working
+// tree root with forward slashes, with the generation they belong to. A path with no such Issue
+// or Note, gone or left out, adds nothing.
+func (x *Index) StampsOf(paths []string) (stamps Stamps, err error) {
+	encoded, err := json.Marshal(paths)
+	if err != nil {
+		return Stamps{}, fmt.Errorf("%s: read stamps: %w", Path(x.store), err)
+	}
+	const atPaths = ` AND node.path IN (SELECT value FROM json_each(?))`
+	err = x.snapshot(func(q querier) error {
+		if stamps.Generation, err = readGeneration(q); err != nil {
+			return err
+		}
+		if stamps.Issues, err = x.readStamps(q, issueNodes, atPaths, string(encoded)); err != nil {
+			return err
+		}
+		stamps.Notes, err = x.readStamps(q, noteNodes, atPaths, string(encoded))
+		return err
+	})
+	return stamps, err
+}
+
+// StampsChangedSince tells a caller that read the Stamps at generation since which of them the
+// refresh report describes can have changed. When that refresh found the index at since, paths
+// are the files whose Stamp it may have changed, so the Stamps read at since, with those
+// StampsOf(paths) gives in place of the ones at paths, are the Stamps at left, the generation it
+// left. isKnown is false when since is "", or when the refresh found the index at another
+// generation or rebuilt it: then any Stamp may differ from the ones read at since.
+func (report Report) StampsChangedSince(since string) (paths []string, left string, isKnown bool) {
+	if since == "" || report.foundGeneration != since {
+		return nil, "", false
+	}
+	return report.stampPaths, report.generation, true
+}
+
+// readStamps reads the Stamp of every node of nodes the queries see, by id, narrowed by
+// condition, a clause starting with AND over node, which args fill in.
+func (x *Index) readStamps(
+	q querier,
+	nodes nodeTable,
+	condition string,
+	args ...any,
+) (map[string]Stamp, error) {
 	rows, err := q.QueryContext(context.Background(), `SELECT node.id, files.path, files.etag
 		FROM `+nodes.table+` AS node JOIN files ON files.path = node.path
-		WHERE node.excluded = 0`)
+		WHERE node.excluded = 0`+condition, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%s: read %s stamps: %w", Path(x.store), nodes.kind, err)
 	}

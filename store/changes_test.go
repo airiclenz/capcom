@@ -193,6 +193,37 @@ func TestRefreshChanges_WriteThroughAnotherHandle_IsReportedToThisOne(t *testing
 	assertChanges(t, written, noChanges)
 }
 
+func TestRefreshChanges_OutsideWriteBetweenTwoOwnWrites_IsReportedOnce(t *testing.T) {
+	cases := map[string]func(t *testing.T, root string){
+		"through another handle": func(t *testing.T, root string) {
+			mustCreate(t, openStore(t, root), store.NewIssue{ID: "outside", Title: "Outside"})
+		},
+		"through a command's index": func(t *testing.T, root string) {
+			writeNode(t, root, ".capcom/issues/outside.md", openIssue("Outside", ""))
+			refreshAsACommand(t, root)
+		},
+	}
+	for name, writeOutside := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, handle := changesFixture(t)
+			mustCreate(t, handle, store.NewIssue{ID: "own", Title: "Own"})
+			writeOutside(t, root)
+			_, err := handle.CloseIssue(context.Background(), "keep-me", "done", store.CloseOptions{})
+			if err != nil {
+				t.Fatalf("CloseIssue: %v", err)
+			}
+
+			first := mustRefresh(t, handle)
+			second := mustRefresh(t, handle)
+
+			want := noChanges
+			want.Added = store.NodeIDs{Issues: []string{"outside"}, Notes: []string{}}
+			assertChanges(t, first, want)
+			assertChanges(t, second, noChanges)
+		})
+	}
+}
+
 func TestRefreshChanges_NodeCameAndWentBetweenCalls_NetsOut(t *testing.T) {
 	root, handle := changesFixture(t)
 	writeNode(t, root, ".capcom/issues/brief.md", openIssue("Brief", ""))

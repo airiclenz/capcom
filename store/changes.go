@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/airiclenz/capcom/internal/index"
@@ -55,7 +56,7 @@ const (
 // index and the outside changes found since its Refresh last returned. It is read and written
 // only while holding the root's mutex.
 type changeTracker struct {
-	// generation is the index's generation when the tracker last read its stamps.
+	// generation is the index's generation the stamps seen belong to.
 	generation string
 	issues     nodeTracker
 	notes      nodeTracker
@@ -98,22 +99,56 @@ func (c *changeTracker) observe(idx *index.Index) error {
 // nothing: the changes since are the handle's own. When that fails, the next observe takes the
 // baseline instead, so the handle's own changes are still never reported.
 func (c *changeTracker) rebaseline(idx *index.Index) {
-	stamps, err := refreshedStamps(idx)
-	if err != nil {
+	if err := c.takeRefreshed(idx); err != nil {
 		// The write this follows has landed; failing it for this would misreport it, so the
 		// baseline is taken on the next call, which reports the failure if it persists.
 		c.isBaselineDue = true
-		return
 	}
-	c.adopt(stamps)
 }
 
-// refreshedStamps brings the index up to date and reads its stamps.
-func refreshedStamps(idx *index.Index) (index.Stamps, error) {
+// takeRefreshed brings the index up to date and takes its stamps as seen: only the ones that
+// refresh changed when patch can, every one otherwise.
+func (c *changeTracker) takeRefreshed(idx *index.Index) error {
 	if _, err := idx.Refresh(); err != nil {
-		return index.Stamps{}, err
+		return err
 	}
-	return idx.Stamps()
+	isPatched, err := c.patch(idx)
+	if err != nil || isPatched {
+		return err
+	}
+	stamps, err := idx.Stamps()
+	if err != nil {
+		return err
+	}
+	c.adopt(stamps)
+	return nil
+}
+
+// patch takes as seen the stamps of the files the latest refresh of idx changed, reading only
+// those, when that refresh found the index at the generation the tracker last read and no
+// refresh wrote to it since; the stamps seen then become the index's at that refresh's
+// generation. isPatched is false, and nothing changed, when it cannot tell: another writer wrote
+// to the index since the tracker read it, or before it read the changed stamps back.
+func (c *changeTracker) patch(idx *index.Index) (isPatched bool, err error) {
+	if c.isBaselineDue {
+		return false, nil
+	}
+	paths, left, isKnown := idx.Report().StampsChangedSince(c.generation)
+	if !isKnown {
+		return false, nil
+	}
+	changed, err := idx.StampsOf(paths)
+	if err != nil || changed.Generation != left {
+		return false, err
+	}
+	isChangedPath := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		isChangedPath[path] = true
+	}
+	c.issues.patch(changed.Issues, isChangedPath)
+	c.notes.patch(changed.Notes, isChangedPath)
+	c.generation = left
+	return true, nil
 }
 
 // adopt takes stamps as what the tracker has seen, keeping the pending changes.
@@ -153,6 +188,21 @@ func (n *nodeTracker) observe(current map[string]index.Stamp) {
 		}
 	}
 	n.seen = current
+}
+
+// patch takes changed, the stamps the files at the paths isChangedPath marks hold now, as seen in
+// place of the stamps seen at those paths.
+func (n *nodeTracker) patch(changed map[string]index.Stamp, isChangedPath map[string]bool) {
+	if len(isChangedPath) == 0 {
+		return
+	}
+	maps.DeleteFunc(n.seen, func(_ string, stamp index.Stamp) bool {
+		return isChangedPath[stamp.Path]
+	})
+	if n.seen == nil {
+		n.seen = map[string]index.Stamp{}
+	}
+	maps.Copy(n.seen, changed)
 }
 
 // record folds one change of id into its pending change, so the pending change spans every

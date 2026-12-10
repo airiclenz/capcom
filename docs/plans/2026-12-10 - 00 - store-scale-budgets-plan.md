@@ -151,7 +151,15 @@ internal/index/refresh_test.go — TestRefresh_StoredFileVerdictDiffers_Rewrites
 **Acceptance:** `go vet ./internal/index/`; `GOMEMLIMIT=2GiB go test -count=1 -race ./internal/index/`; the scale benchmark's `cold-build` stays ≤ 10 s.
 **Commit:** `perf(index): write only changed membership rows and drop search rows by rowid`
 
-## 6. A handle's own write reads back only its own stamps
+## 6. A handle's own write reads back only its own stamps — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): re-derived from the assumption that refresh.go alone knows which excluded flags a refresh flips: since item 5, storeMembership in internal/index/duplicates.go decides them (updateFileVerdicts' changed paths), so it now appends those paths to a new refresher.verdictChanged field (one line in duplicates.go) that writeRefresh folds into the Report's stamp paths.
+
+NOTES (2026-12-10): Report's fields are unexported, so the store reads the new ones through one method, Report.StampsChangedSince(since) (paths, left, isKnown), instead of fields: isKnown only when since is non-empty and equals the generation the refresh found (write tx after ensureSchema, none on a rebuild; read tx when nothing was written). index.(*Index).StampsOf(paths) reads those paths' stamps and the generation in one snapshot; store.changeTracker.patch patches seen only when that generation equals the one the refresh left, else rebaseline falls back to Stamps().
+
+NOTES (2026-12-10): own create, close, rename (Move) and remove were already covered by TestRefreshChanges_OwnWrites_ReportsNothing; the new public test is TestRefreshChanges_OutsideWriteBetweenTwoOwnWrites_IsReportedOnce (another handle; a command's own Index). The internal fallback test sleeps into the next second once so the handle's own refresh provably writes nothing (racy-clean), as bench_test.go does.
+
+NOTES (2026-12-10): scale benchmark (create, close only, one run, 5x): create 1.85 s, close 827 ms, against 1.83 s and 862 ms after item 5: reading 10,000 stamps back was not where those two spend their time (items 7 and 9 own the rest).
 
 **What:**
 **Goal:** After a facade write, `changeTracker.rebaseline` reads the stamps of only the Issues and Notes the post-write refresh changed when no other writer changed the index since the tracker last saw it, and all stamps otherwise; `Refresh` reports exactly what it reports today in both cases. Depends on item 5.
