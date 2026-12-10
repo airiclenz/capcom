@@ -1,10 +1,12 @@
 ---
 title: A walk misses a reopen that creates the directory in the open root
-status: open
+status: done
 type: task
 priority: 3
 plan: 2026-12-10 - 00 - concurrent-move-followups-plan
 created: 2026-12-09T20:30:08Z
+closed: 2026-12-10T22:11:05Z
+reason: resolved by plan 2026-12-10 - 00 - concurrent-move-followups-plan (archived in 8e276db), item 1
 ---
 
 The walk re-lists the earlier roots' copies of a directory to catch a reopen that lands between

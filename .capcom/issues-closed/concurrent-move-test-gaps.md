@@ -1,10 +1,12 @@
 ---
 title: Pin the untested paths of the concurrent-move fix
-status: open
+status: done
 type: task
 priority: 4
 plan: 2026-12-10 - 00 - concurrent-move-followups-plan
 created: 2026-12-09T20:30:08Z
+closed: 2026-12-10T22:11:05Z
+reason: resolved by plan 2026-12-10 - 00 - concurrent-move-followups-plan (archived in 8e276db), item 2
 ---
 
 Two code paths from `concurrent-move-lstat` have no test that fails without them:
