@@ -1,9 +1,11 @@
 package check_test
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1391,5 +1393,35 @@ func TestRun_FileMovedDuringARetriedLoad_ReportsItsProblemAtTheNewPathOnly(t *te
 	want := []string{issuesClosed + "bad.md:2:frontmatter"}
 	if got := locations(t, problems); !reflect.DeepEqual(got, want) {
 		t.Errorf("problems = %v, want %v", got, want)
+	}
+}
+
+func TestRun_IssueFileUnreadable_FailsNamingTheFile(t *testing.T) {
+	root := newRepo(t)
+	writeFiles(t, root, map[string]string{
+		".capcom/config.yaml": closedRootConfig,
+		issues + "denied.md":  issueFile(""),
+		issues + "fine.md":    issueFile(""),
+	})
+	check.SetReadRegularFile(t, func(path string) ([]byte, error) {
+		if strings.HasSuffix(filepath.ToSlash(path), issues+"denied.md") {
+			return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrPermission}
+		}
+		return nodefile.ReadRegularFile(path)
+	})
+
+	problems, err := check.Run(openStore(t, root))
+
+	if err == nil {
+		t.Fatalf("Run: no error, problems %v", problems)
+	}
+	if want := issues + "denied.md: "; !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("Run error = %q, want it to start with %q", err, want)
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Run error = %v, want it to wrap fs.ErrPermission", err)
+	}
+	if len(problems) != 0 {
+		t.Errorf("problems = %v, want none", problems)
 	}
 }
