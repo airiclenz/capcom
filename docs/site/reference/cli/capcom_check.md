@@ -17,7 +17,7 @@ Each problem is listed as path:line: message, and any problem fails the command,
 
 A write made through a capcom command is already validated: one that leaves a problem check reports warns with check's own words for it. Run check after a hand edit of a store file, after a merge, and before committing hand-edited store files.
 
-At store format 7 closed issues live in .capcom/issues-closed/. Before it checks, check moves every issue a hand edit of its status left in the wrong root to the right one, rewriting the Note refs that name its file, and prints moved: <id> -> <path> for each.
+From store format 7 on closed issues live in .capcom/issues-closed/. Before it checks, check moves every issue a hand edit of its status left in the wrong root to the right one, rewriting the Note refs that name its file, and prints moved: <id> -> <path> for each.
 
 Moves alone exit 0. An id in both roots is a problem check leaves for you to resolve, but for one case.
 

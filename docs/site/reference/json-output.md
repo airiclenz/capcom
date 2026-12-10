@@ -156,7 +156,7 @@ In plain text each warning is a `warning:` line printed before the command's res
 `head` or `tail` pipeline neither hides nor splits it; `elsewhere:` lines and a partial result's
 failure come after the result.
 
-At store format 7, `capcom check` reports each Issue it moves to the right root as a warning,
+From store format 7 on, `capcom check` reports each Issue it moves to the right root as a warning,
 `moved: <id> -> <path>`, so its `data` stays the list of problems; a merge it resolves adds a
 `merged: <id> -> <path>` warning and a hint to stage and commit (see
 [Closed issues](file-format.md#closed-issues)). A command that moves an Issue between roots, such
