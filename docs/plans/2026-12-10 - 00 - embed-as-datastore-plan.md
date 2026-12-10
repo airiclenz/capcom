@@ -301,7 +301,12 @@ internal/index/notes.go — ResolveNote; internal/tree/ids.go — ValidateID
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./store`; `go doc -all ./store | grep -c internal/` prints 0.
 **Commit:** `feat(store): read issues and notes and resolve names`
 
-## 14. The public package reads lists, trees and search
+## 14. The public package reads lists, trees and search — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): lists, trees, dep walks and search hits carry new `IssueSummary`/`NoteSummary` types (the index's fields; no body, ext or etag, which only a file read gives) so the reads never open a file per Issue; `Next` alone reads its Issue in full and returns `(Issue, bool, error)`, false when nothing is Ready. Next takes `ReadyOptions` and ignores its Limit and IsNotReadyIncluded.
+NOTES (2026-12-10): `Search` runs both kinds in one call and returns `SearchResult` with each kind's hits and an every-word flag per kind (the commands' all/any match); excerpts are always included, every body read in one query. `Deps` mirrors `capcom dep list`'s deps section: the start's deps in file order, a dep naming no Issue as an `IsMissing` step, a second naming of one Issue as a repeat step. A negative `ReadyOptions.Limit` lists all (no error); an unknown `PlanFilter` fails.
+NOTES (2026-12-10): the "ready order matches capcom ready" test runs `cli.Run` (`ready --json --no-elsewhere`) in the store root with t.Chdir, not through internal/cli's runCLI harness, which an external store test cannot reach.
+NOTES (2026-12-10): consequential edit — store/doc.go: made necessary by the new reads (the package doc now names every read and points at the package example).
 
 **What:**
 **Goal:** `(*Store)` exports `Tree`, `Ready`, `Next`, `Deps`, `Dependents`, `Search` (Issues and Notes, with excerpts) and `KnowledgeTree`, each typed; the package doc carries a complete open-and-read example as a runnable `Example`.

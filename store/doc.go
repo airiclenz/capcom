@@ -19,8 +19,12 @@
 // two capcom commands can. The Tree lock is not consulted unless the handle was opened with
 // WithLockCheck.
 //
-// Every read brings the store's index under the git directory up to date with the files first, so
-// a hand edit, a merge or a git pull is seen by the next read without a call.
+// The reads return what the capcom commands show, as typed values: one Issue or Note in full
+// (Issue, Note), the Issue tree (Tree), the Ready Issues and the one to work on next (Ready,
+// Next), the dependencies and dependents of an Issue (Deps, Dependents), a search over Issues and
+// Notes with excerpts (Search) and the Knowledge tree (KnowledgeTree). The package example opens a
+// store and reads it. Every read brings the store's index under the git directory up to date with
+// the files first, so a hand edit, a merge or a git pull is seen by the next read without a call.
 //
 // The failures the package names are sentinel errors to match with errors.Is (ErrNotStoreRoot,
 // ErrFormatTooNew, ErrClosed, ErrNotFound and ErrInvalidID) and the *AmbiguousError to match with
