@@ -1,10 +1,12 @@
 ---
 title: A warm refresh at 10,000 Issues takes over its 300 ms budget
-status: open
+status: done
 type: task
 priority: 3
 plan: 2026-12-10 - 00 - store-scale-budgets-plan
 created: 2026-12-10T16:44:44Z
+closed: 2026-12-10T20:51:56Z
+reason: "Resolved by plan store-scale-budgets-plan (archived at 0d85914): warm refresh 133/131 ms, within 300 ms; Note store-layout-scale records it"
 ---
 
 `BenchmarkScale/warm-refresh` in `store/bench_test.go` measures `Refresh` on an untouched

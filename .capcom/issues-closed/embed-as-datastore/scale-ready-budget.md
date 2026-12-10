@@ -1,10 +1,12 @@
 ---
 title: Ready at 10,000 Issues takes over its 200 ms budget
-status: open
+status: done
 type: task
 priority: 3
 plan: 2026-12-10 - 00 - store-scale-budgets-plan
 created: 2026-12-10T16:44:44Z
+closed: 2026-12-10T20:51:56Z
+reason: "Resolved by plan store-scale-budgets-plan (archived at 0d85914): ready 176/178 ms, within 200 ms; Note store-layout-scale records it"
 ---
 
 `BenchmarkScale/ready` in `store/bench_test.go` measures `Ready` on a store of 10,000 Issues
