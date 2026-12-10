@@ -503,3 +503,127 @@ func TestHasComments(t *testing.T) {
 		})
 	}
 }
+
+// extKind is a kind with one mapping key, ext, for the Field.Map tests.
+var extKind = frontmatter.Kind{Noun: "an issue", Keys: []string{"title", "ext"}}
+
+// decodeMap decodes content of extKind and returns what Field.Map read from its ext key.
+func decodeMap(t *testing.T, content string) ([]frontmatter.MapEntry, error) {
+	t.Helper()
+	var entries []frontmatter.MapEntry
+	_, err := frontmatter.Decode(testPath, []byte(content), extKind, func(field frontmatter.Field) error {
+		if field.Key != "ext" {
+			return nil
+		}
+		var err error
+		entries, err = field.Map()
+		return err
+	})
+	return entries, err
+}
+
+func TestField_Map_ReadsEntriesInFileOrderWithLines(t *testing.T) {
+	content := "---\ntitle: T\next:\n  start: 2026-12-20\n  due: 2026-12-24\n  n: 5\n  q: \"a: b\"\n  e: \"\"\n---\n"
+
+	entries, err := decodeMap(t, content)
+	if err != nil {
+		t.Fatalf("Map: %v", err)
+	}
+
+	var got []string
+	for _, entry := range entries {
+		got = append(got, entry.Key+"="+entry.Value+"@"+strconv.Itoa(entry.Line))
+	}
+	want := []string{"start=2026-12-20@4", "due=2026-12-24@5", "n=5@6", "q=a: b@7", "e=@8"}
+	if !slices.Equal(got, want) {
+		t.Errorf("entries = %q, want %q", got, want)
+	}
+}
+
+func TestField_Map_EmptyReadsAsNil(t *testing.T) {
+	for _, content := range []string{"---\next:\n---\n", "---\next: {}\n---\n"} {
+		t.Run(content, func(t *testing.T) {
+			entries, err := decodeMap(t, content)
+
+			if err != nil || entries != nil {
+				t.Errorf("Map = %q, %v; want nil, nil", entries, err)
+			}
+		})
+	}
+}
+
+func TestField_Map_Failures_CiteTheLineToBlame(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "not a mapping",
+			content: "---\next: due\n---\n",
+			want:    testPath + ":2: ext: expected a mapping of keys to text",
+		},
+		{
+			name:    "a list",
+			content: "---\next: [a]\n---\n",
+			want:    testPath + ":2: ext: expected a mapping of keys to text",
+		},
+		{
+			name:    "nested mapping",
+			content: "---\next:\n  a: x\n  b:\n    c: d\n---\n",
+			want:    testPath + ":5: ext: b: expected text, not a list or a mapping",
+		},
+		{
+			name:    "nested list",
+			content: "---\next:\n  a: [x]\n---\n",
+			want:    testPath + ":3: ext: a: expected text, not a list or a mapping",
+		},
+		{
+			name:    "empty value",
+			content: "---\next:\n  a:\n---\n",
+			want:    testPath + `:3: ext: a: the value reads as null; write text, double-quoted as "" when empty`,
+		},
+		{
+			name:    "null value",
+			content: "---\next:\n  a: x\n  b: Null\n---\n",
+			want:    testPath + `:4: ext: b: the value reads as null; write text, double-quoted as "" when empty`,
+		},
+		{
+			name:    "repeated key",
+			content: "---\next:\n  a: x\n  b: y\n  a: z\n---\n",
+			want:    testPath + `:5: ext: duplicate key "a"`,
+		},
+		{
+			name:    "list key",
+			content: "---\next:\n  ? [a]\n  : x\n---\n",
+			want:    testPath + ":3: ext: every key must be text",
+		},
+		{
+			name:    "null key",
+			content: "---\next:\n  ~: x\n---\n",
+			want:    testPath + ":3: ext: every key must be text",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := decodeMap(t, tc.content)
+
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("Map error = %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestMapEntry_Errorf_CitesTheKeyLine(t *testing.T) {
+	entries, err := decodeMap(t, "---\ntitle: T\next:\n  a: x\n  b: y\n---\n")
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("Map = %q, %v", entries, err)
+	}
+
+	got := entries[1].Errorf("ext: %s is wrong", entries[1].Key).Error()
+
+	if want := testPath + ":5: ext: b is wrong"; got != want {
+		t.Errorf("Errorf = %q, want %q", got, want)
+	}
+}

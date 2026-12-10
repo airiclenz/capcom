@@ -22,6 +22,8 @@ var parseSeeds = []string{
 	"---\ntitle: \"a: b # c\"\nlabels: ['x y', \"z\"]\nreason: '  padded  '\n---\n",
 	"---\ntitle: a\x00b\x1b[31m\n---\n\x00\x1b\n",
 	"---\nstanding: false\npriority:\n---\n",
+	"---\next:\n  due: 2026-12-24\n  e: \"\"\n  n: \"Null\"\n  u: \"NULL\"\n  q: \"a: b\\nc\"\n---\n",
+	"---\next: {b: '~', a: 'null', c: 1.0}\n---\n",
 	"---\n---\n",
 }
 

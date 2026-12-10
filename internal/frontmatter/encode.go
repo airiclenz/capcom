@@ -2,6 +2,8 @@ package frontmatter
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -12,11 +14,11 @@ import (
 const tagString = "!!str"
 
 // Encoder writes one file in the canonical form of docs/site/reference/file-format.md: the opening
-// fence, one line per key in the order the caller writes them, the closing fence, then the body
-// byte for byte. Text and list entries are written plain where YAML reads them back as the same
-// text, and double-quoted on one line otherwise, so reading an encoded file and encoding it again
-// gives the same bytes. Every write leaves out an empty value; a value the kind always writes is
-// never empty. The zero Encoder is ready to use.
+// fence, one line per key in the order the caller writes them (a Map key also one line per entry),
+// the closing fence, then the body byte for byte. Text and list entries are written plain where
+// YAML reads them back as the same text, and double-quoted on one line otherwise, so reading an
+// encoded file and encoding it again gives the same bytes. Every write leaves out an empty value; a
+// value the kind always writes is never empty. The zero Encoder is ready to use.
 type Encoder struct {
 	fields strings.Builder
 }
@@ -51,6 +53,20 @@ func (e *Encoder) Raw(key string, value string) {
 	fmt.Fprintf(&e.fields, "%s: %s\n", key, value)
 }
 
+// Map writes key with the entries as a block mapping, one entry per line indented two spaces,
+// sorted by key. A key and a value are each written plain when a plain scalar reads back as the
+// same text, whatever type YAML gives it (`due: 2026-12-24` stays unquoted), and double-quoted
+// otherwise, as is every value YAML would read as null. No entries write nothing.
+func (e *Encoder) Map(key string, entries map[string]string) {
+	if len(entries) == 0 {
+		return
+	}
+	fmt.Fprintf(&e.fields, "%s:\n", key)
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		fmt.Fprintf(&e.fields, "  %s: %s\n", mapScalar(name), mapScalar(entries[name]))
+	}
+}
+
 // File returns the whole file: the frontmatter fenced by `---` lines, then body byte for byte.
 func (e *Encoder) File(body string) []byte {
 	var out strings.Builder
@@ -70,11 +86,30 @@ func scalar(value string, isFlowEntry bool) string {
 	return doubleQuoted(value)
 }
 
+// mapScalar renders a key or a value of a Map entry: plain when YAML reads the plain scalar back
+// as the same text, whatever its type, and not as null; double-quoted otherwise.
+func mapScalar(value string) string {
+	parsed, isParsed := plainProbe(value, false)
+	if isParsed && parsed.Tag != tagNull {
+		return value
+	}
+	return doubleQuoted(value)
+}
+
 // isPlainSafe reports whether value, written unquoted, parses back as exactly the same string.
 // It asks the YAML parser itself, so every indicator, comment, number and keyword is covered.
 func isPlainSafe(value string, isFlowEntry bool) bool {
+	parsed, isParsed := plainProbe(value, isFlowEntry)
+	return isParsed && parsed.Tag == tagString
+}
+
+// plainProbe parses value written unquoted, in the context it is written in (a mapping value or a
+// flow-list entry), and returns the scalar YAML reads, with true when it is a plain scalar whose
+// text is exactly value, whatever type YAML resolves it to. An empty value or one holding a rune
+// that needs escaping is never plain.
+func plainProbe(value string, isFlowEntry bool) (*yaml.Node, bool) {
 	if value == "" || strings.IndexFunc(value, needsEscape) >= 0 {
-		return false
+		return nil, false
 	}
 	probe := "k: " + value
 	if isFlowEntry {
@@ -82,21 +117,21 @@ func isPlainSafe(value string, isFlowEntry bool) bool {
 	}
 	var document yaml.Node
 	if yaml.Unmarshal([]byte(probe), &document) != nil || len(document.Content) != 1 {
-		return false
+		return nil, false
 	}
 	mapping := document.Content[0]
 	if mapping.Kind != yaml.MappingNode || len(mapping.Content) != 2 {
-		return false
+		return nil, false
 	}
 	parsed := mapping.Content[1]
 	if isFlowEntry {
 		if parsed.Kind != yaml.SequenceNode || len(parsed.Content) != 1 {
-			return false
+			return nil, false
 		}
 		parsed = parsed.Content[0]
 	}
-	return parsed.Kind == yaml.ScalarNode && parsed.Style == 0 && parsed.Tag == tagString &&
-		parsed.Value == value
+	isPlain := parsed.Kind == yaml.ScalarNode && parsed.Style == 0 && parsed.Value == value
+	return parsed, isPlain
 }
 
 // needsEscape reports a rune a YAML double-quoted scalar must escape: control characters, the

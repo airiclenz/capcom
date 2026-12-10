@@ -186,7 +186,12 @@ internal/gitx/gitx_test.go — setHermeticGitEnv, newRepo
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/gitx`
 **Commit:** `feat(gitx): add a switch that isolates git from location variables`
 
-## 8. Issue files parse and write an ext map
+## 8. Issue files parse and write an ext map — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): frontmatter gains Field.Map (returns []MapEntry with per-key lines and an Errorf citing the key line) and Encoder.Map; isPlainSafe's probe is extracted into plainProbe so the map's own plain rule (any tag except !!null) shares it. Keys go through the same plain-or-quoted rule as values, so an unvalidated in-memory key never writes broken YAML.
+NOTES (2026-12-10): Parse refuses every ext rule (shape in Field.Map; key pattern, > 64 keys at the 65th key's line, > 1 KiB value in issue.ext); Validate re-checks key pattern, count and value size for an Issue built in memory, citing the ext line; exported bounds issue.MaxExtKeys and issue.MaxExtValueBytes.
+NOTES (2026-12-10): consequential edit — internal/issue/validate_test.go: made necessary by the new ext checks in Validate (internal/issue/validate.go), which need tests.
+NOTES (2026-12-10): an empty `ext:` or `ext: {}` reads as nil and is dropped on write; `key: ""` is a legal empty value, written `""`.
 
 **What:**
 Recast at the regression check (2026-12-10).

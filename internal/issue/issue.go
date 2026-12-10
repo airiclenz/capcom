@@ -18,6 +18,12 @@ const (
 	DefaultPriority = 2
 )
 
+// Bounds of the ext map (ADR 0023): the most keys it holds and the most bytes a value holds.
+const (
+	MaxExtKeys       = 64
+	MaxExtValueBytes = 1024
+)
+
 // Frontmatter keys, in the order Serialize writes them.
 const (
 	keyTitle    = "title"
@@ -33,6 +39,7 @@ const (
 	keyCreated  = "created"
 	keyClosed   = "closed"
 	keyReason   = "reason"
+	keyExt      = "ext"
 )
 
 // Issue is one parsed issue file. Its id is the file name and is never stored in the file. Empty
@@ -64,6 +71,11 @@ type Issue struct {
 	Closed time.Time
 	// Reason says why the issue was closed.
 	Reason string
+	// Ext is the ext map (ADR 0023): text another program keeps on the issue, which capcom
+	// stores, validates and writes back but never interprets. Its keys match [a-z0-9][a-z0-9_-]*;
+	// it holds at most MaxExtKeys keys and a value at most MaxExtValueBytes bytes. Nil when the
+	// file has none.
+	Ext map[string]string
 	// Body is the markdown after the frontmatter, byte for byte (LF line endings), with the
 	// `## Acceptance` and `## Log` sections by convention.
 	Body string
@@ -100,6 +112,12 @@ func (i Issue) PlanLine() int {
 // from, or 0 when the file has none or the Issue was built in memory.
 func (i Issue) StandingLine() int {
 	return i.lines[keyStanding]
+}
+
+// ExtLine returns the 1-based line of the ext key in the file the Issue was parsed from, or 0
+// when the file has none or the Issue was built in memory.
+func (i Issue) ExtLine() int {
+	return i.lines[keyExt]
 }
 
 // AliasesLine returns the 1-based line of the aliases key in the file the Issue was parsed from,

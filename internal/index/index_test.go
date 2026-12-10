@@ -1030,7 +1030,7 @@ func TestRefresh_FileProblems_PinKindsAndWording(t *testing.T) {
 			Path: dir + "unknown-key.md",
 			Line: 7,
 			Message: `unknown key "estimate"; an issue has title, status, type, priority, labels, deps, ` +
-				"related, plan, standing, aliases, created, closed and reason",
+				"related, plan, standing, aliases, created, closed, reason and ext",
 		},
 	}
 	if !slices.Equal(report.Warnings, want) {

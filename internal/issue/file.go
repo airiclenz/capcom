@@ -50,6 +50,16 @@ var issueSchema = frontmatter.NewSchema(
 	timeField(keyCreated, func(issue *Issue) *time.Time { return &issue.Created }),
 	timeField(keyClosed, func(issue *Issue) *time.Time { return &issue.Closed }),
 	frontmatter.Text(keyReason, func(issue *Issue) *string { return &issue.Reason }),
+	frontmatter.Raw(
+		keyExt,
+		func(value frontmatter.Field, issue *Issue) (err error) {
+			issue.Ext, err = ext(value)
+			return err
+		},
+		func(issue Issue, out *frontmatter.Encoder) {
+			out.Map(keyExt, issue.Ext)
+		},
+	),
 )
 
 // timeField is a timestamp key held in the Issue field at returns, written in RFC3339 UTC and left
@@ -90,10 +100,12 @@ func Parse(path string, data []byte) (Issue, error) {
 }
 
 // Serialize writes the issue in the canonical form: the frontmatter keys in the fixed order title,
-// status, type, priority, labels, deps, related, plan, standing, aliases, created, closed, reason;
-// empty fields and a false standing left out, except priority, which is always written; lists in
-// flow style; timestamps in RFC3339 UTC; text plain where YAML reads it back unchanged and
-// double-quoted otherwise; then the body verbatim.
+// status, type, priority, labels, deps, related, plan, standing, aliases, created, closed, reason,
+// ext; empty fields and a false standing left out, except priority, which is always written; lists
+// in flow style; timestamps in RFC3339 UTC; text plain where YAML reads it back unchanged and
+// double-quoted otherwise; the ext map in block style, sorted one key per line, each key and value
+// plain where YAML reads it back as the same text and not as null, double-quoted otherwise; then
+// the body verbatim.
 func (i Issue) Serialize() []byte {
 	return issueSchema.Encode(i, i.Body)
 }
@@ -127,6 +139,27 @@ func standing(value frontmatter.Field) (bool, error) {
 		return false, nil
 	}
 	return false, value.Errorf("%s: expected %s or %s", keyStanding, standingTrue, standingFalse)
+}
+
+// ext reads the ext map; an empty value or mapping reads as nil. Besides what Field.Map refuses, it
+// refuses more than MaxExtKeys keys, citing the first key past the bound, and a key outside the
+// pattern or a value over MaxExtValueBytes, citing that key.
+func ext(value frontmatter.Field) (map[string]string, error) {
+	entries, err := value.Map()
+	if err != nil || len(entries) == 0 {
+		return nil, err
+	}
+	if len(entries) > MaxExtKeys {
+		return nil, entries[MaxExtKeys].Errorf(extCountProblem, keyExt, len(entries), MaxExtKeys)
+	}
+	result := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		if problem := extEntryProblem(entry.Key, entry.Value); problem != "" {
+			return nil, entry.Errorf("%s", problem)
+		}
+		result[entry.Key] = entry.Value
+	}
+	return result, nil
 }
 
 // The years an RFC3339 timestamp can spell in four digits, the range a timestamp must keep in UTC

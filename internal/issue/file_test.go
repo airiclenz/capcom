@@ -3,6 +3,8 @@ package issue_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,7 +20,7 @@ const testPath = ".capcom/issues/login-timeout-race.md"
 
 // issueKeysHint is the hint an unknown key's message ends with, naming every key an issue knows.
 const issueKeysHint = "; an issue has title, status, type, priority, labels, deps, related, plan, " +
-	"standing, aliases, created, closed and reason"
+	"standing, aliases, created, closed, reason and ext"
 
 func readGolden(t *testing.T, name string) []byte {
 	t.Helper()
@@ -454,5 +456,158 @@ func TestSerialize_EmptyIssue_WritesPriorityOnly(t *testing.T) {
 
 	if serialized != "---\npriority: 0\n---\n" {
 		t.Errorf("Serialize = %q, want only the always-written priority", serialized)
+	}
+}
+
+func TestParseSerialize_Ext_RoundTripsByteForByte(t *testing.T) {
+	content := "---\ntitle: T\npriority: 2\nreason: done\next:\n" +
+		"  due: 2026-12-24\n" +
+		"  e: \"\"\n" +
+		"  n1: \"Null\"\n" +
+		"  n2: \"NULL\"\n" +
+		"  nl: \"two\\nlines\"\n" +
+		"  q: \"a: b\"\n" +
+		"  recur: FREQ=WEEKLY;BYDAY=MO\n" +
+		"---\nbody\n"
+
+	parsed := mustParse(t, []byte(content))
+
+	want := map[string]string{
+		"due": "2026-12-24", "e": "", "n1": "Null", "n2": "NULL", "nl": "two\nlines", "q": "a: b",
+		"recur": "FREQ=WEEKLY;BYDAY=MO",
+	}
+	if !maps.Equal(parsed.Ext, want) {
+		t.Errorf("Ext = %q, want %q", parsed.Ext, want)
+	}
+	if got := string(parsed.Serialize()); got != content {
+		t.Errorf("Serialize = %q\nwant %q", got, content)
+	}
+}
+
+func TestParse_Ext_NonCanonical_SerializesSortedAndPlain(t *testing.T) {
+	content := "---\ntitle: T\next: {start: '2026-12-20', due: \"2026-12-24\"}\n---\n"
+
+	got := string(mustParse(t, []byte(content)).Serialize())
+
+	want := "---\ntitle: T\npriority: 2\next:\n  due: 2026-12-24\n  start: 2026-12-20\n---\n"
+	if got != want {
+		t.Errorf("Serialize = %q\nwant %q", got, want)
+	}
+}
+
+func TestParse_Ext_EmptyReadsAsNilAndIsDroppedOnWrite(t *testing.T) {
+	for _, content := range []string{"---\ntitle: T\next:\n---\n", "---\ntitle: T\next: {}\n---\n"} {
+		t.Run(content, func(t *testing.T) {
+			parsed := mustParse(t, []byte(content))
+
+			if parsed.Ext != nil {
+				t.Errorf("Ext = %q, want nil", parsed.Ext)
+			}
+			if got := string(parsed.Serialize()); got != "---\ntitle: T\npriority: 2\n---\n" {
+				t.Errorf("Serialize = %q, want no ext key", got)
+			}
+		})
+	}
+}
+
+func TestSerialize_Ext_WritesAfterReason(t *testing.T) {
+	original := issue.Issue{Title: "T", Reason: "done", Ext: map[string]string{"due": "2026-12-24"}}
+
+	got := string(original.Serialize())
+
+	if want := "---\ntitle: T\npriority: 0\nreason: done\next:\n  due: 2026-12-24\n---\n"; got != want {
+		t.Errorf("Serialize = %q\nwant %q", got, want)
+	}
+}
+
+func TestParse_Ext_Failures_CiteFileLine(t *testing.T) {
+	var tooMany strings.Builder
+	tooMany.WriteString("---\ntitle: T\next:\n")
+	for index := range issue.MaxExtKeys + 1 {
+		fmt.Fprintf(&tooMany, "  k%02d: v\n", index)
+	}
+	tooMany.WriteString("---\n")
+	cases := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "bad key",
+			content: "---\ntitle: T\next:\n  due: x\n  Due: y\n---\n",
+			want:    testPath + `:5: ext: key "Due" must match [a-z0-9][a-z0-9_-]*`,
+		},
+		{
+			name:    "key starting with a dash",
+			content: "---\next:\n  -x: y\n---\n",
+			want:    testPath + `:3: ext: key "-x" must match [a-z0-9][a-z0-9_-]*`,
+		},
+		{
+			name:    "nested value",
+			content: "---\next:\n  due:\n    at: x\n---\n",
+			want:    testPath + ":4: ext: due: expected text, not a list or a mapping",
+		},
+		{
+			name:    "null value",
+			content: "---\next:\n  due: null\n---\n",
+			want:    testPath + `:3: ext: due: the value reads as null; write text, double-quoted as "" when empty`,
+		},
+		{
+			name:    "repeated ext key",
+			content: "---\next:\n  due: x\n  due: y\n---\n",
+			want:    testPath + `:4: ext: duplicate key "due"`,
+		},
+		{
+			name:    "not a mapping",
+			content: "---\next: [due]\n---\n",
+			want:    testPath + ":2: ext: expected a mapping of keys to text",
+		},
+		{
+			name:    "too many keys",
+			content: tooMany.String(),
+			want:    testPath + ":68: ext: 65 keys; at most 64 are allowed",
+		},
+		{
+			name:    "value too long",
+			content: "---\next:\n  a: x\n  big: " + strings.Repeat("x", issue.MaxExtValueBytes+1) + "\n---\n",
+			want:    testPath + ":4: ext: big: the value is 1025 bytes; at most 1024 are allowed",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := issue.Parse(testPath, []byte(tc.content))
+
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("Parse error = %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestParse_Ext_AtTheBounds_IsAccepted(t *testing.T) {
+	var content strings.Builder
+	content.WriteString("---\next:\n")
+	for index := range issue.MaxExtKeys - 1 {
+		fmt.Fprintf(&content, "  k%02d: v\n", index)
+	}
+	content.WriteString("  long: " + strings.Repeat("x", issue.MaxExtValueBytes) + "\n---\n")
+
+	parsed := mustParse(t, []byte(content.String()))
+
+	if len(parsed.Ext) != issue.MaxExtKeys {
+		t.Errorf("Ext holds %d keys, want %d", len(parsed.Ext), issue.MaxExtKeys)
+	}
+}
+
+func TestExtLine(t *testing.T) {
+	parsed := mustParse(t, []byte("---\ntitle: T\nreason: r\next:\n  due: x\n---\n"))
+	if got := parsed.ExtLine(); got != 4 {
+		t.Errorf("ExtLine = %d, want 4", got)
+	}
+	if got := mustParse(t, []byte("---\ntitle: T\n---\n")).ExtLine(); got != 0 {
+		t.Errorf("ExtLine without ext = %d, want 0", got)
+	}
+	if got := (issue.Issue{Ext: map[string]string{"due": "x"}}).ExtLine(); got != 0 {
+		t.Errorf("ExtLine in memory = %d, want 0", got)
 	}
 }

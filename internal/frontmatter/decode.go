@@ -241,6 +241,78 @@ func (f Field) List() (entries []string, lines []int, err error) {
 	return entries, lines, nil
 }
 
+// MapEntry is one key of a mapping value, as Field.Map reads it: the key, its text and the file
+// line of the key.
+type MapEntry struct {
+	// Key is the entry's key.
+	Key string
+	// Value is the entry's text, exactly as the file spells it, whatever YAML type it reads as:
+	// `due: 2026-12-24` gives "2026-12-24".
+	Value string
+	// Line is the 1-based line of the key in the file.
+	Line int
+
+	path string
+}
+
+// Errorf returns an *Error citing the line of the entry's key, with the message format and args
+// give. A kind's callback reports an entry it refuses with it.
+func (e MapEntry) Errorf(format string, args ...any) *Error {
+	return &Error{Path: e.path, Line: e.Line, Message: fmt.Sprintf(format, args...)}
+}
+
+// Map reads a flat mapping of text keys to text values, block or flow style, its entries in file
+// order; an empty value or an empty mapping reads as nil. It fails on a value that is not a
+// mapping, on a key that is not text, on a repeated key (cited at the second, like a repeated
+// frontmatter key), on a value that is a list or a mapping, and on a value YAML reads as null
+// (empty, `~`, `null`), each citing the line of the entry to blame.
+func (f Field) Map() ([]MapEntry, error) {
+	if f.IsEmpty() {
+		return nil, nil
+	}
+	if f.value.Kind != yaml.MappingNode {
+		return nil, f.Errorf("%s: expected a mapping of keys to text", f.Key)
+	}
+	if len(f.value.Content) == 0 {
+		return nil, nil
+	}
+	entries := make([]MapEntry, 0, len(f.value.Content)/2)
+	seen := make(map[string]bool, len(f.value.Content)/2)
+	for index := 0; index+1 < len(f.value.Content); index += 2 {
+		key, value := f.value.Content[index], f.value.Content[index+1]
+		switch {
+		case key.Kind != yaml.ScalarNode || isNull(key):
+			return nil, errorAt(f.path, key, "%s: every key must be text", f.Key)
+		case seen[key.Value]:
+			return nil, errorAt(f.path, key, "%s: duplicate key %q", f.Key, key.Value)
+		case value.Kind != yaml.ScalarNode:
+			return nil, errorAt(
+				f.path,
+				value,
+				"%s: %s: expected text, not a list or a mapping",
+				f.Key,
+				key.Value,
+			)
+		case isNull(value):
+			return nil, errorAt(
+				f.path,
+				value,
+				"%s: %s: the value reads as null; write text, double-quoted as \"\" when empty",
+				f.Key,
+				key.Value,
+			)
+		}
+		seen[key.Value] = true
+		entries = append(entries, MapEntry{
+			Key:   key.Value,
+			Value: value.Value,
+			Line:  key.Line + frontmatterLineOffset,
+			path:  f.path,
+		})
+	}
+	return entries, nil
+}
+
 // errorAt returns an *Error at the file line of node.
 func errorAt(path string, node *yaml.Node, format string, args ...any) *Error {
 	return &Error{

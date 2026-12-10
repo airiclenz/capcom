@@ -1,6 +1,8 @@
 package issue_test
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,5 +159,39 @@ func TestValidate_MissingStatus_IsRequired(t *testing.T) {
 	want := testPath + ": status is required; use one of [open active parked done dropped]"
 	if len(problems) != 1 || problems[0] != want {
 		t.Errorf("Validate = %q, want [%s]", problems, want)
+	}
+}
+
+func TestValidate_Ext_InMemory_ReportsEveryProblem(t *testing.T) {
+	inMemory := validIssue()
+	inMemory.Ext = map[string]string{
+		"due":   "2026-12-24",
+		"Bad":   "x",
+		"big":   strings.Repeat("x", issue.MaxExtValueBytes+1),
+		"empty": "",
+	}
+
+	got := problemStrings(issue.Validate("x.md", inMemory, config.Default()))
+
+	want := []string{
+		`x.md: ext: key "Bad" must match [a-z0-9][a-z0-9_-]*`,
+		"x.md: ext: big: the value is 1025 bytes; at most 1024 are allowed",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Validate = %q\nwant %q", got, want)
+	}
+}
+
+func TestValidate_Ext_TooManyKeys_IsReported(t *testing.T) {
+	inMemory := validIssue()
+	inMemory.Ext = map[string]string{}
+	for index := range issue.MaxExtKeys + 1 {
+		inMemory.Ext[fmt.Sprintf("k%02d", index)] = "v"
+	}
+
+	got := problemStrings(issue.Validate("x.md", inMemory, config.Default()))
+
+	if want := []string{"x.md: ext: 65 keys; at most 64 are allowed"}; !slices.Equal(got, want) {
+		t.Errorf("Validate = %q, want %q", got, want)
 	}
 }

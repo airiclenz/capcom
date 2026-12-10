@@ -132,3 +132,106 @@ func TestEncoder_EmptyValues_AreLeftOut(t *testing.T) {
 		t.Errorf("File = %q, want an empty frontmatter", file)
 	}
 }
+
+// encodeMap writes entries as the ext key and returns the file.
+func encodeMap(entries map[string]string) []byte {
+	var encoder frontmatter.Encoder
+	encoder.Map("ext", entries)
+	return encoder.File("")
+}
+
+// decodeMapEntries reads the ext key of data back into a map.
+func decodeMapEntries(t *testing.T, data []byte) map[string]string {
+	t.Helper()
+	kind := frontmatter.Kind{Noun: "an issue", Keys: []string{"ext"}}
+	var got map[string]string
+	_, err := frontmatter.Decode(testPath, data, kind, func(field frontmatter.Field) error {
+		entries, err := field.Map()
+		if err != nil {
+			return err
+		}
+		got = map[string]string{}
+		for _, entry := range entries {
+			got[entry.Key] = entry.Value
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Decode: %v\n%s", err, data)
+	}
+	return got
+}
+
+func TestEncoder_Map_WritesSortedBlockOneKeyPerLine(t *testing.T) {
+	entries := map[string]string{
+		"start": "2026-12-20",
+		"due":   "2026-12-24",
+		"recur": "FREQ=WEEKLY;BYDAY=MO",
+		"count": "5",
+		"flag":  "true",
+	}
+
+	got := string(encodeMap(entries))
+
+	want := "---\next:\n  count: 5\n  due: 2026-12-24\n  flag: true\n  recur: FREQ=WEEKLY;BYDAY=MO\n" +
+		"  start: 2026-12-20\n---\n"
+	if got != want {
+		t.Errorf("Map wrote:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestEncoder_Map_NullAndUnsafeValues_AreDoubleQuoted(t *testing.T) {
+	cases := map[string]string{
+		"":            `""`,
+		"~":           `"~"`,
+		"null":        `"null"`,
+		"Null":        `"Null"`,
+		"NULL":        `"NULL"`,
+		"a: b":        `"a: b"`,
+		"a #b":        `"a #b"`,
+		" leading":    `" leading"`,
+		"trailing ":   `"trailing "`,
+		"multi\nline": `"multi\nline"`,
+	}
+	for value, want := range cases {
+		t.Run(value, func(t *testing.T) {
+			got := string(encodeMap(map[string]string{"k": value}))
+
+			if line := "\n  k: " + want + "\n"; !strings.Contains(got, line) {
+				t.Errorf("Map wrote:\n%s\nwant the line %q", got, line)
+			}
+		})
+	}
+}
+
+func TestEncoder_Map_TrickyValues_RoundTrip(t *testing.T) {
+	values := []string{
+		"", "~", "null", "Null", "NULL", "123", "1.5", "0x1F", "true", "yes", "2026-12-24",
+		"2026-12-24T09:30:00Z", "a: b", "a:b", "a #b", "#x", "- x", "-x", "? x", "&anchor", "*alias",
+		"!tag", "%x", "@x", "`x`", "'quoted'", `"quoted"`, `back\slash`, " leading", "trailing ",
+		"multi\nline", "tab\there", "[x]", "{x}", "x, y", "<<", "---", "|", ">", "ünïcode ✓",
+	}
+	for _, value := range values {
+		t.Run(value, func(t *testing.T) {
+			entries := map[string]string{"k": value, "z": "end"}
+
+			serialized := encodeMap(entries)
+			parsed := decodeMapEntries(t, serialized)
+
+			if parsed["k"] != value || parsed["z"] != "end" || len(parsed) != 2 {
+				t.Errorf("round trip of %q gave %q from:\n%s", value, parsed, serialized)
+			}
+			if again := encodeMap(parsed); !bytes.Equal(again, serialized) {
+				t.Errorf("second encoding differs:\n%s\nvs\n%s", again, serialized)
+			}
+		})
+	}
+}
+
+func TestEncoder_Map_NoEntries_WritesNothing(t *testing.T) {
+	for _, entries := range []map[string]string{nil, {}} {
+		if got := string(encodeMap(entries)); got != "---\n---\n" {
+			t.Errorf("Map(%v) wrote %q, want nothing", entries, got)
+		}
+	}
+}
