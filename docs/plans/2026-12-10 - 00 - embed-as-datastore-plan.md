@@ -401,7 +401,11 @@ internal/nodestore — Kind.CommitFailure
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./store ./internal/batch`
 **Commit:** `feat(store): run a batch of issue writes, all or none`
 
-## 19. Prove the public package safe for concurrent use
+## 19. Prove the public package safe for concurrent use — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): no race found and no facade fix needed; the mixed test fails ("id not found") when writeOnRoot skips the refresh before a write, so it guards item 15/18's write-path refresh.
+NOTES (2026-12-10): the conflict test races an Update and an AppendLog with one etag over two handles, 10 rounds, rather than two Updates.
+NOTES (2026-12-10): the mixed test takes about 57 s under -race on the Pi 5 (3.4 s without).
 
 **What:**
 **Goal:** the package doc's concurrency section names what is safe (every `*Store` method, many handles per root) and what is not (a CLI process writing the same store keeps today's guarantees); a test running parallel reads and writes on one root under `-race` finds no race and no lost write, and two writes with the same etag end in one success and one `ErrConflict`.

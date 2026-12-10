@@ -12,12 +12,17 @@
 // a store, the git commands this package runs ignore the git location variables (GIT_DIR,
 // GIT_WORK_TREE and the like) the program inherited, so git finds the repository from the root.
 //
-// Concurrency: a *Store is safe for use by many goroutines. Every handle a process opens on one
-// working tree root shares a single mutex, so the calls on that root run one at a time, in any
-// handle; a call waiting for the mutex gives up with the context's error when its context ends.
-// Nothing locks across processes: two processes writing one store can interleave their writes, as
-// two capcom commands can. The Tree lock is not consulted unless the handle was opened with
-// WithLockCheck.
+// Concurrency: every method of a *Store is safe for use by many goroutines, and a process may
+// open many handles on one working tree root. Every handle of one root shares a single mutex and
+// the root's index, so the calls on that root run one at a time, in any handle; a call waiting
+// for the mutex gives up with the context's error when its context ends. Every write, Apply's
+// included, brings the shared index up to date with the files under that mutex before it resolves
+// the names it was given, so a write right after another handle's close or move finds the Issue
+// as that write left it. Of two writes given the same if-match etag, one succeeds and the other
+// fails with a *ConflictError. Nothing locks across processes: a capcom command or another
+// process writing the same store keeps the guarantees two capcom commands give each other and no
+// more, so its writes can interleave with the package's. The Tree lock is not consulted unless
+// the handle was opened with WithLockCheck.
 //
 // The reads return what the capcom commands show, as typed values: one Issue or Note in full
 // (Issue, Note), the Issue tree (Tree), the Ready Issues and the one to work on next (Ready,
