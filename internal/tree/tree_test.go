@@ -955,6 +955,90 @@ func TestPathFor_Failures(t *testing.T) {
 	}
 }
 
+func TestNewNodePath_GivesWhatPathInGivesForTheCreationRoot(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	openRoot, closedRoot := filepath.Join(root, "issues"), filepath.Join(root, "issues-closed")
+	writeNodes(t, openRoot, "login-flow.md", "login-flow/login-timeout-race.md")
+	writeNodes(t, closedRoot, "old-epic.md", "old-epic/old-child.md")
+	roots := []string{openRoot, closedRoot}
+	loaded := mustLoadRoots(t, roots...)
+	cases := []struct {
+		name     string
+		id       string
+		parentID string
+	}{
+		{"top level", "export-csv", ""},
+		{"below a parent in the creation root", "session-cookie", "login-flow"},
+		{"below a nested parent", "retry-backoff", "login-timeout-race"},
+		{"below a parent in another root", "new-child", "old-epic"},
+		{"below a nested parent in another root", "new-grandchild", "old-child"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			parent, _ := loaded.Lookup(testCase.parentID)
+			want, err := loaded.PathIn(openRoot, testCase.id, testCase.parentID)
+			if err != nil {
+				t.Fatalf("PathIn: %v", err)
+			}
+
+			got, err := tree.NewNodePath(roots, testCase.id, parent.Path)
+
+			if err != nil || got != want {
+				t.Fatalf("NewNodePath = %s, %v; want %s", got, err, want)
+			}
+		})
+	}
+}
+
+func TestNewNodePath_ChildrenPathNotARealDirectory_RefusedNamingItAsPathInDoes(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range notRealDirCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			dir, outside := t.TempDir(), t.TempDir()
+			writeNodes(t, dir, "foo.md")
+			childrenDir := filepath.Join(dir, "foo")
+			testCase.make(t, childrenDir, outside)
+			wanted := fmt.Sprintf("%s: children directory of foo is not a real directory", childrenDir)
+
+			_, err := tree.NewNodePath([]string{dir}, "bar", filepath.Join(dir, "foo.md"))
+
+			var problem *tree.Error
+			if !errors.As(err, &problem) || problem.Path != childrenDir ||
+				!errors.Is(err, tree.ErrNotDirectory) || err.Error() != wanted {
+				t.Fatalf("NewNodePath = %v; want %q, a *tree.Error wrapping ErrNotDirectory", err, wanted)
+			}
+		})
+	}
+}
+
+func TestNewNodePath_Failures(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cases := []struct {
+		name       string
+		id         string
+		parentPath string
+		want       string
+	}{
+		{"invalid id", "../escape", "", "invalid id"},
+		{"parent below no root", "export-csv", filepath.Join(t.TempDir(), "elsewhere.md"), "below no root"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := tree.NewNodePath([]string{dir}, testCase.id, testCase.parentPath)
+
+			if err == nil || !strings.Contains(err.Error(), testCase.want) {
+				t.Fatalf("NewNodePath = %v, want an error saying %q", err, testCase.want)
+			}
+		})
+	}
+}
+
 func TestLayout_IDOfAndChildrenDir(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

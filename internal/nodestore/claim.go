@@ -6,11 +6,11 @@ import (
 	"github.com/airiclenz/capcom/internal/tree"
 )
 
-// claimRefusal refuses id, the name Tree.Claimant found claim holding, as an *ExistsError at the
-// holding file, worded by how the file stands in the tree: a node of the tree, a node file inside
-// an orphan directory, a file left out for its repeated id, or a file that does not parse but whose
-// raw frontmatter still lists id as an alias. Each of those files would make writing id a
-// duplicate, the last three one that surfaces only once the file is fixed.
+// claimRefusal refuses id, the name Tree.Claimant or the Kind's claims source found claim holding,
+// as an *ExistsError at the holding file, worded by how the file stands in the tree: a node of the
+// tree, a node file inside an orphan directory, a file left out for its repeated id, or a file that
+// does not parse but whose raw frontmatter still lists id as an alias. Each of those files would
+// make writing id a duplicate, the last three one that surfaces only once the file is fixed.
 func (k *Kind[T]) claimRefusal(id string, claim tree.Claim) *ExistsError {
 	refusal := &ExistsError{Path: k.relative(claim.Path), ID: id, Holder: claim.Holder}
 	how := "taken by"

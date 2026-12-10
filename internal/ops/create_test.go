@@ -2,16 +2,21 @@ package ops
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/issue"
+	"github.com/airiclenz/capcom/internal/nodefile"
+	"github.com/airiclenz/capcom/internal/nodestore"
 	"github.com/airiclenz/capcom/internal/reflist"
+	"github.com/airiclenz/capcom/internal/store"
 )
 
 // createdAt is the created time the create tests give.
@@ -239,5 +244,196 @@ func TestCreateIssue_ExtKeyNotAccepted_IsAValueErrorAndWritesNothing(t *testing.
 	}
 	if newIssueFileExists(t, o, "pay-invoice") {
 		t.Error("the issue file was written")
+	}
+}
+
+// listingFS is the disk, counting the directories listed through it.
+type listingFS struct {
+	nodefile.FS
+	listed *atomic.Int64
+}
+
+// ReadDir counts dir as listed and lists it on the disk.
+func (f listingFS) ReadDir(dir string) ([]fs.DirEntry, error) {
+	f.listed.Add(1)
+	return f.FS.ReadDir(dir)
+}
+
+// treeOnlyCatalog is a Catalog that does not report who holds a name, so a create through it
+// loads the tree.
+type treeOnlyCatalog struct {
+	Catalog
+}
+
+// createPaths returns the Ops over s with a freshly refreshed index, reading and writing through a
+// listingFS counting on listed, and an Ops over the same store and index whose create loads the
+// tree.
+func createPaths(t *testing.T, s *store.Store, listed *atomic.Int64) (*Ops, *Ops) {
+	t.Helper()
+	indexed := reindexedOps(t, s)
+	indexed.fsys = listingFS{FS: nodefile.Disk{}, listed: listed}
+	loading := New(s, treeOnlyCatalog{Catalog: indexed.catalog})
+	return indexed, loading
+}
+
+// createRefusalCase is a create refused alike through the index and through the tree load: setup
+// writes the store's issue files, and the create of id below parent is refused.
+type createRefusalCase struct {
+	name   string
+	setup  func(t *testing.T, s *store.Store)
+	id     string
+	parent string
+}
+
+// assertRefusedAlike creates test's issue through indexed and through loading, failing unless
+// both refuse with the same message and neither writes a file. It returns the index path's error.
+func assertRefusedAlike(t *testing.T, test createRefusalCase, indexed *Ops, loading *Ops) error {
+	t.Helper()
+	spec := NewIssue{ID: test.id, Parent: test.parent, Title: "New", Created: createdAt}
+	before := issueFiles(t, indexed.store)
+	_, loadErr := loading.CreateIssue(spec)
+
+	_, err := indexed.CreateIssue(spec)
+
+	if err == nil || loadErr == nil || err.Error() != loadErr.Error() {
+		t.Errorf("CreateIssue error = %v; want the tree load's %v", err, loadErr)
+	}
+	if after := issueFiles(t, indexed.store); !slices.Equal(after, before) {
+		t.Errorf("issue files = %v, want them unchanged: %v", after, before)
+	}
+	return err
+}
+
+// issueFiles returns every file below the issues directory of s, in walk order.
+func issueFiles(t *testing.T, s *store.Store) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(s.IssuesDir(), func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			files = append(files, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("WalkDir: %v", err)
+	}
+	return files
+}
+
+func TestCreateIssue_CleanStore_RefusesAsTheTreeLoadDoesListingNoDirectory(t *testing.T) {
+	tests := []createRefusalCase{
+		{
+			name: "id held by an issue",
+			setup: func(t *testing.T, s *store.Store) {
+				writeIssueFile(t, s.IssuesDir(), "parser-fix.md", issueText("Fix", "open"))
+			},
+			id: "parser-fix",
+		},
+		{
+			name: "id held as an alias",
+			setup: func(t *testing.T, s *store.Store) {
+				writeIssueFile(t, s.IssuesDir(), "schema.md", schemaWithAlias)
+			},
+			id: "schema-v1",
+		},
+		{
+			name: "parent's children path a regular file",
+			setup: func(t *testing.T, s *store.Store) {
+				writeIssueFile(t, s.IssuesDir(), "parser-epic.md", issueText("Epic", "open"))
+				writeIssueFile(t, s.IssuesDir(), "parser-epic", "x\n")
+			},
+			id:     "parser-fix",
+			parent: "parser-epic",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, s := newOps(t, config.Default(), nil)
+			test.setup(t, s)
+			var listed atomic.Int64
+			indexed, loading := createPaths(t, s, &listed)
+
+			assertRefusedAlike(t, test, indexed, loading)
+
+			if listed.Load() != 0 {
+				t.Errorf("%d directories listed, want none on a clean store", listed.Load())
+			}
+		})
+	}
+}
+
+func TestCreateIssue_CleanStore_WritesBelowTheParentListingNoDirectory(t *testing.T) {
+	_, s := newOps(t, config.Default(), nil)
+	writeIssueFile(t, s.IssuesDir(), "schema.md", schemaWithAlias)
+	var listed atomic.Int64
+	indexed, _ := createPaths(t, s, &listed)
+	spec := NewIssue{ID: "parser-fix", Parent: "schema-v1", Title: "Fix", Created: createdAt}
+
+	created, err := indexed.CreateIssue(spec)
+
+	if err != nil || created.Path != ".capcom/issues/schema/parser-fix.md" || created.Problems != nil {
+		t.Fatalf("CreateIssue = %+v, %v; want the new file below schema and no problem", created, err)
+	}
+	if listed.Load() != 0 {
+		t.Errorf("%d directories listed, want none on a clean store", listed.Load())
+	}
+}
+
+func TestCreateIssue_StoreWithAProblem_LoadsTheTreeAndRefusesAsToday(t *testing.T) {
+	tests := []struct {
+		createRefusalCase
+		want string
+	}{
+		{
+			createRefusalCase: createRefusalCase{
+				name: "below an orphan directory",
+				setup: func(t *testing.T, s *store.Store) {
+					writeIssueFile(t, s.IssuesDir(), "stray-dir/parser-fix.md", issueText("Fix", "open"))
+				},
+				id: "parser-fix",
+			},
+			want: "inside the orphan directory",
+		},
+		{
+			createRefusalCase: createRefusalCase{
+				name: "by a repeated-id file",
+				setup: func(t *testing.T, s *store.Store) {
+					writeIssueFile(t, s.IssuesDir(), "parser-fix.md", issueText("Fix", "open"))
+					writeIssueFile(t, s.IssuesDir(), "epic.md", issueText("Epic", "open"))
+					writeIssueFile(t, s.IssuesDir(), "epic/parser-fix.md", issueText("Fix again", "open"))
+				},
+				id: "parser-fix",
+			},
+			want: "left out for the duplicate id",
+		},
+		{
+			createRefusalCase: createRefusalCase{
+				name: "by an unparsed alias",
+				setup: func(t *testing.T, s *store.Store) {
+					unparsed := strings.Replace(schemaWithAlias, "---\n", "---\nbogus: value\n", 1)
+					writeIssueFile(t, s.IssuesDir(), "schema.md", unparsed)
+				},
+				id: "schema-v1",
+			},
+			want: "whose file does not parse",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, s := newOps(t, config.Default(), nil)
+			test.setup(t, s)
+			var listed atomic.Int64
+			indexed, loading := createPaths(t, s, &listed)
+
+			err := assertRefusedAlike(t, test.createRefusalCase, indexed, loading)
+
+			var refusal *nodestore.ExistsError
+			if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, test.want) {
+				t.Errorf("CreateIssue error = %v, want an *ExistsError saying %q", err, test.want)
+			}
+			if listed.Load() == 0 {
+				t.Error("no directory listed, want the tree loaded on a store with a problem")
+			}
+		})
 	}
 }

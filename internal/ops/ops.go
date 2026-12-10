@@ -29,6 +29,7 @@ import (
 	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/nodestore"
 	"github.com/airiclenz/capcom/internal/store"
+	"github.com/airiclenz/capcom/internal/tree"
 )
 
 // The refusals of a write's own input, returned before anything is read.
@@ -68,7 +69,9 @@ type Catalog interface {
 }
 
 // Ops runs the writes on the issues of one open store, resolving references through its Catalog.
-// The Catalog is read, never refreshed: the caller refreshes it when it needs the writes reflected.
+// The Catalog is read, never refreshed: the caller refreshes it when it needs the writes reflected,
+// and before a create (CreateIssue), which checks the new id through a Catalog that reports who
+// holds a name (an *index.Index): a stale one misses an id written since at another path.
 type Ops struct {
 	store   *store.Store
 	catalog Catalog
@@ -101,10 +104,22 @@ func (o *Ops) Store() *store.Store {
 
 // issues returns the node store of the issue tree every write goes through: it resolves references
 // through the Ops's Catalog, reads and writes through its FS and asks its gate whether a file may
-// carry a key line of a later store format.
+// carry a key line of a later store format. When the Catalog reports who holds a name, as an
+// *index.Index does, it is the claims source a create asks before it loads the tree.
 func (o *Ops) issues() *nodestore.Kind[issue.Issue] {
 	kind := nodestore.Issues(o.store, issueResolver{catalog: o.catalog})
-	return kind.WithFS(o.fsys).WithFormatGate(o.gate)
+	kind = kind.WithFS(o.fsys).WithFormatGate(o.gate)
+	if holders, isHolderCatalog := o.catalog.(holderCatalog); isHolderCatalog {
+		kind = kind.WithClaims(holders.IssueHolder)
+	}
+	return kind
+}
+
+// holderCatalog is a Catalog that also reports the live holder of a name and whether its latest
+// refresh found the trees clean (nodestore.ClaimsFunc): *index.Index is one; a staged Catalog is
+// not, so a staged create loads the tree.
+type holderCatalog interface {
+	IssueHolder(name string) (claim tree.Claim, isFound, isClean bool, err error)
 }
 
 // EditNode changes the node ref names through kind (nodestore.Kind.Edit): it checks ifMatch, applies

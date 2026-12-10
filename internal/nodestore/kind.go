@@ -48,6 +48,9 @@ type Kind[T any] struct {
 	fsys nodefile.FS
 	// sync is the hook WithSync sets, run once after each write that lands; nil runs none.
 	sync SyncFunc
+	// claims is the claims source WithClaims sets, which Create asks before it loads the tree; nil
+	// asks none and always loads it.
+	claims ClaimsFunc
 	// home returns the root of roots a node belongs in by its content, or "" when it may stay in
 	// whichever root it is in; Edit moves a node file it puts elsewhere there. nil, as for a Note
 	// and for an issue below the store format that keeps closed issues apart, moves none.
@@ -58,6 +61,14 @@ type Kind[T any] struct {
 // after a write has landed, and reports whether it changed anything. Its failure never fails the
 // write; the write's Effects carry it.
 type SyncFunc func() (bool, error)
+
+// ClaimsFunc is a Kind's claims source: it returns the live holder of name, a node of the kind
+// whose id or one of whose Aliases it is, as a tree.LiveClaim whose Path is the node's file
+// relative to the working tree root, with isFound false when no node holds it, and isClean, whether
+// the trees it read were clean: no warning, no file left out, no refused name and no file left out
+// that claims a name. Only when isClean is the holder what tree.(*Tree).Claimant gives on the tree
+// loaded from the same files. index.(*Index).IssueHolder is one, for the issue tree.
+type ClaimsFunc func(name string) (claim tree.Claim, isFound, isClean bool, err error)
 
 // FormatGate refuses a write of a node file carrying the line of key, which needs store format
 // version (ADR 0019), with an error, typically a *store.FormatError; it returns nil to let the write
@@ -267,6 +278,18 @@ func (k *Kind[T]) WithSync(sync SyncFunc) *Kind[T] {
 	synced := *k
 	synced.sync = sync
 	return &synced
+}
+
+// WithClaims returns a copy of the Kind whose Create asks claims, before it loads the tree, who
+// holds the new node's id: when claims reports the trees clean, Create checks the id and resolves
+// the parent through claims and the Kind's resolver and loads no tree; otherwise it loads the tree
+// as it does without one. claims must read the same files the Kind's FS holds, as fresh as the
+// caller needs: a file written since it last read them at another path is not refused, which the
+// exclusive write does not catch.
+func (k *Kind[T]) WithClaims(claims ClaimsFunc) *Kind[T] {
+	claimed := *k
+	claimed.claims = claims
+	return &claimed
 }
 
 // WithFS returns a copy of the Kind that reads and writes the tree through fsys: the Tree load, with

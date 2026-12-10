@@ -3,6 +3,7 @@ package nodestore
 import (
 	"errors"
 	"io/fs"
+	"path/filepath"
 
 	"github.com/airiclenz/capcom/internal/tree"
 )
@@ -15,6 +16,9 @@ import (
 // It runs, in this order, stopping at the first failure:
 //  1. id validation: an invalid id fails with an error wrapping tree.ErrInvalidID.
 //  2. the Tree load: a tree that cannot be loaded at all fails with its *tree.Error or tree.Errors.
+//     A Kind given a claims source (WithClaims) asks it first who holds id; when it reports the
+//     trees clean, Create loads no tree: the claim is the source's holder, the parent resolves
+//     through the Kind's resolver, failing as it does, and step 5 finds no problem.
 //  3. the claim: a file that holds id, as tree.Tree.Claimant finds it with RecoverAliases, is an
 //     *ExistsError at that file worded by how it holds id: a node of the tree answering to id, as
 //     its id or one of its Aliases; a node file inside an orphan directory, which the tree leaves
@@ -23,7 +27,8 @@ import (
 //  4. the --parent resolution: tree.ErrNotFound or tree.ErrAmbiguous, unwrapped, or, for a name
 //     two files claim, a *tree.Error wrapping tree.ErrDuplicate that names both files, or, for a
 //     name only an unusable file claims, a *tree.UnusableError naming it, which matches
-//     tree.ErrNotFound.
+//     tree.ErrNotFound; then the parent's children directory, at its mirrored path in the
+//     creation root, existing as anything but a real directory, a *tree.Error naming it.
 //  5. triage: a tree problem naming the new file, the parent's file or the parent's children
 //     directory blocks the write and comes back as the failure, a tree.Errors.
 //  6. build, whose failure is returned as it is.
@@ -51,22 +56,7 @@ func (k *Kind[T]) Create(
 	if err := tree.ValidateID(id); err != nil {
 		return Written{}, nil, err
 	}
-	nodes, problems, err := k.load()
-	if err != nil {
-		return Written{}, nil, err
-	}
-	claim, isTaken, err := nodes.Claimant(id, "", k.RecoverAliases)
-	if err != nil {
-		return Written{}, nil, err
-	}
-	if isTaken {
-		return Written{}, nil, k.claimRefusal(id, claim)
-	}
-	path, parentPath, err := newNodePath(nodes, id, parent)
-	if err != nil {
-		return Written{}, nil, k.resolveFailure(err)
-	}
-	warnings, err := k.triage(problems, k.relative(path), k.relative(parentPath))
+	path, parentPath, warnings, err := k.newNodeFile(id, parent)
 	if err != nil {
 		return Written{}, nil, err
 	}
@@ -101,6 +91,78 @@ func (k *Kind[T]) Create(
 		k.runSync(&written.Effects)
 	}
 	return written, warnings, nil
+}
+
+// newNodeFile runs Create's steps 2 to 5 for the new node id below the node parent names ("" at the
+// top): it returns the new node's file, the file of that parent ("" at the top) and the tree
+// problems that concern neither. It asks the Kind's claims source first and loads the tree only
+// when the source does not report the trees clean.
+func (k *Kind[T]) newNodeFile(id string, parent string) (string, string, tree.Errors, error) {
+	path, parentPath, isClean, err := k.newNodeFileFromClaims(id, parent)
+	if err != nil || isClean {
+		return path, parentPath, nil, err
+	}
+	return k.newNodeFileFromTree(id, parent)
+}
+
+// newNodeFileFromClaims runs newNodeFile through the Kind's claims source, which a clean pair of
+// trees leaves with no problem to report: the id is checked against the source's holder, the
+// parent resolved through the Kind's resolver and the new file placed by tree.NewNodePath. isClean
+// is false, with nothing else, when the Kind has no claims source or no resolver or the source
+// does not report the trees clean; a failure of the source itself comes back as it is.
+func (k *Kind[T]) newNodeFileFromClaims(
+	id string,
+	parent string,
+) (path string, parentPath string, isClean bool, err error) {
+	if k.claims == nil || k.resolver == nil {
+		return "", "", false, nil
+	}
+	claim, isTaken, isClean, err := k.claims(id)
+	if err != nil || !isClean {
+		return "", "", false, err
+	}
+	if isTaken {
+		claim.Path = filepath.Join(k.worktreeRoot, claim.Path)
+		return "", "", true, k.claimRefusal(id, claim)
+	}
+	if parent != "" {
+		target, err := k.resolver.Resolve(parent)
+		if err != nil {
+			return "", "", true, k.resolveFailure(err)
+		}
+		parentPath = filepath.Join(k.worktreeRoot, filepath.FromSlash(target.Path))
+	}
+	path, err = tree.NewNodePath(k.roots, id, parentPath)
+	if err != nil {
+		return "", "", true, k.resolveFailure(err)
+	}
+	return path, parentPath, true, nil
+}
+
+// newNodeFileFromTree runs newNodeFile through the Tree load: the id is checked by
+// tree.Tree.Claimant with RecoverAliases, the parent resolved and the new file placed by
+// newNodePath, and the load's problems triaged against the new file and the parent's.
+func (k *Kind[T]) newNodeFileFromTree(id string, parent string) (string, string, tree.Errors, error) {
+	nodes, problems, err := k.load()
+	if err != nil {
+		return "", "", nil, err
+	}
+	claim, isTaken, err := nodes.Claimant(id, "", k.RecoverAliases)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if isTaken {
+		return "", "", nil, k.claimRefusal(id, claim)
+	}
+	path, parentPath, err := newNodePath(nodes, id, parent)
+	if err != nil {
+		return "", "", nil, k.resolveFailure(err)
+	}
+	warnings, err := k.triage(problems, k.relative(path), k.relative(parentPath))
+	if err != nil {
+		return "", "", nil, err
+	}
+	return path, parentPath, warnings, nil
 }
 
 // newNodePath returns the file of the new node id, below the node parent resolves to or at the top

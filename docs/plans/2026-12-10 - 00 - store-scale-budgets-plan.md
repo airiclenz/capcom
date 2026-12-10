@@ -222,7 +222,19 @@ internal/index/refresh.go — recordReport, readRefresh, writeRefresh; internal/
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/index/`
 **Commit:** `refactor(index): answer who claims a name from the latest refresh`
 
-## 9. Creating an Issue checks its name through the index
+## 9. Creating an Issue checks its name through the index — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the claims source is a func type, `nodestore.ClaimsFunc` set by `Kind.WithClaims` (the shape of SyncFunc and FormatGate), not an interface; `ops.issues()` passes `IssueHolder` of a Catalog that has it (a private `holderCatalog` interface, which `*index.Index` satisfies and the stage catalog does not).
+
+NOTES (2026-12-10): the fast path runs only when the Kind has both a claims source and a resolver and the source reports clean; a failure of the source itself is returned as it is (no fallback to the tree load), since the deps already resolve through the same index.
+
+NOTES (2026-12-10): the exported tree helper is `tree.NewNodePath(roots, id, parentPath)`; `Tree.PathIn` now shares its children-directory step (`childPathIn`), so the "children directory of %s is not a real directory" wording keeps one source (the plan quoted it as "is not a directory"; the real wording, unchanged, says "not a real directory").
+
+NOTES (2026-12-10): consequential edit — internal/nodestore/claim.go: made necessary by the claims source (claimRefusal's comment named Tree.Claimant as the only finder of a claim).
+
+NOTES (2026-12-10): "capcom create warnings unchanged with an unrelated broken file" is already pinned by TestCreate_UnrelatedBadFileName_WritesAndWarnsOnce and TestCreate_KV_BesideUnparseableFile_PrintsWarningBeforeRecord (both pass); the three new CLI tests' expected text was checked identical on the base tree before the change.
+
+NOTES (2026-12-10): BenchmarkScale/create measured 240 ms and 246 ms (third run under -cpuprofile: 240 ms) at HEAD 3d92770 plus this item's uncommitted change; the Note's paragraph names 3d92770 as earlier rows name the commit measured on. A CPU profile shows no tree.LoadContentFS under create; nearly all of it is the index refresh before and after the write.
 
 **What:** Recast at the regression check (2026-12-10).
 **Goal:** `ops.(*Ops).CreateIssue` loads no tree when its Catalog is an index whose latest refresh found both trees clean (item 8), and otherwise loads the tree exactly as today; every refusal, warning and written file is the same as before for the CLI and the facade; `BenchmarkScale/create` is within 300 ms. Depends on items 6 and 8.

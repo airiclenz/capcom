@@ -21,7 +21,7 @@ Model B Rev 1.1 (4 cores, 8 GB RAM), Linux 6.18 arm64, go1.26.11, the store in a
 | ready | `Ready` | 200 ms | 184 ms | 182 ms | within |
 | show | `Issue`, one in full | 200 ms | 142 ms | 139 ms | within |
 | search | `Search`, one word in ~5% of Issues | 200 ms | 197 ms | 198 ms | within |
-| create | `Create`, one top-level Issue | 300 ms | 2.28 s | 2.24 s | over: `scale-create-budget` |
+| create | `Create`, one top-level Issue | 300 ms | 240 ms | 246 ms | within |
 | close | `CloseIssue`, one open leaf Issue | 300 ms | 291 ms | 288 ms | within |
 
 Re-measured on 2026-12-10 at commit c9f3067 with the walk statting each directory's node files
@@ -48,8 +48,14 @@ after the write skips the read pass, compares with the files rows the index keep
 membership of the changed files alone while no name is refused, and patches the issue nodes the
 index keeps, so the next close reads none of them again.
 
-Every read refreshes the index first, so the warm refresh (140 to 210 ms since) is in every
-read's time and takes most of the 200 ms read budget. A CPU profile of `create` puts about half of a
-write in loading and parsing the whole issue tree (`tree.LoadContentFS`) and most of the rest in
-the index refresh after the write. Each Issue named above sits under `embed-as-datastore`; when
-one is fixed, rerun the benchmark on the same machine and update this table.
+Re-measured on 2026-12-10 at commit 3d92770 with a new Issue's name checked through the index
+(`perf(nodestore): check a new issue's name through the index`), two runs of the full benchmark on
+the same machine: the create row. When the index's latest refresh found both trees clean, a create
+checks its id against the index's live holder, resolves its parent through the index and loads no
+issue tree; any problem in either tree sends it back to loading the tree, as before. A CPU profile
+of `create` since puts nearly all of it in the index refresh before the write and the one after it.
+
+Every read refreshes the index first, so the warm refresh (130 to 210 ms since) is in every
+read's time and takes most of the 200 ms read budget. Each Issue named above sits under
+`embed-as-datastore`; when one is fixed, rerun the benchmark on the same machine and update this
+table.

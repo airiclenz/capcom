@@ -83,6 +83,12 @@ type CreateResult struct {
 // category as an *issue.StatusError wrapping ErrCreatedClosed and a standing mark its status
 // forbids as issue.SetStanding's *issue.StatusError, before spec.Body runs. Every refusal returns
 // unwrapped, with no path; no cycle is possible, since nothing depends on a new issue yet.
+//
+// When the Catalog is an index whose latest refresh found both trees clean, the id is checked and
+// the parent resolved through it and no tree is loaded; otherwise Kind.Create loads the tree. The
+// caller refreshes the index before the create, as the CLI and the store facade do when they open
+// it: a stale index misses an id written since at another path, which the exclusive write does not
+// catch.
 func (o *Ops) CreateIssue(spec NewIssue) (CreateResult, error) {
 	if err := checkNewIssue(o.store.Config, spec); err != nil {
 		return CreateResult{}, err

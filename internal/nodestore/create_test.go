@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/issue"
 	"github.com/airiclenz/capcom/internal/knowledge"
 	"github.com/airiclenz/capcom/internal/nodefile"
+	"github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/tree"
 )
 
@@ -593,5 +595,174 @@ func TestCreate_NoteWithSupersededByBelowFormatThree_FailsAndWritesNothing(t *te
 	}
 	if content := readFile(t, configPath); content != "format: 2\n" {
 		t.Errorf("config.yaml = %q, want it unchanged", content)
+	}
+}
+
+// listingFS is the disk, counting the directories listed through it.
+type listingFS struct {
+	nodefile.FS
+	listed *atomic.Int64
+}
+
+// ReadDir counts dir as listed and lists it on the disk.
+func (f listingFS) ReadDir(dir string) ([]fs.DirEntry, error) {
+	f.listed.Add(1)
+	return f.FS.ReadDir(dir)
+}
+
+// stubClaims is a claims source that gives one answer for every name, counting how often it is
+// asked.
+type stubClaims struct {
+	claim   tree.Claim
+	isFound bool
+	isClean bool
+	err     error
+	asked   atomic.Int64
+}
+
+// holder is the stub's ClaimsFunc.
+func (c *stubClaims) holder(string) (tree.Claim, bool, bool, error) {
+	c.asked.Add(1)
+	return c.claim, c.isFound, c.isClean, c.err
+}
+
+// claimedIssues returns the issue store of s through a listingFS counting on listed, resolving
+// through resolver and asking claims who holds a name.
+func claimedIssues(
+	s *store.Store,
+	resolver Resolver,
+	claims *stubClaims,
+	listed *atomic.Int64,
+) *Kind[issue.Issue] {
+	listing := listingFS{FS: nodefile.Disk{}, listed: listed}
+	return Issues(s, resolver).WithFS(listing).WithClaims(claims.holder)
+}
+
+func TestCreate_CleanClaimsSource_RefusesAHeldIDAsTheTreeLoadDoesListingNoDirectory(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		id    string
+		file  string
+		claim tree.Claim
+	}{
+		{
+			name:  "held as an id",
+			id:    newIssueID,
+			file:  newIssueID + ".md",
+			claim: tree.Claim{Path: filepath.FromSlash(".capcom/issues/parser-fix.md"), Holder: newIssueID},
+		},
+		{
+			name: "held as an alias",
+			id:   "old-parser",
+			file: "parser-epic.md",
+			claim: tree.Claim{
+				Path:    filepath.FromSlash(".capcom/issues/parser-epic.md"),
+				Holder:  "parser-epic",
+				IsAlias: true,
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			writeNodeFile(t, s.IssuesDir(), test.file, canonicalIssue)
+			_, _, treeErr := Issues(s, nil).Create(test.id, "", buildIssue(t, "open"))
+			claims := &stubClaims{claim: test.claim, isFound: true, isClean: true}
+			var listed atomic.Int64
+
+			_, _, err := claimedIssues(s, fakeResolver{}, claims, &listed).Create(test.id, "", buildIssue(t, "open"))
+
+			var refusal, treeRefusal *ExistsError
+			if !errors.As(err, &refusal) || !errors.As(treeErr, &treeRefusal) || *refusal != *treeRefusal {
+				t.Errorf("Create error = %v, want the tree load's %v", err, treeErr)
+			}
+			if claims.asked.Load() != 1 || listed.Load() != 0 {
+				t.Errorf("claims asked %d times, %d directories listed; want 1 and none",
+					claims.asked.Load(), listed.Load())
+			}
+		})
+	}
+}
+
+func TestCreate_CleanClaimsSource_WritesBelowTheResolvedParentListingNoDirectory(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeNodeFile(t, s.IssuesDir(), "parser-epic.md", canonicalIssue)
+	resolver := fakeResolver{"old-parser": {ID: "parser-epic", Path: ".capcom/issues/parser-epic.md"}}
+	claims := &stubClaims{isClean: true}
+	var listed atomic.Int64
+
+	written, problems, err := claimedIssues(s, resolver, claims, &listed).Create(newIssueID, "old-parser",
+		buildIssue(t, "open"))
+
+	if err != nil || written.Path != ".capcom/issues/parser-epic/parser-fix.md" || problems != nil {
+		t.Fatalf("Create = %+v, %v, %v; want the new file below parser-epic and no problem", written, problems, err)
+	}
+	if claims.asked.Load() != 1 || listed.Load() != 0 {
+		t.Errorf("claims asked %d times, %d directories listed; want 1 and none", claims.asked.Load(), listed.Load())
+	}
+}
+
+func TestCreate_CleanClaimsSource_ChildrenPathARegularFile_FailsAsTheTreeLoadDoes(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeNodeFile(t, s.IssuesDir(), "parser-epic.md", canonicalIssue)
+	writeNodeFile(t, s.IssuesDir(), "parser-epic", "x\n")
+	_, _, treeErr := Issues(s, nil).Create(newIssueID, "parser-epic", buildIssue(t, "open"))
+	resolver := fakeResolver{"parser-epic": {ID: "parser-epic", Path: ".capcom/issues/parser-epic.md"}}
+	claims := &stubClaims{isClean: true}
+	var listed atomic.Int64
+	issues := claimedIssues(s, resolver, claims, &listed)
+
+	_, _, err := issues.Create(newIssueID, "parser-epic", buildIssue(t, "open"))
+
+	var problem *tree.Error
+	if !errors.As(err, &problem) || problem.Path != ".capcom/issues/parser-epic" ||
+		!errors.Is(err, tree.ErrNotDirectory) || treeErr == nil || err.Error() != treeErr.Error() {
+		t.Fatalf("Create error = %v; want the tree load's %v", err, treeErr)
+	}
+	if claims.asked.Load() != 1 || listed.Load() != 0 {
+		t.Errorf("claims asked %d times, %d directories listed; want 1 and none", claims.asked.Load(), listed.Load())
+	}
+	if files := nodeFiles(t, s.IssuesDir()); len(files) != 2 {
+		t.Errorf("issues dir holds %v, want only the parent and its children path", files)
+	}
+}
+
+func TestCreate_ClaimsSourceNotClean_LoadsTheTreeAndRefusesAsToday(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeNodeFile(t, filepath.Join(s.IssuesDir(), "stray-dir"), newIssueID+".md", canonicalIssue)
+	claims := &stubClaims{isClean: false}
+	var listed atomic.Int64
+
+	_, _, err := claimedIssues(s, fakeResolver{}, claims, &listed).Create(newIssueID, "", buildIssue(t, "open"))
+
+	var refusal *ExistsError
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "inside the orphan directory") {
+		t.Errorf("Create error = %v, want the refusal of an id held inside an orphan directory", err)
+	}
+	if claims.asked.Load() != 1 || listed.Load() == 0 {
+		t.Errorf("claims asked %d times, %d directories listed; want 1 and the tree listed",
+			claims.asked.Load(), listed.Load())
+	}
+}
+
+func TestCreate_ClaimsSourceFails_ReturnsItsFailureAndWritesNothing(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	errSource := errors.New("index unreadable")
+	claims := &stubClaims{err: errSource}
+	var listed atomic.Int64
+
+	_, _, err := claimedIssues(s, fakeResolver{}, claims, &listed).Create(newIssueID, "", buildIssue(t, "open"))
+
+	if !errors.Is(err, errSource) {
+		t.Errorf("Create error = %v, want %v", err, errSource)
+	}
+	if files := nodeFiles(t, s.IssuesDir()); len(files) != 0 {
+		t.Errorf("issues dir holds %v, want nothing", files)
 	}
 }

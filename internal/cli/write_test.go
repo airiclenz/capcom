@@ -679,6 +679,59 @@ func TestCreate_UnrelatedBadFileName_WritesAndWarnsOnce(t *testing.T) {
 	}
 }
 
+func TestCreate_BesideAnAliasConflict_WritesAndWarnsNamingIt(t *testing.T) {
+	root := newIssueStore(t, map[string]string{
+		"aa.md": readIssue("A", "open", "aliases: [bb]\n", ""),
+		"bb.md": readIssue("B", "open", "", ""),
+	})
+
+	stdout, stderr, exitCode := runCLI(t, root, "create", "--id", "new-one", "--title", "New")
+
+	if exitCode != ExitOK {
+		t.Fatalf("exit = %d stderr = %q", exitCode, stderr)
+	}
+	readStoreFile(t, root, "new-one.md")
+	want := `warning: .capcom/issues/aa.md: duplicate alias "bb": the id of .capcom/issues/bb.md` + "\n"
+	if !strings.HasPrefix(stdout, want) {
+		t.Errorf("stdout = %q\nstderr = %q\nwant it to open with %q", stdout, stderr, want)
+	}
+}
+
+func TestCreate_UnderADuplicateAliasParent_FailsNamingBothFiles(t *testing.T) {
+	root := newIssueStore(t, map[string]string{
+		"p1.md": readIssue("P1", "open", "aliases: [dup]\n", ""),
+		"p2.md": readIssue("P2", "open", "aliases: [dup]\n", ""),
+	})
+
+	stdout, stderr, exitCode := runCLI(t, root,
+		"create", "--id", "child", "--title", "Child", "--parent", "dup")
+
+	want := "capcom: .capcom/issues/p2.md: " +
+		`duplicate alias "dup": also an alias of .capcom/issues/p1.md` + "\n"
+	if exitCode != ExitError || stdout != "" || !strings.HasPrefix(stderr, want) {
+		t.Errorf("exit = %d stdout = %q stderr = %q; want exit %d opening with %q",
+			exitCode, stdout, stderr, ExitError, want)
+	}
+	for _, parent := range []string{"p1", "p2"} {
+		if _, err := os.Stat(filepath.Join(root, ".capcom", "issues", parent)); err == nil {
+			t.Errorf("the children directory of %s was created", parent)
+		}
+	}
+}
+
+func TestCreate_FIFOAtTheNewPath_FailsNotARegularFile(t *testing.T) {
+	root := newIssueStore(t, map[string]string{"other-one.md": readIssue("Other", "open", "", "")})
+	makeFIFO(t, filepath.Join(root, ".capcom", "issues", "new-one.md"))
+
+	stdout, stderr, exitCode := runCLI(t, root, "create", "--id", "new-one", "--title", "New")
+
+	want := "capcom: .capcom/issues/new-one.md: not a regular file\n"
+	if exitCode != ExitError || stdout != "" || !strings.HasPrefix(stderr, want) {
+		t.Errorf("exit = %d stdout = %q stderr = %q; want exit %d opening with %q",
+			exitCode, stdout, stderr, ExitError, want)
+	}
+}
+
 func TestCreate_KV_BesideUnparseableFile_PrintsWarningBeforeRecord(t *testing.T) {
 	root := newWriteStore(t)
 	writeIssueFiles(t, root, map[string]string{"broken-one.md": brokenFrontmatter})

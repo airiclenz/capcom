@@ -473,7 +473,45 @@ func (t *Tree) PathIn(root string, id string, parentID string) (string, error) {
 	if !found {
 		return "", fmt.Errorf("parent id %q %w", parentID, ErrNotFound)
 	}
-	childrenDir := mirrorPath(ChildrenDir(t.nodes[parent].Path), t.nodeRoots[parent], root)
+	return childPathIn(root, id, parentID, t.nodes[parent].Path, t.nodeRoots[parent])
+}
+
+// NewNodePath returns the file a new node named id stores at in roots[0], the creation root, as
+// PathIn gives it for a tree loaded from roots, without loading one: directly in the creation root
+// when parentPath is "", else in the children directory of the node file parentPath, which lies
+// below one of roots, mirrored into the creation root. Neither the creation root nor the
+// directories above the file need exist.
+//
+// NewNodePath fails with ErrInvalidID for an invalid id, with an error naming parentPath when it
+// lies below none of roots, and, for a children directory at the mirrored path that exists as
+// anything but a real directory, with the *Error PathIn gives.
+func NewNodePath(roots []string, id string, parentPath string) (string, error) {
+	if err := ValidateID(id); err != nil {
+		return "", err
+	}
+	creationRoot := filepath.Clean(roots[0])
+	if parentPath == "" {
+		return filepath.Join(creationRoot, id+nodeExtension), nil
+	}
+	for _, root := range roots {
+		if isBelowRoot(parentPath, root) {
+			return childPathIn(creationRoot, id, IDOf(parentPath), parentPath, filepath.Clean(root))
+		}
+	}
+	return "", fmt.Errorf("%s: below no root of the tree", parentPath)
+}
+
+// childPathIn returns the file a node named id stores at under root, below the node parentID whose
+// file parentPath lies below parentRoot: in the parent's children directory mirrored into root. A
+// children directory there that is not a real directory fails as checkRealDir does.
+func childPathIn(
+	root string,
+	id string,
+	parentID string,
+	parentPath string,
+	parentRoot string,
+) (string, error) {
+	childrenDir := mirrorPath(ChildrenDir(parentPath), parentRoot, root)
 	if err := checkRealDir(childrenDir, parentID); err != nil {
 		return "", err
 	}
