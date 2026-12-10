@@ -48,13 +48,12 @@ func (e *DependentsError) Error() string {
 // Remove deletes the node file of the node ref names (its id, one of its Aliases or a unique id
 // prefix), under every name it is held by (tree.Removal.LinkedCopies), together with its own
 // children directory when that is empty, then the parent's children directory when the removal
-// emptied it. The node's file is never parsed, so a node whose file
-// does not parse is removed like any other. Every other node's entries of the kind's reference
-// fields naming the node are dropped, those of a field that blocks a removal (an issue's deps)
-// only when shouldDropDeps; every file so rewritten whose frontmatter held a YAML comment is named
-// on Effects.DroppedComments. It returns the node removed and the tree problems that concern
-// neither the node nor its parent, their paths relative to the working tree root with forward
-// slashes, for the caller to report as warnings.
+// emptied it. The node's file is never parsed, so a node whose file does not parse is removed like
+// any other. Every other node's entries of the kind's reference fields naming the node are dropped,
+// those of a field that blocks a removal (an issue's deps) only when shouldDropDeps; every file so
+// rewritten whose frontmatter held a YAML comment is named on Effects.DroppedComments. It returns
+// the node removed and the tree problems that concern neither the node nor its parent, their paths
+// relative to the working tree root with forward slashes, for the caller to report as warnings.
 //
 // It resolves ref against the Tree it loads, never through the Resolver, and runs, in this order,
 // stopping at the first failure:

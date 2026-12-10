@@ -59,11 +59,12 @@ func (diskFS) ReadDir(dir string) ([]fs.DirEntry, error) {
 // them in LinkedCopies, for a caller that must not hide them. Once every root's copy of a directory
 // is listed, the copies in every root but the last are listed again: a node file that appeared in
 // one meanwhile makes the walk start over, once, since a move from a later root into an earlier one
-// (a reopen) can land between their listings and so be in neither. An earlier root's copy that did not exist when its parent was listed, under a directory
-// a later root holds, is listed then too, so a reopen that creates the directory in the earlier
-// root, at one level or several, makes the walk start over as well. Each directory's node files are
-// stat'ed on a few goroutines at once before the walk takes them in order, so the nodes, the
-// problems and the error are those of statting them one at a time.
+// (a reopen) can land between their listings and so be in neither. An earlier root's copy that did
+// not exist when its parent was listed, under a directory a later root holds, is listed then too,
+// so a reopen that creates the directory in the earlier root, at one level or several, makes the
+// walk start over as well. Each directory's node files are stat'ed on a few goroutines at once
+// before the walk takes them in order, so the nodes, the problems and the error are those of
+// statting them one at a time.
 func Walk(roots []string) ([]Node, Errors, error) {
 	walker, err := walkTree(diskFS{}, roots)
 	if err != nil {
