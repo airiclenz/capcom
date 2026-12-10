@@ -87,8 +87,9 @@ type kindFacts struct {
 // repeated id and every alias two clean files claim (ADR 0002: names are unique across the tree).
 // It runs after replaceWalkClaims, once the files and claims rows are current, so a node comes back
 // once its rival is gone and a clean file is never read again for it. An issue and a Note never
-// clash. A refresh that finds nothing to write runs isMembershipStored instead, which gives the
-// same warnings and writes nothing.
+// clash. A refresh that finds nothing to write decides no membership when the stored verdicts
+// refuse nothing (hasRefusingVerdicts), since they then give no warning; otherwise it runs
+// isMembershipStored instead, which gives the same warnings and writes nothing.
 func (r *refresher) persistMembership() error {
 	for _, table := range []string{"file_verdicts", "name_verdicts"} {
 		if _, err := r.tx.ExecContext(r.ctx, `DELETE FROM `+table); err != nil {
@@ -116,7 +117,8 @@ func (r *refresher) persistMembershipOf(nodes nodeTable) error {
 // isMembershipStored reports whether the membership verdicts decideMembership gives on the files of
 // each kind, as the rows record them, are the stored ones, writing nothing. It gives r the
 // membership warnings of every kind it decides, as persistMembership does; it stops at the first
-// kind whose verdicts differ.
+// kind whose verdicts differ. A refresh that finds nothing to write runs it only when
+// hasRefusingVerdicts reports true.
 func (r *refresher) isMembershipStored() (bool, error) {
 	for _, nodes := range []nodeTable{issueNodes, noteNodes} {
 		read, membership, err := r.decideMembership(nodes.kind)
@@ -129,6 +131,20 @@ func (r *refresher) isMembershipStored() (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// hasRefusingVerdicts reports whether the stored membership verdicts refuse a name or leave a file
+// out: a name_verdicts row, or a file_verdicts verdict other than kept. Every conflict
+// tree.DecideMembership finds refuses a name, and a directory is warned about only beside a
+// repeated id, so verdicts with neither give no membership warning.
+func (r *refresher) hasRefusingVerdicts() (bool, error) {
+	var isRefusing bool
+	err := r.tx.QueryRowContext(r.ctx, `SELECT EXISTS (SELECT 1 FROM name_verdicts)
+		OR EXISTS (SELECT 1 FROM file_verdicts WHERE verdict <> ?)`, verdictKept).Scan(&isRefusing)
+	if err != nil {
+		return false, fmt.Errorf("read membership verdicts: %w", err)
+	}
+	return isRefusing, nil
 }
 
 // decideMembership decides the membership of the files of kind from the rows of this refresh with

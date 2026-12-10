@@ -58,11 +58,12 @@ var (
 // aliases), in file order, for the membership verdicts to decide from, each row with the file's
 // parse state as tree reads it (one of parseStateNames).
 // file_verdicts and name_verdicts hold the membership verdicts of the latest refresh that wrote,
-// rebuilt whole by each refresh with changes to write; a refresh that finds nothing to write, its
-// decided verdicts the stored ones included, leaves them as they are. file_verdicts holds, by
-// kind, every node file the walk found, kept or left out for a repeated id it has or lies below,
-// and name_verdicts every name of a kind that must not be resolved, why, and the conflict that
-// refuses it (its file in path, the other file claiming it in other, or "" when none does).
+// rebuilt whole by each refresh with changes to write, in the transaction that writes the rows they
+// are decided from; a refresh that finds nothing to write leaves them as they are, deciding them
+// again only when they refuse a name or leave a file out, for their warnings. file_verdicts holds,
+// by kind, every node file the walk found, kept or left out for a repeated id it has or lies
+// below, and name_verdicts every name of a kind that must not be resolved, why, and the conflict
+// that refuses it (its file in path, the other file claiming it in other, or "" when none does).
 var schemaStatements = []string{
 	`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 	`CREATE TABLE files (
@@ -145,16 +146,21 @@ var schemaStatements = []string{
 // rowTables are the tables holding one file's rows, cleared by path when the file changes or goes.
 var rowTables = []string{"files", "issues", "notes", "labels", "deps", "related", "aliases", "refs", "supersedes", "claims", "fts"}
 
-// configHash fingerprints the parts of the config the indexed rows depend on: the status map
-// (each status's category is stored, ADR 0003) and the declared types (Validate decides which
-// files are excluded by them).
-func configHash(cfg config.Config) string {
+// configHash fingerprints the parts of the store the indexed rows depend on: the status map
+// (each status's category is stored, ADR 0003), the declared types (Validate decides which files
+// are excluded by them) and issueRoots, the roots the issue tree is stored across relative to the
+// working tree root (the membership verdicts are decided per root), so a change of roots rebuilds
+// the index and a refresh that finds nothing to write can trust the stored verdicts.
+func configHash(cfg config.Config, issueRoots []string) string {
 	hash := sha256.New()
 	for _, status := range cfg.Statuses {
 		fmt.Fprintf(hash, "status %q %q\n", status.Name, status.Category)
 	}
 	for _, issueType := range cfg.Types {
 		fmt.Fprintf(hash, "type %q\n", issueType)
+	}
+	for _, root := range issueRoots {
+		fmt.Fprintf(hash, "issue root %q\n", root)
 	}
 	return hex.EncodeToString(hash.Sum(nil))
 }

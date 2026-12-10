@@ -123,6 +123,16 @@ type Index struct {
 	store  *store.Store
 	now    func() time.Time
 	report Report
+	// kept are the files rows as the latest refresh of this Index read or wrote them, so the next
+	// refresh reads none while the index is still at the generation they belong to.
+	kept keptFiles
+}
+
+// keptFiles are the files rows of the index at one generation, by path.
+type keptFiles struct {
+	// generation is the generation token the rows belong to; "" matches no index.
+	generation string
+	files      map[string]recordedFile
 }
 
 // Mode is how Open brings the index up to date before returning it.

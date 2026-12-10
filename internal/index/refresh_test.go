@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/diagnose"
 	"github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/tree"
@@ -448,5 +449,62 @@ func TestRefresh_StoredFileVerdictDiffers_RewritesIt(t *testing.T) {
 	err = x.db.QueryRow(`SELECT verdict FROM file_verdicts WHERE path = ?`, ".capcom/issues/kept.md").Scan(&verdict)
 	if err != nil || verdict != verdictKept {
 		t.Errorf("stored verdict of kept.md = %q, %v; want %q rewritten", verdict, err, verdictKept)
+	}
+}
+
+func TestRefresh_AnotherIndexWroteADuplicate_ReportsItWithoutWriting(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeIssue(t, s, "top-issue.md", issueText("Top", "open", ""))
+	writeIssue(t, s, "top-issue/dup-issue.md", issueText("Nested dup", "open", ""))
+	x := openIndex(t, s, laterClock())
+	writeIssue(t, s, "dup-issue.md", issueText("Top dup", "open", ""))
+	writeIssue(t, s, "new-issue.md", issueText("New", "open", ""))
+	openIndex(t, s, laterClock())
+	before := generationOf(t, x)
+
+	isChanged := exportedRefresh(t, x)
+
+	if got := warningStrings(x.Report()); isChanged || !slices.Equal(got, repeatedIDWarnings) {
+		t.Errorf("Refresh = %v, warnings %q; want false and %q", isChanged, got, repeatedIDWarnings)
+	}
+	if !isIndexed(t, x, "new-issue") {
+		t.Error("new-issue not found after the other index wrote it")
+	}
+	if after := generationOf(t, x); after != before {
+		t.Errorf("generation = %q after the refresh, want %q: it took the write lock", after, before)
+	}
+}
+
+func TestRefresh_GenerationUnchanged_ComparesWithTheKeptFilesRows(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeIssue(t, s, "broken-issue.md", "---\ntitle: Broken\nstatus: open\nno closing fence\n")
+	x := openIndex(t, s, laterClock())
+	want := warningStrings(x.Report())
+	_, err := x.db.Exec(`UPDATE files SET problems = '{' WHERE path = ?`, ".capcom/issues/broken-issue.md")
+	if err != nil {
+		t.Fatalf("corrupt the stored problems: %v", err)
+	}
+
+	report := refresh(t, x)
+
+	if got := warningStrings(report); len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("warnings = %q, want %q: the files rows of the unchanged generation read again", got, want)
+	}
+}
+
+func TestRefresh_IssueRootsChanged_Rebuilds(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	s.Config.Format = config.FormatClosedDir - 1
+	writeIssue(t, s, "open-issue.md", issueText("Open", "open", ""))
+	x := openIndex(t, s, laterClock())
+	s.Config.Format = config.FormatClosedDir
+
+	report := refresh(t, x)
+
+	if !report.rebuilt {
+		t.Errorf("report = %+v, want a rebuild after the issue roots changed", report)
 	}
 }

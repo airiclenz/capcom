@@ -44,7 +44,15 @@
 - 8 (second round): recast; Goal, Approach and title rewritten to the clean flag and live holder (writer's decision); guard folded (a clean fixture, issue kind only, holder path joined onto WorktreeRoot)
 - 9 (second round): recast; Goal and Approach rewritten to the clean-refresh fast path (writer's decision); guard folded (tree helper export certain, path-telling tests via a counting nodefile.FS, "regular file" case, CLI fifo helpers, comments on Create/Ops/CreateIssue)
 
-## 1. An unchanged refresh re-reads nothing it already knows
+## 1. An unchanged refresh re-reads nothing it already knows — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): internal/index/index_test.go (not in Files): TestRefresh_BadStoredProblems_FailsNamingTheFile corrupts a files row by raw SQL; it now also renews the meta generation, as every index writer does, since the Goal makes a same-generation refresh read no files row (its assertion is unchanged; the converse is pinned by the new TestRefresh_GenerationUnchanged_ComparesWithTheKeptFilesRows).
+
+NOTES (2026-12-10): when the stored verdicts refuse a name or leave a file out, isUnchanged still runs isMembershipStored as today (decide, warn, compare), so isMembershipStored/areVerdictsStored stay; that path reads files rows through membershipFacts, so "reads no files row" holds for the change check and for every refresh of a store whose verdicts refuse nothing.
+
+NOTES (2026-12-10): the refresher records the rows a write refresh leaves through a lazy record helper (zero-value refresher stays usable, as TestIndexFile_FileGrownPastTheLimitSinceTheWalk builds one by hand); writeRefresh reads its new generation back with readGeneration rather than changing renewGeneration in stamps.go. "A hand edit keeping size and mtime is re-read" is covered by the existing TestRefresh_SameSizeEditWithMtimeRestored_IsSeen, which now refreshes against kept rows.
+
+NOTES (2026-12-10): BenchmarkScale/warm-refresh measured 152 ms/op (one run, -benchtime 5x) against 276 ms at the base; item 2 records the Note row.
 
 **What:**
 **Goal:** A refresh that finds every file clean, none gone and the walk claims unchanged decides no membership when the stored verdicts refuse nothing and leave nothing out (no `name_verdicts` row, no `file_verdicts` verdict other than `kept`), and otherwise runs `decideMembership` as today for its warnings; when the index generation equals the one its previous refresh left, it reads no `files` row; any other refresh behaves and reports as before.

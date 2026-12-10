@@ -57,9 +57,12 @@ func (x *Index) Refresh() (bool, error) {
 // records its report as the one Report returns. An unforced refresh first walks both trees and
 // checks, in a read transaction that takes no write lock, whether there is anything to write: a
 // schema version or configured statuses and types changed since the index was recorded, a file new,
-// changed in size, mtime, change time or identity, racily clean or gone, changed walk claims or
-// changed membership verdicts. With none it returns the Report a write refresh would give, writing
-// nothing, so it never waits on another command's write. Otherwise, and always when isForced, it
+// changed in size, mtime, change time or identity, racily clean or gone, changed walk claims, or
+// stored membership verdicts that refuse a name or leave a file out and differ from the ones
+// decided again from the rows. It reads no files row while the index generation is still the one
+// this Index's previous refresh left: it compares with the rows that refresh read or wrote. With
+// none it returns the Report a write refresh would give, writing nothing, so it never waits on
+// another command's write. Otherwise, and always when isForced, it
 // writes in one IMMEDIATE transaction that walks both trees again under the lock, so it never
 // forgets a file another command indexed after the read pass: it re-parses only the files that
 // changed, drops the rows of files that are gone, and rebuilds everything when the schema or the
@@ -98,6 +101,11 @@ func (x *Index) newRefresher(ctx context.Context, tx *sql.Tx, start time.Time) *
 	}
 }
 
+// storeHash returns the configHash of the store x indexes.
+func (x *Index) storeHash() string {
+	return configHash(x.store.Config, relativeRoots(x.store.WorktreeRoot, x.store.IssueRoots()))
+}
+
 // relativeRoots returns roots relative to worktreeRoot with forward slashes, as the files rows name
 // paths.
 func relativeRoots(worktreeRoot string, roots []string) []string {
@@ -112,10 +120,12 @@ func relativeRoots(worktreeRoot string, roots []string) []string {
 // readRefresh walks the store and checks, in a deferred read transaction that never takes the write
 // lock, whether a write refresh would change anything: the schema and configuration are current,
 // every found file is recorded clean, no recorded file is gone, and the walk claims and membership
-// verdicts are the stored ones. isUnchanged reports that all hold; report is then the Report a
-// write refresh would give, warnings included, and is recorded as the one Report returns. The read
-// transaction ends before readRefresh returns, so it never upgrades to a write lock and two
-// refreshes never deadlock.
+// verdicts are the stored ones, as refresher.isUnchanged checks them. The files rows it compares
+// with are the ones x keeps when the generation it reads is the one they belong to, and otherwise
+// the ones it reads, which x then keeps. isUnchanged reports that all hold; report is then the
+// Report a write refresh would give, warnings included, and is recorded as the one Report returns.
+// The read transaction ends before readRefresh returns, so it never upgrades to a write lock and
+// two refreshes never deadlock.
 func (x *Index) readRefresh(
 	ctx context.Context,
 	start time.Time,
@@ -130,19 +140,27 @@ func (x *Index) readRefresh(
 		}
 	}()
 
-	isCurrent, err := isSchemaCurrent(ctx, tx, configHash(x.store.Config))
+	isCurrent, err := isSchemaCurrent(ctx, tx, x.storeHash())
 	if err != nil {
 		return Report{}, false, x.databaseError(err)
 	}
 	if !isCurrent {
 		return Report{}, false, nil
 	}
+	generation, err := readGeneration(tx)
+	if err != nil {
+		return Report{}, false, x.databaseError(err)
+	}
 	r := x.newRefresher(ctx, tx, start)
 	found, err := walkStore(x.store, r)
 	if err != nil {
 		return Report{}, false, err
 	}
-	isUnchanged, err = r.isUnchanged(found)
+	recorded, err := x.recordedAt(r, generation)
+	if err != nil {
+		return Report{}, false, x.databaseError(err)
+	}
+	isUnchanged, err = r.isUnchanged(found, recorded)
 	if err != nil {
 		return Report{}, false, x.databaseError(err)
 	}
@@ -155,11 +173,27 @@ func (x *Index) readRefresh(
 	return x.recordReport(report, r), true, nil
 }
 
+// recordedAt returns the files rows of the index at generation, the one r's transaction reads: the
+// rows x keeps when they belong to that generation, reading no files row, and otherwise the rows r
+// reads, which x then keeps. A generation of "" names no state of the index, so its rows are read.
+func (x *Index) recordedAt(r *refresher, generation string) (map[string]recordedFile, error) {
+	if generation != "" && generation == x.kept.generation {
+		return x.kept.files, nil
+	}
+	recorded, err := r.recordedFiles()
+	if err != nil {
+		return nil, err
+	}
+	x.kept = keptFiles{generation: generation, files: recorded}
+	return recorded, nil
+}
+
 // writeRefresh brings the index up to date with the store in one IMMEDIATE transaction, taking the
 // write lock: it rebuilds every table when isForced or when the schema or configuration changed,
 // then walks the store under the lock and re-indexes only what changed since the files rows
 // recorded it, and renews the generation Stamps reports. The report it gives is recorded as the
-// one Report returns.
+// one Report returns, and the files rows it committed are kept, with the new generation, for the
+// next refresh to compare with.
 func (x *Index) writeRefresh(
 	ctx context.Context,
 	start time.Time,
@@ -180,7 +214,7 @@ func (x *Index) writeRefresh(
 		}
 	}()
 
-	report.rebuilt, err = ensureSchema(ctx, tx, configHash(x.store.Config), isForced)
+	report.rebuilt, err = ensureSchema(ctx, tx, x.storeHash(), isForced)
 	if err != nil {
 		return Report{}, x.databaseError(err)
 	}
@@ -201,12 +235,17 @@ func (x *Index) writeRefresh(
 	if err := r.renewGeneration(); err != nil {
 		return Report{}, x.databaseError(err)
 	}
+	generation, err := readGeneration(tx)
+	if err != nil {
+		return Report{}, x.databaseError(err)
+	}
 	if report.Indexed, err = r.countIndexed(); err != nil {
 		return Report{}, x.databaseError(err)
 	}
 	if err := commitTx(tx); err != nil {
 		return Report{}, fmt.Errorf("%s: commit refresh: %w", Path(x.store), err)
 	}
+	x.kept = keptFiles{generation: generation, files: r.files}
 	return x.recordReport(report, r), nil
 }
 
@@ -279,7 +318,10 @@ type refresher struct {
 	issueRoots []string
 	// refreshed is the refresh start, truncated to racyGranularity, in Unix nanoseconds.
 	refreshed int64
-	warnings  []diagnose.Finding
+	// files are the files rows a write refresh leaves, by path, as record adds them: the clean ones
+	// sync keeps and the ones indexFile writes.
+	files    map[string]recordedFile
+	warnings []diagnose.Finding
 	// walkClaims are the names the files the walk left out claim, which replaceWalkClaims stores.
 	walkClaims []claim
 }
@@ -350,6 +392,7 @@ func (r *refresher) sync(found []foundFile, report *Report) error {
 	for _, file := range found {
 		previous, isKnown, isClean := takeRecorded(recorded, file)
 		if isClean {
+			r.record(file.path, previous)
 			if err := r.rewarn(file.path, previous.problems); err != nil {
 				return err
 			}
@@ -377,26 +420,37 @@ func (r *refresher) sync(found []foundFile, report *Report) error {
 	return nil
 }
 
-// isUnchanged reports whether a write refresh of found would change no row: every found file is
-// recorded clean, no recorded file is gone, this walk's claims are the stored ones and the
-// membership verdicts decided from the rows are the stored ones. It reads through r.tx and writes
-// nothing. While all hold it gives r the warnings a write refresh would: the stored problems of
-// every file and the membership warnings; once one fails it stops, and r's warnings are partial.
-func (r *refresher) isUnchanged(found []foundFile) (bool, error) {
-	recorded, err := r.recordedFiles()
-	if err != nil {
-		return false, err
+// record adds row, the files row this refresh leaves for the file at path, to r.files, making the
+// map on first use.
+func (r *refresher) record(path string, row recordedFile) {
+	if r.files == nil {
+		r.files = map[string]recordedFile{}
 	}
+	r.files[path] = row
+}
+
+// isUnchanged reports whether a write refresh of found would change no row, recorded being the
+// files rows of the state r.tx reads: every found file is recorded clean, no recorded file is gone,
+// this walk's claims are the stored ones and, when the stored membership verdicts refuse a name or
+// leave a file out, the verdicts decided again from the rows are the stored ones. Verdicts that
+// refuse nothing are not decided again: a write refresh stores them in the transaction that writes
+// the rows they are decided from, and they give no warning. It reads through r.tx, writes nothing
+// and leaves recorded as it is. While all hold it gives r the warnings a write refresh would: the
+// stored problems of every file and the membership warnings; once one fails it stops, and r's
+// warnings are partial.
+func (r *refresher) isUnchanged(found []foundFile, recorded map[string]recordedFile) (bool, error) {
 	for _, file := range found {
-		previous, _, isClean := takeRecorded(recorded, file)
-		if !isClean {
+		previous, isKnown := recorded[file.path]
+		if !isKnown || previous.isDirty(file) {
 			return false, nil
 		}
 		if err := r.rewarn(file.path, previous.problems); err != nil {
 			return false, err
 		}
 	}
-	if len(recorded) > 0 {
+	// Every found file is recorded and the walk finds each path once, so a further row is a file
+	// that is gone.
+	if len(recorded) > len(found) {
 		return false, nil
 	}
 	stored, err := r.storedWalkClaims()
@@ -405,6 +459,13 @@ func (r *refresher) isUnchanged(found []foundFile) (bool, error) {
 	}
 	if !slices.Equal(stored, r.walkClaimKeys()) {
 		return false, nil
+	}
+	isRefusing, err := r.hasRefusingVerdicts()
+	if err != nil {
+		return false, err
+	}
+	if !isRefusing {
+		return true, nil
 	}
 	return r.isMembershipStored()
 }
@@ -463,7 +524,8 @@ func (r *refresher) rewarn(path string, problems sql.NullString) error {
 // through nodefile.ReadRegularFile: one that is no longer a regular file, or has grown past 1 MiB,
 // since the walk kept it is left out unread with a diagnose.NotRegular, never failing the
 // refresh. A file removed since the walk kept it is left without rows, and isGone reports it.
-// isKnown reports whether the index holds a files row for the file, as forget takes it.
+// isKnown reports whether the index holds a files row for the file, as forget takes it. The files
+// row it writes is also recorded in r.files.
 func (r *refresher) indexFile(file foundFile, isKnown bool) (isGone bool, err error) {
 	if err := r.forget(file.path, isKnown); err != nil {
 		return false, err
@@ -516,6 +578,14 @@ func (r *refresher) indexFile(file foundFile, isKnown bool) (isGone bool, err er
 	if err != nil {
 		return false, fmt.Errorf("index %s: %w", file.path, err)
 	}
+	r.record(file.path, recordedFile{
+		size:      file.size,
+		mtime:     file.mtime,
+		ctime:     file.ctime,
+		identity:  file.identity,
+		refreshed: r.refreshed,
+		problems:  stored,
+	})
 	if len(problems) > 0 {
 		return false, r.insertClaims(file, claimedNames(file, aliases), parse)
 	}

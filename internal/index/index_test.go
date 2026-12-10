@@ -1371,6 +1371,10 @@ func TestRefresh_BadStoredProblems_FailsNamingTheFile(t *testing.T) {
 		t.Fatalf("sql.Open: %v", err)
 	}
 	_, err = db.Exec(`UPDATE files SET problems = '{' WHERE path = ?`, ".capcom/issues/broken-issue.md")
+	if err == nil {
+		// Every writer of the index renews its generation, so x reads the files rows again.
+		_, err = db.Exec(`UPDATE meta SET value = 'corrupted' WHERE key = ?`, metaGeneration)
+	}
 	if closeErr := db.Close(); err != nil || closeErr != nil {
 		t.Fatalf("corrupt the stored problems: %v, %v", err, closeErr)
 	}
