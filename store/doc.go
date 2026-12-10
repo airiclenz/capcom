@@ -26,7 +26,17 @@
 // store and reads it. Every read brings the store's index under the git directory up to date with
 // the files first, so a hand edit, a merge or a git pull is seen by the next read without a call.
 //
+// The writes of an Issue go through the same write path as the capcom commands: Create, Update,
+// Claim, CloseIssue (which names the Issues the close made Ready), Reopen and AppendLog. Each write
+// but Create takes an optional if-match etag, as Issue returns it, and fails with a *ConflictError
+// when the file changed since; Reopen and AppendLog take an optional author for the Log entry they
+// add. Each returns the Issue's new etag and, on a handle opened WithLockCheck, the Tree lock's
+// warning as data. A write that would put a key line in a file that the store's format does not
+// admit yet, such as an ext map, fails with a *FormatError naming capcom upgrade: the package never
+// raises the format.
+//
 // The failures the package names are sentinel errors to match with errors.Is (ErrNotStoreRoot,
-// ErrFormatTooNew, ErrClosed, ErrNotFound and ErrInvalidID) and the *AmbiguousError to match with
+// ErrFormatTooNew, ErrClosed, ErrNotFound, ErrInvalidID, ErrConflict, ErrExists, ErrInvalidValue
+// and ErrRefused) and the *AmbiguousError, *ConflictError and *FormatError to match with
 // errors.As.
 package store

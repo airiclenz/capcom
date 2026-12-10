@@ -320,7 +320,13 @@ internal/index/depgraph.go — EntryGraph, DepBranches; internal/outline/outline
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./store`
 **Commit:** `feat(store): read the issue tree, ready, deps, search and knowledge`
 
-## 15. The public package writes Issues: create, update, claim, close, reopen, log
+## 15. The public package writes Issues: create, update, claim, close, reopen, log — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): re-derived from the assumption that `(*Store)` can export a write named `Close`: the handle's own `Close() error` (item 12) already holds the name, so the Issue close is `CloseIssue(ctx, ref, reason, CloseOptions)`; Create, Update, Claim, Reopen and AppendLog keep the plan's names.
+NOTES (2026-12-10): the lock warning does not call `lock.Worktree.CheckWrites`, which renews the holder's heartbeat when the caller descends from the holder process; ADR 0022 says the facade never takes, renews or breaks a lock. store/write.go's lockWarning mirrors CheckWrites's silent cases (lock free or orphaned, write of the lock's purpose, caller descending from the holder process via proc.Ancestry) without the renewal. An unreadable record comes back as a `LockWarning` with `Err` set.
+NOTES (2026-12-10): beyond the plan's ErrConflict/*ConflictError and *FormatError, the write errors map to new sentinels ErrExists (taken id), ErrInvalidValue (ops.ValueError, blank reason or Log text, empty update) and ErrRefused (ops.ChangeError, issue.StatusError, no doing status) plus the existing ErrInvalidID and ErrNotFound/*AmbiguousError, each keeping the internal error's text, so no write failure reaches a program as an unmatchable internal type.
+NOTES (2026-12-10): per-call options are typed structs (IfMatch inside IssueUpdate; ClaimOptions, CloseOptions, ReopenOptions, LogOptions); NewIssue takes Body as a string and leaves out the CLI's --why/--acceptance helpers; a zero NewIssue.Created takes now. CloseIssue and Reopen default to the first done / todo status and check a given status is declared (ErrInvalidValue) before ops judges its category (ErrRefused). Log and reopen entries are dated with local time.Now() as capcom log and reopen date them; close and create times are UTC to the second.
+NOTES (2026-12-10): consequential edit — store/doc.go: made necessary by the new writes and errors (the package doc listed only the reads and five sentinels).
 
 **What:**
 **Goal:** `(*Store)` exports `Create`, `Update` (all fields incl. plan, standing, ext), `Claim`, `Close` (returns newly-Ready ids), `Reopen`, `AppendLog`, each with an optional `IfMatch` and `Author` and a typed result holding the new etag and, under `WithLockCheck`, the lock warning; a stale etag fails with an error matching `errors.Is(err, store.ErrConflict)` and `errors.As(err, **store.ConflictError)`.

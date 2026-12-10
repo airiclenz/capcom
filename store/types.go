@@ -308,3 +308,155 @@ type NoteHit struct {
 	// prints them; nil when only the id or title matched.
 	Excerpt []string
 }
+
+// NewIssue describes the Issue Create writes. Only ID and Title are required.
+type NewIssue struct {
+	// ID is the new Issue's id, the program's choice: capcom never invents one. ValidID checks it
+	// and IDTaken tells whether another file already claims it.
+	ID string
+	// Parent names the Issue to create it below, as Issue resolves a name; "" places it at the top
+	// of the tree.
+	Parent string
+	Title  string
+	// Status is its status, outside the done and dropped categories; "" takes the first status of
+	// the todo category.
+	Status string
+	// Type is its type; "" takes task when the config declares it, else the first declared type.
+	Type string
+	// Priority is its priority, from 0, the most urgent, to 4; nil takes 2.
+	Priority *int
+	// Labels are its labels, kept once each.
+	Labels []string
+	// Plan is the basename of its plan document; "" sets none.
+	Plan string
+	// Deps name the Issues it depends on, as Issue resolves a name; each is written as the id it
+	// resolves to, once.
+	Deps []string
+	// IsStanding marks it standing, so it only groups its children.
+	IsStanding bool
+	// Ext is its ext map, which needs a store format that admits it.
+	Ext map[string]string
+	// Body is the markdown after the frontmatter; "" leaves the body empty.
+	Body string
+	// Created is when the Issue is created, stored in UTC to the second; the zero time takes now.
+	Created time.Time
+}
+
+// IssueUpdate describes the changes Update makes to an Issue. A nil field or an empty list leaves
+// its part of the Issue as it is; an update that changes nothing fails with ErrInvalidValue.
+type IssueUpdate struct {
+	// IfMatch is the etag the Issue's file must still have, as Issue returned it; "" skips the
+	// check.
+	IfMatch string
+	Title   *string
+	// Status is the new status, outside the done and dropped categories: CloseIssue and Reopen
+	// own those moves.
+	Status *string
+	Type   *string
+	// Priority is the new priority, from 0 to 4.
+	Priority *int
+	// Plan is the new plan basename; "" clears it.
+	Plan *string
+	// IsStanding sets the standing mark when true and clears it when false.
+	IsStanding *bool
+	// AddLabels are labels to add, kept once each; RemoveLabels are removed after them.
+	AddLabels    []string
+	RemoveLabels []string
+	// SetExt sets each of its keys in the ext map to its value; UnsetExt then removes each of its
+	// keys, a key the map does not hold included. A map left empty is dropped from the file.
+	SetExt   map[string]string
+	UnsetExt []string
+	// Replacements apply to the body in order, each to the body the ones before it left.
+	Replacements []Replacement
+	// Appends are added to the end of the body in order, after the replacements, each separated
+	// from the text before it by a blank line.
+	Appends []string
+}
+
+// Replacement replaces the one occurrence of Old in an Issue's body with New. An Old that is empty
+// or does not occur exactly once fails the update with ErrRefused.
+type Replacement struct {
+	Old string
+	New string
+}
+
+// ClaimOptions are the optional parts of a Claim.
+type ClaimOptions struct {
+	// IfMatch is the etag the Issue's file must still have; "" skips the check.
+	IfMatch string
+}
+
+// CloseOptions are the optional parts of a CloseIssue.
+type CloseOptions struct {
+	// Status is the status to close the Issue with, in the done or dropped category; "" takes the
+	// first status of the done category.
+	Status string
+	// IfMatch is the etag the Issue's file must still have; "" skips the check.
+	IfMatch string
+}
+
+// ReopenOptions are the optional parts of a Reopen.
+type ReopenOptions struct {
+	// Status is the status to reopen the Issue with, outside the done and dropped categories; ""
+	// takes the first status of the todo category.
+	Status string
+	// IfMatch is the etag the Issue's file must still have; "" skips the check.
+	IfMatch string
+	// Author is the name the Log entry of the reopen records; "" takes the author git would record
+	// (GIT_AUTHOR_NAME, then git config user.name, then USER). It must be one line without a colon,
+	// not starting with a space.
+	Author string
+}
+
+// LogOptions are the optional parts of an AppendLog.
+type LogOptions struct {
+	// IfMatch is the etag the Issue's file must still have; "" skips the check.
+	IfMatch string
+	// Author is the name the Log entry records; "" takes the author git would record
+	// (GIT_AUTHOR_NAME, then git config user.name, then USER). It must be one line without a colon,
+	// not starting with a space.
+	Author string
+}
+
+// WriteResult is what a write of an Issue reports once it has landed.
+type WriteResult struct {
+	// ID is the id of the Issue written.
+	ID string
+	// Path is the Issue's file as written, relative to the working tree root with forward slashes:
+	// a close or reopen can move it between the open and the closed Issues' directories.
+	Path string
+	// ETag identifies the file's content as written, for the next write's if-match etag.
+	ETag string
+	// Lock is the warning of the worktree's Tree lock, set only on a handle opened WithLockCheck
+	// while another session holds the lock; nil otherwise.
+	Lock *LockWarning
+}
+
+// CloseResult is what CloseIssue reports once the close has landed.
+type CloseResult struct {
+	WriteResult
+	// NewlyReady are the ids of the todo Issues the close made Ready, in tree order; never nil.
+	NewlyReady []string
+}
+
+// LockWarning is the warning a write gets while another session holds the worktree's Tree lock.
+// The lock is signalled, not enforced: the write it comes with has landed. A write stays silent,
+// with no warning, while the lock is free, when it targets the Issue whose id is the lock's
+// purpose, and when the process descends from the lock's holder process.
+type LockWarning struct {
+	// RecordPath is the lock record's file.
+	RecordPath string
+	// Holder names the session holding the lock and Purpose what it is doing.
+	Holder  string
+	Purpose string
+	// Age is how long the lock has been held, and HeartbeatAge how long ago its holder last
+	// renewed it.
+	Age          time.Duration
+	HeartbeatAge time.Duration
+	// IsStale marks a lock whose heartbeat is older than the lock's time to live: its holder may
+	// be gone.
+	IsStale bool
+	// Err is set instead of the fields above but RecordPath when the lock record could not be
+	// read, so whether another session holds the lock is unknown.
+	Err error
+}
