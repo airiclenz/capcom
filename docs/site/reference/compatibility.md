@@ -1,13 +1,14 @@
 ---
 title: "Compatibility"
-description: "What capcom keeps stable from one release to the next, each promise with the test that holds it: the store files and store formats, the --json and --kv output, the exit codes and error codes, and how something stable is retired."
+description: "What capcom keeps stable from one release to the next, each promise with the test that holds it: the store files and store formats, the --json and --kv output, the exit codes and error codes, how something stable is retired, and why the experimental Go API is not yet stable."
 sidebar: { order: 5 }
 ---
 
 An agent, script or CI job written against capcom keeps working on a newer capcom as long as it
 relies only on what this page promises. Each promise names the test that holds it: a change that
-breaks the promise fails that test, so it cannot reach a release unnoticed. The two promises with
-no test, the CHANGELOG entry for a format bump and the deprecation rule, are marked as policy.
+breaks the promise fails that test, so it cannot reach a release unnoticed. The three promises
+with no test, the CHANGELOG entry for a format bump, the CHANGELOG entry for a break of the Go API
+and the deprecation rule, are marked as policy.
 
 ## Store files
 
@@ -101,9 +102,17 @@ The error codes are `not_found`, `exists`, `invalid`, `conflict`, `locked` and `
   warnings and hints, and help text. A script that needs a value reads it from `--json` or `--kv`,
   and tells failures apart by their `code`, never by their `message`.
 - **`capcom ui`.** The terminal UI's screens, keys and layout. It takes no `--json`.
+- **The Go API.** The package `github.com/airiclenz/capcom/store` (see [Go API](go-api.md)) is
+  experimental until a v1 is announced: any release may change or remove its types, functions and
+  methods. **Every breaking change gets a CHANGELOG entry that starts `Go API (breaking):`**
+  (policy), saying what changed and what to use instead, so a search of the CHANGELOG for that text
+  lists what to check before you upgrade. The store files it writes are the ones `capcom` writes,
+  and the promises under Store files hold for them.
 
 ## Deprecation
 
 Anything this page promises that has to go is first warned about for at least one minor release,
 with a CHANGELOG entry that says what goes and what to use instead (policy). Only after that
-release can it be removed, and a removal from `--json` or `--kv` output also bumps `schema`.
+release can it be removed, and a removal from `--json` or `--kv` output also bumps `schema`. The
+Go API is not covered while it is experimental: a break of it lands in the release that announces
+it.

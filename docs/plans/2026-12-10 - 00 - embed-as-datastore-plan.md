@@ -456,7 +456,9 @@ internal/store/store_test.go — git init helper; .capcom/knowledge/store-layout
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 -run '^$' -bench . -benchtime 5x ./store`; `capcom know show store-layout-scale`
 **Commit:** `test(store): benchmark the store package at 10,000 issues`
 
-## 22. Document the Go API for users
+## 22. Document the Go API for users — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the site sidebar is driven by page frontmatter, so go-api.md takes `sidebar: { order: 6 }` after Compatibility (5); index.md's Next steps gains the page as its last entry. compatibility.md's Deprecation section now says the Go API is not covered while experimental. The page's two Go snippets were compiled with go vet in a throwaway package inside the module, then removed.
 
 **What:**
 **Goal:** `docs/site/reference/go-api.md` describes the package (open/init, reads, writes, batch, change report, errors, concurrency, the experimental label and the `Go API (breaking):` CHANGELOG rule) and `docs/site/reference/compatibility.md` states its stability promise; the site navigation lists the page.

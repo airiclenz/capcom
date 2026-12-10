@@ -70,3 +70,4 @@ output, in the [quick start](getting-started/quickstart.md).
 - [File format](reference/file-format.md): the files capcom keeps under `.capcom/`.
 - [Compatibility](reference/compatibility.md): what capcom keeps stable from one release to the
   next.
+- [Go API](reference/go-api.md): use a capcom store as the datastore of your own Go program.
