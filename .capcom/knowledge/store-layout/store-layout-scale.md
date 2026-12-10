@@ -22,7 +22,7 @@ Model B Rev 1.1 (4 cores, 8 GB RAM), Linux 6.18 arm64, go1.26.11, the store in a
 | show | `Issue`, one in full | 200 ms | 142 ms | 139 ms | within |
 | search | `Search`, one word in ~5% of Issues | 200 ms | 197 ms | 198 ms | within |
 | create | `Create`, one top-level Issue | 300 ms | 2.28 s | 2.24 s | over: `scale-create-budget` |
-| close | `CloseIssue`, one open leaf Issue | 300 ms | 1.59 s | 1.42 s | over: `scale-close-budget` |
+| close | `CloseIssue`, one open leaf Issue | 300 ms | 291 ms | 288 ms | within |
 
 Re-measured on 2026-12-10 at commit c9f3067 with the walk statting each directory's node files
 concurrently (`perf(tree): stat a directory's entries concurrently in the walk`), two runs of the
@@ -38,6 +38,15 @@ Re-measured on 2026-12-10 at commit 37c80d4 with ready judging from narrow issue
 same machine: the ready row. Ready reads every Issue's id, parent, category, standing mark, labels,
 dependencies and aliases, and the full entry of only the todo Issues its filters select; the index
 keeps the nodes it read until its generation changes, so a handle's later ready reads none again.
+
+Re-measured on 2026-12-10 at commit 2fca447 with closing judging from kept issue nodes
+(`perf(index): close against kept files rows and patched issue nodes`), two runs of the full
+benchmark on the same machine: the close row. A close walks both trees twice, in the refresh before the write and in the
+one after it, and spends most of its time there. The refresh before the write reads a racily
+clean file again and writes nothing while its content is the one its row records; the refresh
+after the write skips the read pass, compares with the files rows the index keeps, decides the
+membership of the changed files alone while no name is refused, and patches the issue nodes the
+index keeps, so the next close reads none of them again.
 
 Every read refreshes the index first, so the warm refresh (140 to 210 ms since) is in every
 read's time and takes most of the 200 ms read budget. A CPU profile of `create` puts about half of a

@@ -172,7 +172,21 @@ store/changes_test.go — TestRefreshChanges_WriteThroughAnotherHandle_IsReporte
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/index/`; `GOMEMLIMIT=2GiB go test -count=1 -race ./store/`
 **Commit:** `perf(store): read back only the stamps a handle's own write changed`
 
-## 7. Closing an Issue judges from narrow nodes
+## 7. Closing an Issue judges from narrow nodes — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): deviation (approved by Airic, DECISION): item 7 reaches beyond its Files into internal/index/refresh.go for the four cuts. (1) A read refresh re-reads a racily clean file whose stat is unchanged and counts it unchanged, writing nothing, when its etag is the one its files row records (recordedFile.etag, isStatChanged/isRacy/isContentRecorded). (2) New entry point index.(*Index).RefreshAfterWrite skips the read pass; store.writeOnRoot uses it when op succeeded (rebaseline/takeRefreshed take isWritten), plain Refresh otherwise. (3) writeRefresh compares with the files rows the Index keeps when the generation under the lock is theirs (recordedUnder), and sync no longer takes the map apart, so no copy is needed.
+
+NOTES (2026-12-10): deviation (DECISION cut 4): re-derived from the assumption that membership lives in refresh.go: it is in internal/index/duplicates.go, so persistMembership now first tries persistChangedMembership, which, when no claims row exists, the stored verdicts refuse nothing and every name of the re-parsed files (id and aliases) is claimed exactly once, stores the same verdicts a full tree.DecideMembership would (kept rows for new files, dropped rows for removed ones, excluded cleared) without reading every file's names; otherwise, on a rebuild, or past 256 changed files, the full decision runs as before.
+
+NOTES (2026-12-10): deviation (the NewCloser cut, DECISION "if still worth it"): after cuts 1-4 close measured 361 ms, of which NewCloser re-reading every issue node was ~80 ms, because the refresh after each write still renews the generation. No cut inside internal/ops reaches it, so internal/index/index.go now keeps each node's path (keptIssueNodes.paths) and writeRefresh patches the kept nodes in its own transaction (patchedNodes: re-reads only the stamp paths' nodes via the new readIssueNodesAt and merges them in tree order) when they belong to the generation it found; otherwise they are read whole next time as before.
+
+NOTES (2026-12-10): deviation: with all five cuts close still measured 303-307 ms; two guarantee-neutral cuts in internal/index/walk.go brought it under: a node path is cut from the worktree root prefix instead of filepath.Rel (relativeBelow, store.RelativePath as fallback), and the found files are sorted with strings.Compare and only when not already sorted. Changing changeStamp's Sprintf gave nothing measurable and was dropped.
+
+NOTES (2026-12-10): measured, full benchmark run alone twice: close 291 ms and 288 ms (base of this item 915 ms isolated). The margin is thin: the timed region includes the sub-benchmark's own store.Open and the first close's full node read of a fresh handle (~35 ms of the average). Create also fell from 1.85 s to 1.29 s as a side effect (item 9 owns it).
+
+NOTES (2026-12-10): Store-level guarantees unchanged: the agreement test (TestRefreshAfterWrite_EachWrite_LeavesTheTablesAndNodesOfAForcedRebuild) checks tables, warnings and issue nodes against a forced rebuild after each write, clash and no-change step included; TestRefreshAfterWrite_AnotherIndexWroteSince_* covers kept rows of a stale generation; TestPersistChangedMembership_* pins when the fast path runs; two racy-clean tests (one swaps readNodeFile, not parallel). All were mutation-checked. The ops test is TestClose_IndexRefreshedAfterEachWrite_NewlyReadyNamesTheAliasDependentAndTheParent.
+
+NOTES (2026-12-10): consequential edit — store/changes_internal_test.go: made necessary by rebaseline's new isWritten parameter (passes false, the failed-op path its tests describe).
 
 **What:**
 **Goal:** `CloseIssue` returns the same written Issue and the same `NewlyReady` ids as before, the CLI's `capcom close` prints the same, and `BenchmarkScale/close` is within 300 ms. Depends on items 4 and 6.

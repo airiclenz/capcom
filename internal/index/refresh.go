@@ -40,13 +40,27 @@ var readNodeFile = nodefile.ReadRegularFile
 // rebuild: a file was parsed again or its rows dropped, every table was rebuilt, or the files the
 // walk leaves out (oversize, not regular, below an orphan directory) claim other names than
 // before. With no file changed since a refresh that recorded it clean, it re-parses nothing and
-// reports false; a racily clean file is read once more and counts as changed. On failure it
-// returns false with the error, and Report keeps the previous refresh's report; the error matches
-// ErrBusy when this refresh had changes to write and another command kept the index locked past
-// the busy timeout. A refresh with nothing to write takes no write lock, so it never waits on
-// another command's write.
+// reports false; a racily clean file is read once more and counts as changed only when its content
+// is no longer the content its files row records (its etag). On failure it returns false with the
+// error, and Report keeps the previous refresh's report; the error matches ErrBusy when this
+// refresh had changes to write and another command kept the index locked past the busy timeout.
+// A refresh with nothing to write takes no write lock, so it never waits on another command's
+// write.
 func (x *Index) Refresh() (bool, error) {
 	report, err := x.refresh(false)
+	if err != nil {
+		return false, err
+	}
+	return report.isChanged(), nil
+}
+
+// RefreshAfterWrite is Refresh for a caller that has just written files of the store: it skips the
+// read pass, which would only find those writes and walk both trees once more, and refreshes in
+// one write transaction, as Refresh does whenever it finds changes. It reports and fails as Refresh
+// does, and records its report the same way; with nothing changed after all it still takes the
+// write lock and renews the generation.
+func (x *Index) RefreshAfterWrite() (bool, error) {
+	report, err := x.refreshPasses(false, false)
 	if err != nil {
 		return false, err
 	}
@@ -59,10 +73,11 @@ func (x *Index) Refresh() (bool, error) {
 // schema version or configured statuses and types changed since the index was recorded, a file new,
 // changed in size, mtime, change time or identity, racily clean or gone, changed walk claims, or
 // stored membership verdicts that refuse a name or leave a file out and differ from the ones
-// decided again from the rows. It reads no files row while the index generation is still the one
-// this Index's previous refresh left: it compares with the rows that refresh read or wrote. With
-// none it returns the Report a write refresh would give, writing nothing, so it never waits on
-// another command's write. Otherwise, and always when isForced, it
+// decided again from the rows; a racily clean file is read again and counts only when its content
+// is not the one its files row records. It reads no files row while the index generation is still
+// the one this Index's previous refresh left: it compares with the rows that refresh read or
+// wrote. With none it returns the Report a write refresh would give, writing nothing, so it never
+// waits on another command's write. Otherwise, and always when isForced, it
 // writes in one IMMEDIATE transaction that walks both trees again under the lock, so it never
 // forgets a file another command indexed after the read pass: it re-parses only the files that
 // changed, drops the rows of files that are gone, and rebuilds everything when the schema or the
@@ -71,13 +86,19 @@ func (x *Index) Refresh() (bool, error) {
 // used are reported in the Report's Warnings and left out; refresh itself fails only when the index
 // or the tree cannot be read, with ErrBusy when another command held the index locked while this
 // one had changes to write.
-func (x *Index) refresh(isForced bool) (report Report, err error) {
+func (x *Index) refresh(isForced bool) (Report, error) {
+	return x.refreshPasses(isForced, !isForced)
+}
+
+// refreshPasses runs refresh's passes: the read pass first when isReadFirst, returning its report
+// when it finds nothing to write, then the write pass, which rebuilds every table when isForced.
+func (x *Index) refreshPasses(isForced, isReadFirst bool) (report Report, err error) {
 	ctx := context.Background()
 	start := x.now().Truncate(racyGranularity)
 	// Deferred first so it runs last: any failure of either transaction reads as ErrBusy when
 	// another command held the index locked.
 	defer func() { err = asBusyError(Path(x.store), err) }()
-	if !isForced {
+	if isReadFirst {
 		var isUnchanged bool
 		report, isUnchanged, err = x.readRefresh(ctx, start)
 		if err != nil || isUnchanged {
@@ -119,11 +140,12 @@ func relativeRoots(worktreeRoot string, roots []string) []string {
 
 // readRefresh walks the store and checks, in a deferred read transaction that never takes the write
 // lock, whether a write refresh would change anything: the schema and configuration are current,
-// every found file is recorded clean, no recorded file is gone, and the walk claims and membership
-// verdicts are the stored ones, as refresher.isUnchanged checks them. The files rows it compares
-// with are the ones x keeps when the generation it reads is the one they belong to, and otherwise
-// the ones it reads, which x then keeps. isUnchanged reports that all hold; report is then the
-// Report a write refresh would give, warnings included, and is recorded as the one Report returns.
+// every found file is recorded clean, or racily clean with the content its row records, no recorded
+// file is gone, and the walk claims and membership verdicts are the stored ones, as
+// refresher.isUnchanged checks them. The files rows it compares with are the ones x keeps when the
+// generation it reads is the one they belong to, and otherwise the ones it reads, which x then
+// keeps. isUnchanged reports that all hold; report is then the Report a write refresh would give,
+// warnings included, and is recorded as the one Report returns.
 // The read transaction ends before readRefresh returns, so it never upgrades to a write lock and
 // two refreshes never deadlock.
 func (x *Index) readRefresh(
@@ -192,10 +214,13 @@ func (x *Index) recordedAt(r *refresher, generation string) (map[string]recorded
 // writeRefresh brings the index up to date with the store in one IMMEDIATE transaction, taking the
 // write lock: it rebuilds every table when isForced or when the schema or configuration changed,
 // then walks the store under the lock and re-indexes only what changed since the files rows
-// recorded it, and renews the generation Stamps reports. The report it gives names the generation
-// it found under the lock (none on a rebuild), the one it left and the files whose Stamp it may
-// have changed; it is recorded as the one Report returns, and the files rows it committed are
-// kept, with the new generation, for the next refresh to compare with.
+// recorded it, comparing with the files rows x keeps when the generation it finds under the lock is
+// the one they belong to and reading them otherwise, and renews the generation Stamps reports. The
+// report it gives names the generation it found under the lock (none on a rebuild), the one it
+// left and the files whose Stamp it may have changed; it is recorded as the one Report returns, and
+// the files rows it committed are kept, with the new generation, for the next refresh to compare
+// with. The issue nodes x keeps are patched to the rows it committed when they belong to the
+// generation it found (patchedNodes).
 func (x *Index) writeRefresh(
 	ctx context.Context,
 	start time.Time,
@@ -230,13 +255,17 @@ func (x *Index) writeRefresh(
 	if err != nil {
 		return Report{}, err
 	}
-	if err := r.sync(found, &report); err != nil {
+	recorded, err := x.recordedUnder(r, report)
+	if err != nil {
+		return Report{}, x.databaseError(err)
+	}
+	if err := r.sync(found, recorded, &report); err != nil {
 		return Report{}, x.databaseError(err)
 	}
 	if report.walkClaimsChanged, err = r.replaceWalkClaims(); err != nil {
 		return Report{}, x.databaseError(err)
 	}
-	if err := r.persistMembership(report.parsed); err != nil {
+	if err := r.persistMembership(report.parsed, report.removed, report.rebuilt); err != nil {
 		return Report{}, x.databaseError(err)
 	}
 	if err := r.renewGeneration(); err != nil {
@@ -251,11 +280,31 @@ func (x *Index) writeRefresh(
 	if report.Indexed, err = r.countIndexed(); err != nil {
 		return Report{}, x.databaseError(err)
 	}
+	nodes, isPatched, err := x.patchedNodes(tx, report.foundGeneration, generation, report.stampPaths)
+	if err != nil {
+		return Report{}, err
+	}
 	if err := commitTx(tx); err != nil {
 		return Report{}, fmt.Errorf("%s: commit refresh: %w", Path(x.store), err)
 	}
 	x.kept = keptFiles{generation: generation, files: r.files}
+	if isPatched {
+		x.keptNodes = nodes
+	}
 	return x.recordReport(report, r), nil
+}
+
+// recordedUnder returns the files rows a write refresh compares with: the rows x keeps when report,
+// the write refresh's so far, found the index at the generation they belong to, reading no files
+// row, and otherwise the rows r reads. A rebuild has none.
+func (x *Index) recordedUnder(r *refresher, report Report) (map[string]recordedFile, error) {
+	if report.rebuilt {
+		return map[string]recordedFile{}, nil
+	}
+	if report.foundGeneration != "" && report.foundGeneration == x.kept.generation {
+		return x.kept.files, nil
+	}
+	return r.recordedFiles()
 }
 
 // stampPaths merges the paths of files a write refresh parsed again, dropped, or gave another
@@ -379,39 +428,54 @@ type recordedFile struct {
 	identity  string
 	refreshed int64
 	problems  sql.NullString
+	// etag is the etag of the content the row was parsed from, "" for a file read unread.
+	etag string
 }
 
-// isDirty reports whether the file must be read again: its size, mtime, change time or identity
-// changed, or its mtime or change time is not older than the refresh that recorded it
-// (racy-clean). The change time and identity catch an edit that keeps the size and restores the
-// mtime, with no file body read.
+// isDirty reports whether the file must be read again: its stat changed (isStatChanged) or the row
+// is racily clean (isRacy).
 func (recorded recordedFile) isDirty(file foundFile) bool {
-	return recorded.size != file.size || recorded.mtime != file.mtime ||
-		recorded.ctime != file.ctime || recorded.identity != file.identity ||
-		recorded.mtime >= recorded.refreshed || recorded.ctime >= recorded.refreshed
+	return recorded.isStatChanged(file) || recorded.isRacy()
 }
 
-// takeRecorded looks up the files row of file in recorded and deletes it there, so the rows left
-// once every found file is taken are those of the files that are gone. isKnown reports whether the
-// row exists, and isClean whether it does and the file needs no new read.
-func takeRecorded(
-	recorded map[string]recordedFile,
-	file foundFile,
-) (previous recordedFile, isKnown, isClean bool) {
-	previous, isKnown = recorded[file.path]
-	delete(recorded, file.path)
-	return previous, isKnown, isKnown && !previous.isDirty(file)
+// isStatChanged reports whether the file's size, mtime, change time or identity is not the one the
+// row records. The change time and identity catch an edit that keeps the size and restores the
+// mtime, with no file body read.
+func (recorded recordedFile) isStatChanged(file foundFile) bool {
+	return recorded.size != file.size || recorded.mtime != file.mtime ||
+		recorded.ctime != file.ctime || recorded.identity != file.identity
+}
+
+// isRacy reports whether the row is racily clean: the file's mtime or change time is not older than
+// the refresh that recorded it, so a same-size edit in that tick could leave the stat unchanged.
+func (recorded recordedFile) isRacy() bool {
+	return recorded.mtime >= recorded.refreshed || recorded.ctime >= recorded.refreshed
+}
+
+// isContentRecorded reports whether the file, whose stat the row records, holds the content the row
+// was parsed from: its etag is the row's. A row of a file read unread holds no etag, and a file
+// that cannot be read now is not the one recorded; neither fails, the write refresh reads it again.
+func (recorded recordedFile) isContentRecorded(file foundFile) bool {
+	if recorded.etag == "" {
+		return false
+	}
+	data, err := readNodeFile(file.absolute)
+	return err == nil && nodefile.ETag(data) == recorded.etag
 }
 
 // sync re-indexes the new and changed files, keeps the clean ones and forgets the vanished ones.
-func (r *refresher) sync(found []foundFile, report *Report) error {
-	recorded, err := r.recordedFiles()
-	if err != nil {
-		return err
-	}
+// recorded are the files rows of the index r.tx writes, by path; sync leaves them as they are, so
+// they may be the rows x keeps.
+func (r *refresher) sync(found []foundFile, recorded map[string]recordedFile, report *Report) error {
+	r.files = make(map[string]recordedFile, len(found))
+	known := 0
+	isGoneFound := map[string]bool{}
 	for _, file := range found {
-		previous, isKnown, isClean := takeRecorded(recorded, file)
-		if isClean {
+		previous, isKnown := recorded[file.path]
+		if isKnown {
+			known++
+		}
+		if isKnown && !previous.isDirty(file) {
 			r.record(file.path, previous)
 			if err := r.rewarn(file.path, previous.problems); err != nil {
 				return err
@@ -424,17 +488,25 @@ func (r *refresher) sync(found []foundFile, report *Report) error {
 		}
 		if isGone {
 			if isKnown {
+				isGoneFound[file.path] = true
 				report.removed = append(report.removed, file.path)
 			}
 			continue
 		}
 		report.parsed = append(report.parsed, file.path)
 	}
-	for path := range recorded {
-		if err := r.forget(path, true); err != nil {
-			return err
+	// Every found file is recorded at most once, so a recorded row beyond the found ones is a file
+	// that is gone: one the walk no longer found.
+	if known < len(recorded) {
+		for path := range recorded {
+			if _, isFound := r.files[path]; isFound || isGoneFound[path] {
+				continue
+			}
+			if err := r.forget(path, true); err != nil {
+				return err
+			}
+			report.removed = append(report.removed, path)
 		}
-		report.removed = append(report.removed, path)
 	}
 	slices.Sort(report.removed)
 	return nil
@@ -450,18 +522,22 @@ func (r *refresher) record(path string, row recordedFile) {
 }
 
 // isUnchanged reports whether a write refresh of found would change no row, recorded being the
-// files rows of the state r.tx reads: every found file is recorded clean, no recorded file is gone,
-// this walk's claims are the stored ones and, when the stored membership verdicts refuse a name or
-// leave a file out, the verdicts decided again from the rows are the stored ones. Verdicts that
-// refuse nothing are not decided again: a write refresh stores them in the transaction that writes
-// the rows they are decided from, and they give no warning. It reads through r.tx, writes nothing
-// and leaves recorded as it is. While all hold it gives r the warnings a write refresh would: the
-// stored problems of every file and the membership warnings; once one fails it stops, and r's
-// warnings are partial.
+// files rows of the state r.tx reads: every found file is recorded clean, or racily clean and still
+// holding the content its row records (isContentRecorded, one read of the file), no recorded file
+// is gone, this walk's claims are the stored ones and, when the stored membership verdicts refuse
+// a name or leave a file out, the verdicts decided again from the rows are the stored ones.
+// Verdicts that refuse nothing are not decided again: a write refresh stores them in the
+// transaction that writes the rows they are decided from, and they give no warning. It reads
+// through r.tx, writes nothing and leaves recorded as it is. While all hold it gives r the
+// warnings a write refresh would: the stored problems of every file and the membership warnings;
+// once one fails it stops, and r's warnings are partial.
 func (r *refresher) isUnchanged(found []foundFile, recorded map[string]recordedFile) (bool, error) {
 	for _, file := range found {
 		previous, isKnown := recorded[file.path]
-		if !isKnown || previous.isDirty(file) {
+		if !isKnown || previous.isStatChanged(file) {
+			return false, nil
+		}
+		if previous.isRacy() && !previous.isContentRecorded(file) {
 			return false, nil
 		}
 		if err := r.rewarn(file.path, previous.problems); err != nil {
@@ -502,7 +578,8 @@ func (r *refresher) countIndexed() (int, error) {
 
 // recordedFiles reads every files row, by path.
 func (r *refresher) recordedFiles() (map[string]recordedFile, error) {
-	rows, err := r.tx.QueryContext(r.ctx, `SELECT path, size, mtime, ctime, identity, refreshed, problems FROM files`)
+	rows, err := r.tx.QueryContext(r.ctx,
+		`SELECT path, size, mtime, ctime, identity, refreshed, problems, etag FROM files`)
 	if err != nil {
 		return nil, fmt.Errorf("read indexed files: %w", err)
 	}
@@ -513,6 +590,7 @@ func (r *refresher) recordedFiles() (map[string]recordedFile, error) {
 		var file recordedFile
 		if err := rows.Scan(
 			&path, &file.size, &file.mtime, &file.ctime, &file.identity, &file.refreshed, &file.problems,
+			&file.etag,
 		); err != nil {
 			return nil, fmt.Errorf("read indexed files: %w", err)
 		}
@@ -609,6 +687,7 @@ func (r *refresher) indexFile(file foundFile, isKnown bool) (isGone bool, err er
 		identity:  file.identity,
 		refreshed: r.refreshed,
 		problems:  stored,
+		etag:      etag,
 	})
 	if len(problems) > 0 {
 		return false, r.insertClaims(file, claimedNames(file, aliases), parse)

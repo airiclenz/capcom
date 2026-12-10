@@ -90,7 +90,7 @@ func rebaselineHolding(t *testing.T, handle *Store) (seen, indexed index.Stamps)
 		t.Fatalf("lock: %v", err)
 	}
 	defer handle.shared.unlock()
-	handle.changes.rebaseline(handle.shared.index)
+	handle.changes.rebaseline(handle.shared.index, false)
 	indexed, err := handle.shared.index.Stamps()
 	if err != nil {
 		t.Fatalf("Stamps: %v", err)

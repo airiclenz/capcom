@@ -1,11 +1,13 @@
 package index
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -679,4 +681,281 @@ func TestRefresh_EditsRenamesAndRemovals_LeaveTheTablesOfAForcedRebuild(t *testi
 		}
 		assertFtsRowidsMatchFiles(t, x)
 	}
+}
+
+// referenceIndex opens an index of the tree s stores in another git dir, for a test to rebuild
+// from the same tree and compare with.
+func referenceIndex(t *testing.T, s *store.Store) *Index {
+	t.Helper()
+	gitDir := filepath.Join(t.TempDir(), ".git")
+	return openIndex(t, &store.Store{
+		Root:         s.Root,
+		WorktreeRoot: s.WorktreeRoot,
+		GitDir:       gitDir,
+		GitCommonDir: gitDir,
+		Config:       s.Config,
+	})
+}
+
+// assertAgreesWithRebuild rebuilds reference from the tree x indexes and fails the test unless x
+// holds the same rows, gives the same warnings and reads the same issue nodes.
+func assertAgreesWithRebuild(t *testing.T, step string, x, reference *Index) {
+	t.Helper()
+	rebuilt, err := reference.refresh(true)
+	if err != nil {
+		t.Fatalf("%s: forced rebuild: %v", step, err)
+	}
+	got, want := indexTables(t, x), indexTables(t, reference)
+	for table, wantRows := range want {
+		if !slices.Equal(got[table], wantRows) {
+			t.Errorf("%s: table %s =\n%s\nwant the forced rebuild's\n%s",
+				step, table, strings.Join(got[table], "\n"), strings.Join(wantRows, "\n"))
+		}
+	}
+	if gotWarnings, wantWarnings := warningStrings(x.Report()), warningStrings(rebuilt); !slices.Equal(gotWarnings, wantWarnings) {
+		t.Errorf("%s: warnings = %q, want the forced rebuild's %q", step, gotWarnings, wantWarnings)
+	}
+	gotNodes, err := x.IssueNodes()
+	if err != nil {
+		t.Fatalf("%s: IssueNodes: %v", step, err)
+	}
+	wantNodes, err := reference.IssueNodes()
+	if err != nil {
+		t.Fatalf("%s: reference IssueNodes: %v", step, err)
+	}
+	if !reflect.DeepEqual(gotNodes, wantNodes) {
+		t.Errorf("%s: issue nodes =\n%+v\nwant the forced rebuild's\n%+v", step, gotNodes, wantNodes)
+	}
+	assertFtsRowidsMatchFiles(t, x)
+}
+
+func TestRefreshAfterWrite_EachWrite_LeavesTheTablesAndNodesOfAForcedRebuild(t *testing.T) {
+	t.Parallel()
+	s := newClosedRootStore(t)
+	writeIssue(t, s, "keep.md", issueWith("Keep", "open", "aliases: [kept-alias]\nlabels: [stays]\n"))
+	writeIssue(t, s, "edit-me.md", issueText("Edit me", "open", "alphaword\n"))
+	writeIssue(t, s, "rename-me.md", issueWith("Rename me", "open", "deps: [kept-alias]\n"))
+	writeIssue(t, s, "zz-last.md", issueText("Last", "open", ""))
+	writeNote(t, s, "guide.md", "---\ntitle: Guide\n---\nRead me.\n")
+	x := openIndex(t, s, laterClock())
+	reference := referenceIndex(t, s)
+	// The nodes x keeps from here on are patched by each write refresh, never read whole again.
+	if _, err := x.IssueNodes(); err != nil {
+		t.Fatalf("IssueNodes: %v", err)
+	}
+	remove := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.Remove(filepath.Join(s.WorktreeRoot, filepath.FromSlash(path))); err != nil {
+			t.Fatalf("Remove: %v", err)
+		}
+	}
+	steps := []struct {
+		name string
+		edit func(t *testing.T)
+	}{{
+		name: "changes nothing",
+		edit: func(*testing.T) {},
+	}, {
+		name: "adds an issue with an alias and a Note with an issue's id",
+		edit: func(t *testing.T) {
+			writeIssue(t, s, "new-one.md", issueWith("New one", "open", "aliases: [fresh-name]\n"))
+			writeNote(t, s, "keep.md", "---\ntitle: Keep\n---\nA Note.\n")
+		},
+	}, {
+		name: "renames an issue, edits one and adds a child in the middle of the tree",
+		edit: func(t *testing.T) {
+			remove(t, ".capcom/issues/rename-me.md")
+			writeIssue(t, s, "renamed.md", issueWith("Rename me", "open", "deps: [kept-alias]\n"))
+			writeIssue(t, s, "edit-me.md", issueText("Edit me", "open", "bravoword after the edit\n"))
+			writeIssue(t, s, "keep/child.md", issueText("Child", "open", ""))
+		},
+	}, {
+		name: "closes an issue into the closed root",
+		edit: func(t *testing.T) {
+			remove(t, ".capcom/issues/keep/child.md")
+			writeClosedIssue(t, s, "keep/child.md", closedIssueText("Child"))
+		},
+	}, {
+		name: "adds an alias another issue has as its id",
+		edit: func(t *testing.T) {
+			writeIssue(t, s, "clash.md", issueWith("Clash", "open", "aliases: [keep]\n"))
+		},
+	}, {
+		name: "removes the clash",
+		edit: func(t *testing.T) {
+			remove(t, ".capcom/issues/clash.md")
+		},
+	}, {
+		name: "adds an issue whose id another issue has as an alias",
+		edit: func(t *testing.T) {
+			writeIssue(t, s, "kept-alias.md", issueText("Kept alias", "open", ""))
+		},
+	}, {
+		name: "removes it and adds two issues listing one alias",
+		edit: func(t *testing.T) {
+			remove(t, ".capcom/issues/kept-alias.md")
+			writeIssue(t, s, "twin-a.md", issueWith("Twin A", "open", "aliases: [twin]\n"))
+			writeIssue(t, s, "twin-b.md", issueWith("Twin B", "open", "aliases: [twin]\n"))
+		},
+	}, {
+		name: "removes one twin and a Note",
+		edit: func(t *testing.T) {
+			remove(t, ".capcom/issues/twin-b.md")
+			remove(t, ".capcom/knowledge/keep.md")
+		},
+	}}
+	for _, step := range steps {
+		step.edit(t)
+
+		if _, err := x.RefreshAfterWrite(); err != nil {
+			t.Fatalf("%s: RefreshAfterWrite: %v", step.name, err)
+		}
+
+		if x.keptNodes.generation != generationOf(t, x) {
+			t.Errorf("%s: kept nodes at generation %q, want the patched ones of %q",
+				step.name, x.keptNodes.generation, generationOf(t, x))
+		}
+		assertAgreesWithRebuild(t, step.name, x, reference)
+	}
+}
+
+func TestRefreshAfterWrite_AnotherIndexWroteSince_LeavesTheTablesOfAForcedRebuild(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeIssue(t, s, "keep.md", issueText("Keep", "open", ""))
+	x := openIndex(t, s, laterClock())
+	if _, err := x.IssueNodes(); err != nil {
+		t.Fatalf("IssueNodes: %v", err)
+	}
+	other := openIndex(t, s, laterClock())
+	reference := referenceIndex(t, s)
+	writeIssue(t, s, "by-other.md", issueText("By the other", "open", ""))
+	if _, err := other.Refresh(); err != nil {
+		t.Fatalf("other Refresh: %v", err)
+	}
+	writeIssue(t, s, "by-this.md", issueText("By this one", "open", ""))
+
+	report, err := x.refreshPasses(false, false)
+
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if !slices.Equal(report.parsed, []string{".capcom/issues/by-this.md"}) {
+		t.Errorf("parsed = %q, want only by-this.md, the one the other index had not indexed", report.parsed)
+	}
+	assertAgreesWithRebuild(t, "after the other index wrote", x, reference)
+}
+
+// racyIndex writes racy-issue.md with title, stamped tick, and opens an index whose clock reads
+// a moment later, in the same second, so the file stays racily clean.
+func racyIndex(t *testing.T, title string) (*store.Store, *Index) {
+	t.Helper()
+	s := newStore(t)
+	tick := time.Date(2026, 10, 11, 12, 0, 0, 500_000_000, time.UTC)
+	path := writeIssue(t, s, "racy-issue.md", issueText(title, "open", ""))
+	if err := os.Chtimes(path, tick, tick); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+	return s, openIndex(t, s, withClock(func() time.Time { return tick.Add(200 * time.Millisecond) }))
+}
+
+func TestRefresh_RacilyCleanFileWithItsRecordedContent_WritesNothing(t *testing.T) {
+	t.Parallel()
+	_, x := racyIndex(t, "Title A")
+	before := generationOf(t, x)
+
+	isChanged := exportedRefresh(t, x)
+
+	if after := generationOf(t, x); isChanged || after != before {
+		t.Errorf("Refresh = %v, generation %q then %q; want false and no write", isChanged, before, after)
+	}
+}
+
+// TestRefresh_RacilyCleanFileEditedKeepingItsStat_IsReadAgain swaps the package's readNodeFile
+// seam, so it does not run in parallel.
+func TestRefresh_RacilyCleanFileEditedKeepingItsStat_IsReadAgain(t *testing.T) {
+	_, x := racyIndex(t, "Title A")
+	original := readNodeFile
+	t.Cleanup(func() { readNodeFile = original })
+	// The file reads as edited while its stat stays the one recorded, as a same-size edit within
+	// the recorded tick leaves it.
+	readNodeFile = func(name string) ([]byte, error) {
+		if filepath.Base(name) == "racy-issue.md" {
+			return []byte(issueText("Title B", "open", "")), nil
+		}
+		return original(name)
+	}
+
+	isChanged := exportedRefresh(t, x)
+
+	if title := mustIssue(t, x, "racy-issue").Title; !isChanged || title != "Title B" {
+		t.Errorf("Refresh = %v, title %q; want true and the edit seen", isChanged, title)
+	}
+}
+
+func TestPersistChangedMembership_ChangedNames_DecidesAloneOnlyWhenEachIsClaimedOnce(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		file        string
+		content     string
+		isPersisted bool
+	}{
+		{"new id and alias", "fresh.md", issueWith("Fresh", "open", "aliases: [fresh-name]\n"), true},
+		{"alias another issue has as its id", "clash.md", issueWith("Clash", "open", "aliases: [keep]\n"), false},
+		{"id another issue has as an alias", "kept-alias.md", issueText("Kept alias", "open", ""), false},
+		{"alias another issue has as an alias", "twin.md", issueWith("Twin", "open", "aliases: [kept-alias]\n"), false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			writeIssue(t, s, "keep.md", issueWith("Keep", "open", "aliases: [kept-alias]\n"))
+			x := openIndex(t, s, laterClock())
+			writeIssue(t, s, test.file, test.content)
+
+			isPersisted := persistChangedMembershipOnce(t, x)
+
+			if isPersisted != test.isPersisted {
+				t.Errorf("persistChangedMembership = %v, want %v", isPersisted, test.isPersisted)
+			}
+		})
+	}
+}
+
+// persistChangedMembershipOnce runs a write refresh of x up to its membership verdicts, then
+// persistChangedMembership on the files it changed, and rolls the transaction back.
+func persistChangedMembershipOnce(t *testing.T, x *Index) bool {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := x.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() {
+		if err := tx.Rollback(); err != nil {
+			t.Errorf("rollback: %v", err)
+		}
+	}()
+	r := x.newRefresher(ctx, tx, x.now().Truncate(racyGranularity))
+	found, err := walkStore(x.store, r)
+	if err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+	recorded, err := r.recordedFiles()
+	if err != nil {
+		t.Fatalf("recorded files: %v", err)
+	}
+	var report Report
+	if err := r.sync(found, recorded, &report); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if _, err := r.replaceWalkClaims(); err != nil {
+		t.Fatalf("walk claims: %v", err)
+	}
+	isPersisted, err := r.persistChangedMembership(report.parsed, report.removed)
+	if err != nil {
+		t.Fatalf("persistChangedMembership: %v", err)
+	}
+	return isPersisted
 }

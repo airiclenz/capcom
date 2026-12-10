@@ -128,8 +128,9 @@ type Index struct {
 	// kept are the files rows as the latest refresh of this Index read or wrote them, so the next
 	// refresh reads none while the index is still at the generation they belong to.
 	kept keptFiles
-	// keptNodes are the issue nodes as this Index last read them, so the next read of them reads no
-	// issue row while the index is still at the generation they belong to.
+	// keptNodes are the issue nodes as this Index last read them, or as its latest write refresh
+	// patched them, so the next read of them reads no issue row while the index is still at the
+	// generation they belong to.
 	keptNodes keptIssueNodes
 }
 
@@ -138,6 +139,8 @@ type keptIssueNodes struct {
 	// generation is the generation token the nodes belong to; "" matches no index.
 	generation string
 	nodes      []issue.Node
+	// paths are the paths of the nodes' files, one per node, in the same order.
+	paths []string
 }
 
 // keptFiles are the files rows of the index at one generation, by path.
@@ -494,12 +497,69 @@ func (x *Index) loadIssueNodes(q querier) ([]issue.Node, error) {
 	if generation != "" && generation == x.keptNodes.generation {
 		return cloneNodes(x.keptNodes.nodes), nil
 	}
-	nodes, err := x.readIssueNodes(q)
+	nodes, paths, err := x.readIssueNodes(q)
 	if err != nil {
 		return nil, err
 	}
-	x.keptNodes = keptIssueNodes{generation: generation, nodes: nodes}
+	x.keptNodes = keptIssueNodes{generation: generation, nodes: nodes, paths: paths}
 	return cloneNodes(nodes), nil
+}
+
+// patchedNodes returns the issue nodes x keeps, brought to the rows q reads at the generation left:
+// the nodes of changed, the files a write refresh parsed again, dropped or gave another membership
+// verdict, read again through q, and every other node kept as it is. isPatched is false, and the
+// nodes are to be read whole next time, when x keeps none of found, the generation that refresh
+// found the index at: other writes may have changed other rows since.
+func (x *Index) patchedNodes(
+	q querier,
+	found string,
+	left string,
+	changed []string,
+) (patched keptIssueNodes, isPatched bool, err error) {
+	if found == "" || found != x.keptNodes.generation {
+		return keptIssueNodes{}, false, nil
+	}
+	fresh, freshPaths, err := x.readIssueNodesAt(q, changed)
+	if err != nil {
+		return keptIssueNodes{}, false, err
+	}
+	isChanged := make(map[string]bool, len(changed))
+	for _, path := range changed {
+		isChanged[path] = true
+	}
+	orderKey := x.issueOrderKey()
+	compare := func(first, second string) int {
+		return cmp.Or(strings.Compare(orderKey(first), orderKey(second)), strings.Compare(first, second))
+	}
+	kept := x.keptNodes
+	patched = keptIssueNodes{
+		generation: left,
+		nodes:      make([]issue.Node, 0, len(kept.nodes)+len(fresh)),
+		paths:      make([]string, 0, len(kept.paths)+len(fresh)),
+	}
+	add := func(node issue.Node, path string) {
+		patched.nodes = append(patched.nodes, node)
+		patched.paths = append(patched.paths, path)
+	}
+	// Both lists are in tree order, so each fresh node goes before the first kept node that does
+	// not come before it; a kept node at its own path is a changed one and is dropped.
+	insertAt := make([]int, len(fresh))
+	for i, path := range freshPaths {
+		insertAt[i], _ = slices.BinarySearchFunc(kept.paths, path, compare)
+	}
+	next := 0
+	for i, path := range kept.paths {
+		for ; next < len(fresh) && insertAt[next] <= i; next++ {
+			add(fresh[next], freshPaths[next])
+		}
+		if !isChanged[path] {
+			add(kept.nodes[i], path)
+		}
+	}
+	for ; next < len(fresh); next++ {
+		add(fresh[next], freshPaths[next])
+	}
+	return patched, true, nil
 }
 
 // cloneNodes returns a copy of nodes that shares no slice with them.
@@ -514,26 +574,57 @@ func cloneNodes(nodes []issue.Node) []issue.Node {
 	return cloned
 }
 
-// readIssueNodes reads the Node of every usable issue through q, in tree order, in one row query
-// plus one query per list field a Node holds. The rows are put in tree order by issueOrderKey
-// rather than by the query, and each list's rows are read whole, their kind's alone where the table
-// holds Notes' too, and matched to the usable issues by path: SQLite would sort and join them more
-// slowly than this does.
-func (x *Index) readIssueNodes(q querier) ([]issue.Node, error) {
-	ctx := context.Background()
-	rows, err := q.QueryContext(ctx, `SELECT id, path, parent, category, standing FROM issues WHERE excluded = 0`)
+// readIssueNodes reads the Node of every usable issue through q, in tree order, with the path of
+// each, as selectIssueNodes reads them.
+func (x *Index) readIssueNodes(q querier) (nodes []issue.Node, paths []string, err error) {
+	return x.selectIssueNodes(q, "")
+}
+
+// readIssueNodesAt reads the Node of each usable issue at one of paths through q, in tree order,
+// with the path of each, as selectIssueNodes reads them; none for no paths.
+func (x *Index) readIssueNodesAt(q querier, paths []string) (nodes []issue.Node, nodePaths []string, err error) {
+	if len(paths) == 0 {
+		return nil, nil, nil
+	}
+	encoded, err := json.Marshal(paths)
 	if err != nil {
-		return nil, fmt.Errorf("%s: read issues: %w", Path(x.store), err)
+		return nil, nil, fmt.Errorf("%s: read issues: %w", Path(x.store), err)
+	}
+	return x.selectIssueNodes(q, "path IN (SELECT value FROM json_each(?))", string(encoded))
+}
+
+// selectIssueNodes reads the Node of each usable issue at a path selection keeps through q, a
+// condition on the path column with args bound to it, or of every usable issue when selection is
+// "", in tree order with the path of each, in one row query plus one query per list field a Node
+// holds. The rows are put in tree order by issueOrderKey rather than by the query, and each list's
+// rows at the selected paths are read whole, their kind's alone where the table holds Notes' too,
+// and matched to the usable issues by path: SQLite would sort and join them more slowly than this
+// does.
+func (x *Index) selectIssueNodes(q querier, selection string, args ...any) (nodes []issue.Node, paths []string, err error) {
+	ctx := context.Background()
+	rows, err := q.QueryContext(ctx, `SELECT id, path, parent, category, standing FROM issues
+		WHERE excluded = 0`+andWhere(" AND ", selection), args...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: read issues: %w", Path(x.store), err)
 	}
 	nodes, indexByPath, err := x.scanIssueNodes(rows)
 	if err != nil || len(nodes) == 0 {
-		return nodes, err
+		return nodes, nil, err
+	}
+	paths = make([]string, len(nodes))
+	for path, position := range indexByPath {
+		paths[position] = path
 	}
 
 	for _, list := range issueNodeLists {
-		values, err := x.pathValues(ctx, q, `SELECT path, `+list.column+` FROM `+list.table+list.where+` ORDER BY rowid`)
+		joiner := " WHERE "
+		if list.where != "" {
+			joiner = " AND "
+		}
+		where := list.where + andWhere(joiner, selection)
+		values, err := x.pathValues(ctx, q, `SELECT path, `+list.column+` FROM `+list.table+where+` ORDER BY rowid`, args...)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for path, listed := range values {
 			if position, isFound := indexByPath[path]; isFound {
@@ -541,7 +632,15 @@ func (x *Index) readIssueNodes(q querier) ([]issue.Node, error) {
 			}
 		}
 	}
-	return nodes, nil
+	return nodes, paths, nil
+}
+
+// andWhere returns condition led by joiner, or "" for no condition.
+func andWhere(joiner, condition string) string {
+	if condition == "" {
+		return ""
+	}
+	return joiner + condition
 }
 
 // scanIssueNodes reads the node rows readIssueNodes selects and returns them in tree order, as

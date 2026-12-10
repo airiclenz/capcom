@@ -1,13 +1,14 @@
 package index
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/airiclenz/capcom/internal/diagnose"
@@ -61,8 +62,9 @@ func walkIssues(
 
 	stats := statNodes(nodes)
 	found := make([]foundFile, 0, len(nodes))
+	rootPrefix := worktreeRoot + string(filepath.Separator)
 	for index, node := range nodes {
-		path, _ := store.RelativePath(worktreeRoot, node.Path)
+		path := relativeBelow(worktreeRoot, rootPrefix, node.Path)
 		info, err := stats[index].info, stats[index].err
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -82,10 +84,23 @@ func walkIssues(
 			identity: identity,
 		})
 	}
-	slices.SortFunc(found, func(a, b foundFile) int {
-		return cmp.Compare(a.path, b.path)
-	})
+	byPath := func(a, b foundFile) int { return strings.Compare(a.path, b.path) }
+	if !slices.IsSortedFunc(found, byPath) {
+		slices.SortFunc(found, byPath)
+	}
 	return found, claims, nil
+}
+
+// relativeBelow returns path relative to worktreeRoot with forward slashes, as store.RelativePath
+// gives it: cut from rootPrefix, worktreeRoot followed by a separator, when path starts with it,
+// as the clean path a walk of a root below worktreeRoot joins does, and through
+// store.RelativePath otherwise.
+func relativeBelow(worktreeRoot, rootPrefix, path string) string {
+	if rest, isBelow := strings.CutPrefix(path, rootPrefix); isBelow && filepath.IsLocal(rest) {
+		return filepath.ToSlash(rest)
+	}
+	relative, _ := store.RelativePath(worktreeRoot, path)
+	return relative
 }
 
 // nodeStat is what lstat gave for one node file.

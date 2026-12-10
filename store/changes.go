@@ -96,20 +96,26 @@ func (c *changeTracker) observe(idx *index.Index) error {
 }
 
 // rebaseline brings the index up to date and takes it as the tracker's baseline, accumulating
-// nothing: the changes since are the handle's own. When that fails, the next observe takes the
-// baseline instead, so the handle's own changes are still never reported.
-func (c *changeTracker) rebaseline(idx *index.Index) {
-	if err := c.takeRefreshed(idx); err != nil {
+// nothing: the changes since are the handle's own. isWritten tells that the handle's writes
+// landed, so the refresh goes straight to its write pass (index.RefreshAfterWrite). When that
+// fails, the next observe takes the baseline instead, so the handle's own changes are still never
+// reported.
+func (c *changeTracker) rebaseline(idx *index.Index, isWritten bool) {
+	if err := c.takeRefreshed(idx, isWritten); err != nil {
 		// The write this follows has landed; failing it for this would misreport it, so the
 		// baseline is taken on the next call, which reports the failure if it persists.
 		c.isBaselineDue = true
 	}
 }
 
-// takeRefreshed brings the index up to date and takes its stamps as seen: only the ones that
-// refresh changed when patch can, every one otherwise.
-func (c *changeTracker) takeRefreshed(idx *index.Index) error {
-	if _, err := idx.Refresh(); err != nil {
+// takeRefreshed brings the index up to date, through its write pass alone when isWritten, and takes
+// its stamps as seen: only the ones that refresh changed when patch can, every one otherwise.
+func (c *changeTracker) takeRefreshed(idx *index.Index, isWritten bool) error {
+	refresh := idx.Refresh
+	if isWritten {
+		refresh = idx.RefreshAfterWrite
+	}
+	if _, err := refresh(); err != nil {
 		return err
 	}
 	isPatched, err := c.patch(idx)

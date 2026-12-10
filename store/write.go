@@ -165,11 +165,12 @@ func (s *Store) writeShared(
 // writeOnRoot runs op, the writes of one call, on the root's open store and index under the
 // root's mutex once the shared index is up to date with the files on disk and the handle has noted
 // the outside changes that refresh found. After op, failed or not, it brings the index up to date
-// again and takes it as the baseline of the handle's Refresh, so the handle never reports its own
-// writes: a rename's rewritten dependents, a moved subtree and the files an all-or-none batch
-// put back included. op returns, for each write it made, the ids that write names, and its
-// failure as the caller is to see it. On a handle opened WithLockCheck, a successful op gets the
-// Tree lock's warning for those writes, nil otherwise.
+// again, straight through the index's write pass when op succeeded, and takes it as the baseline
+// of the handle's Refresh, so the handle never reports its own writes: a rename's rewritten
+// dependents, a moved subtree and the files an all-or-none batch put back included. op returns,
+// for each write it made, the ids that write names, and its failure as the caller is to see it. On
+// a handle opened WithLockCheck, a successful op gets the Tree lock's warning for those writes,
+// nil otherwise.
 func (s *Store) writeOnRoot(
 	ctx context.Context,
 	op func(shared *sharedRoot) ([][]string, error),
@@ -177,7 +178,7 @@ func (s *Store) writeOnRoot(
 	var warning *LockWarning
 	err := s.read(ctx, func(shared *sharedRoot) error {
 		writes, err := op(shared)
-		s.changes.rebaseline(shared.index)
+		s.changes.rebaseline(shared.index, err == nil)
 		if err != nil {
 			return err
 		}

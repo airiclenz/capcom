@@ -91,14 +91,189 @@ type kindFacts struct {
 // its rival is gone and a clean file is never read again for it. An issue and a Note never clash.
 // A refresh that finds nothing to write decides no membership when the stored verdicts refuse
 // nothing (hasRefusingVerdicts), since they then give no warning; otherwise it runs
-// isMembershipStored instead, which gives the same warnings and writes nothing.
-func (r *refresher) persistMembership(parsed []string) error {
+// isMembershipStored instead, which gives the same warnings and writes nothing. removed lists the
+// files this refresh dropped, and isRebuilt tells that it rebuilt every table: when it did not,
+// persistChangedMembership first tries to decide only the names of the files it changed.
+func (r *refresher) persistMembership(parsed, removed []string, isRebuilt bool) error {
+	if !isRebuilt {
+		isPersisted, err := r.persistChangedMembership(parsed, removed)
+		if err != nil || isPersisted {
+			return err
+		}
+	}
 	for _, nodes := range []nodeTable{issueNodes, noteNodes} {
 		if err := r.persistMembershipOf(nodes, parsed); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// maxChangedMembership is the most files a refresh may have parsed again or dropped for
+// persistChangedMembership to decide their names alone: beyond it, one decision over every file
+// is the quicker.
+const maxChangedMembership = 256
+
+// persistChangedMembership stores the membership verdicts tree.DecideMembership would give, reading
+// only the names of parsed, the files this refresh parsed again, and the verdicts of those files
+// and of removed, the files it dropped, when it can tell them without deciding every file:
+// isPersisted reports that it did. It can when the stored verdicts refuse no name and leave no
+// file out, so every name the files before this refresh claimed was claimed once; no claims row is
+// left, so every file is a parsed, valid walk file; and every name a file of parsed claims, its id
+// or an alias, no other file and no other claim of its own claims. Every file is then kept, no
+// name is refused and nothing is warned about, as deciding every file would find: the verdicts of
+// removed are dropped, a kept verdict is stored for each file of parsed that had none, and the
+// excluded flag of their rows is cleared. Otherwise it writes nothing and persistMembership
+// decides every file.
+func (r *refresher) persistChangedMembership(parsed, removed []string) (isPersisted bool, err error) {
+	if len(parsed)+len(removed) > maxChangedMembership {
+		return false, nil
+	}
+	var isRefusing bool
+	err = r.tx.QueryRowContext(r.ctx, `SELECT EXISTS (SELECT 1 FROM claims)
+		OR EXISTS (SELECT 1 FROM name_verdicts)
+		OR EXISTS (SELECT 1 FROM file_verdicts WHERE verdict <> ?)`, verdictKept).Scan(&isRefusing)
+	if err != nil {
+		return false, fmt.Errorf("read membership verdicts: %w", err)
+	}
+	if isRefusing {
+		return false, nil
+	}
+	changedOf := map[string][]string{}
+	for _, nodes := range []nodeTable{issueNodes, noteNodes} {
+		paths, err := r.nodePathsAmong(nodes, parsed)
+		if err != nil {
+			return false, err
+		}
+		isUnique, err := r.areNamesUnique(nodes, paths)
+		if err != nil || !isUnique {
+			return false, err
+		}
+		changedOf[nodes.kind] = paths
+	}
+	changed, err := r.keepChangedFiles(changedOf, removed)
+	if err != nil {
+		return false, err
+	}
+	r.verdictChanged = append(r.verdictChanged, changed...)
+	for _, nodes := range []nodeTable{issueNodes, noteNodes} {
+		if err := r.updateExcluded(nodes, nil, slices.Concat(changedOf[nodes.kind], changed)); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// nodePathsAmong returns the paths among paths that have a row in the table of nodes, in path
+// order.
+func (r *refresher) nodePathsAmong(nodes nodeTable, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	encoded, err := json.Marshal(paths)
+	if err != nil {
+		return nil, fmt.Errorf("read changed %s: %w", nodes.table, err)
+	}
+	rows, err := r.tx.QueryContext(r.ctx, `SELECT path FROM `+nodes.table+`
+		WHERE path IN (SELECT value FROM json_each(?)) ORDER BY path`, string(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("read changed %s: %w", nodes.table, err)
+	}
+	var found []string
+	for rows.Next() {
+		var filePath string
+		if err := rows.Scan(&filePath); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("read changed %s: %w", nodes.table, err)
+		}
+		found = append(found, filePath)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, fmt.Errorf("read changed %s: %w", nodes.table, err)
+	}
+	return found, nil
+}
+
+// areNamesUnique reports whether every name the files at paths, all of the kind of nodes, claim,
+// each its id and its aliases, is claimed once among the files of that kind: by no other claim of
+// its own file, no other file of paths and no other file of the kind.
+func (r *refresher) areNamesUnique(nodes nodeTable, paths []string) (bool, error) {
+	if len(paths) == 0 {
+		return true, nil
+	}
+	encodedPaths, err := json.Marshal(paths)
+	if err != nil {
+		return false, fmt.Errorf("read changed names: %w", err)
+	}
+	aliasesOf, _, err := namesByPath(r.ctx, r.tx, `SELECT path, alias FROM aliases
+		WHERE kind = ? AND path IN (SELECT value FROM json_each(?)) ORDER BY rowid`, nodes.kind, string(encodedPaths))
+	if err != nil {
+		return false, fmt.Errorf("read changed names: %w", err)
+	}
+	isClaimed := map[string]bool{}
+	var names []string
+	for _, filePath := range paths {
+		for _, name := range append([]string{tree.IDOf(filePath)}, aliasesOf[filePath]...) {
+			if isClaimed[name] {
+				return false, nil
+			}
+			isClaimed[name] = true
+			names = append(names, name)
+		}
+	}
+	encodedNames, err := json.Marshal(names)
+	if err != nil {
+		return false, fmt.Errorf("read changed names: %w", err)
+	}
+	var isTaken bool
+	err = r.tx.QueryRowContext(r.ctx, `SELECT EXISTS (SELECT 1 FROM `+nodes.table+`
+			WHERE id IN (SELECT value FROM json_each(?1)) AND path NOT IN (SELECT value FROM json_each(?2)))
+		OR EXISTS (SELECT 1 FROM aliases WHERE kind = ?3
+			AND alias IN (SELECT value FROM json_each(?1)) AND path NOT IN (SELECT value FROM json_each(?2)))`,
+		string(encodedNames), string(encodedPaths), nodes.kind).Scan(&isTaken)
+	if err != nil {
+		return false, fmt.Errorf("read changed names: %w", err)
+	}
+	return !isTaken, nil
+}
+
+// keepChangedFiles brings the file_verdicts rows of the changed files to every file kept: it drops
+// the rows of removed and stores a kept verdict, with the id its path gives, for each file of
+// changedOf, the files parsed again by kind, that has none. changed lists the path of every row it
+// dropped or stored.
+func (r *refresher) keepChangedFiles(changedOf map[string][]string, removed []string) (changed []string, err error) {
+	paths := slices.Concat(changedOf[kindIssue], changedOf[kindNote], removed)
+	encoded, err := json.Marshal(paths)
+	if err != nil {
+		return nil, fmt.Errorf("read file verdicts: %w", err)
+	}
+	stored, _, err := namesByPath(r.ctx, r.tx, `SELECT path, verdict FROM file_verdicts
+		WHERE path IN (SELECT value FROM json_each(?))`, string(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("read file verdicts: %w", err)
+	}
+	for _, filePath := range removed {
+		if _, isStored := stored[filePath]; isStored {
+			changed = append(changed, filePath)
+		}
+	}
+	if err := r.deleteRows(`DELETE FROM file_verdicts WHERE path = ?`, "file verdicts", changed); err != nil {
+		return nil, err
+	}
+	for _, kind := range []string{kindIssue, kindNote} {
+		var fresh []fileVerdict
+		for _, filePath := range changedOf[kind] {
+			if _, isStored := stored[filePath]; isStored {
+				continue
+			}
+			fresh = append(fresh, fileVerdict{path: filePath, id: tree.IDOf(filePath), verdict: verdictKept})
+			changed = append(changed, filePath)
+		}
+		if err := r.insertFileVerdicts(kind, fresh); err != nil {
+			return nil, err
+		}
+	}
+	return changed, nil
 }
 
 // persistMembershipOf runs persistMembership over the files of one kind: decideMembership's

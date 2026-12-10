@@ -389,6 +389,41 @@ func TestCloser_SeveralCloses_NewlyReadyCountsTheEarlierCloses(t *testing.T) {
 	}
 }
 
+func TestClose_IndexRefreshedAfterEachWrite_NewlyReadyNamesTheAliasDependentAndTheParent(t *testing.T) {
+	o, s := newOps(t, config.Default(), map[string]string{
+		"db-schema": schemaWithAlias,
+		"ship-it":   issueText("Ship it", "open", "schema-v1"),
+		"epic":      issueText("Group the work", "open"),
+	})
+	childDir := filepath.Join(s.IssuesDir(), "epic")
+	if err := os.MkdirAll(childDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	child := filepath.Join(childDir, "wire-it.md")
+	if err := os.WriteFile(child, []byte(issueText("Wire it", "open")), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	x := o.catalog.(*index.Index)
+	if _, err := x.Refresh(); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+
+	// Each close judges from the nodes the index keeps, patched by the refresh after the write
+	// before it, as a store handle's closes do.
+	first, firstErr := o.Close("db-schema", "", "done", "shipped", closedAt)
+	if _, err := x.RefreshAfterWrite(); err != nil {
+		t.Fatalf("RefreshAfterWrite: %v", err)
+	}
+	second, secondErr := o.Close("wire-it", "", "done", "shipped", closedAt)
+
+	if firstErr != nil || secondErr != nil {
+		t.Fatalf("Close: %v, %v", firstErr, secondErr)
+	}
+	if !slices.Equal(first.NewlyReady, []string{"ship-it"}) || !slices.Equal(second.NewlyReady, []string{"epic"}) {
+		t.Errorf("NewlyReady = %v then %v, want [ship-it] then [epic]", first.NewlyReady, second.NewlyReady)
+	}
+}
+
 func TestAddDep_StaleIfMatch_FailsWithAConflictAndLeavesTheFile(t *testing.T) {
 	before := issueText("Ship it", "open")
 	o, s := newOps(t, config.Default(), map[string]string{
