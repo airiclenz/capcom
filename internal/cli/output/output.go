@@ -80,7 +80,8 @@ type KVRecord struct {
 	Status string
 }
 
-// KVPair is one KEY=VALUE line. Keys are upper-case; values are flattened to a single line.
+// KVPair is one KEY=VALUE line. Keys are upper-case, except the lower-case `ext.<key>` lines that
+// carry an issue's ext map; values are flattened to a single line.
 type KVPair struct {
 	Key   string
 	Value string

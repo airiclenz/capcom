@@ -166,6 +166,7 @@ func TestGolden_KV(t *testing.T) {
 		{golden: "reopen", args: []string{"reopen", "old-login-page", "--reason", "still linked"}},
 		{golden: "rm", args: []string{"rm", "login-copy"}},
 		{golden: "show", args: []string{"show", "session-timeout"}},
+		{golden: "show-ext", setup: [][]string{goldenExtUpdate}, args: []string{"show", "session-timeout"}},
 		{golden: "start", args: []string{"start", "session-timeout"}},
 		{golden: "update", args: []string{"update", "login-copy", "--priority", "2"}},
 		{golden: "version", args: []string{"version"}},

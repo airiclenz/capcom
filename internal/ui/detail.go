@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -29,6 +30,8 @@ const (
 	codeMark           = "`"
 	// standingYes is the standing line's value for an issue that carries the standing mark.
 	standingYes = "yes"
+	// extKeyPrefix opens the header line of each key of an issue's ext map: `ext.<key>: <value>`.
+	extKeyPrefix = "ext."
 	// headerTimeLayout is how the header shows the created and closed times, in UTC.
 	headerTimeLayout = "2006-01-02 15:04"
 	// loadingFormat is the one line the detail pane draws, with the id, while it shows no issue or
@@ -324,13 +327,15 @@ func issueSource(entry index.Entry, reading nodestore.Reading[issue.Issue], err 
 	entry.Created = parsed.Created
 	entry.Closed = parsed.Closed
 	entry.Reason = parsed.Reason
+	entry.Ext = parsed.Ext
 	return issueHeader(entry) + parsed.Body, reading.ETag
 }
 
 // issueHeader returns the markdown header of an issue's detail: its title as a heading, its
 // status, priority and type on one line, then its labels, parent, deps, related issues, plan,
 // standing mark, aliases, created and closed times and close reason, each line left out when
-// empty, and a blank line before the body. The parent, deps and related issues are code spans, so
+// empty, then one `ext.<key>: <value>` line per key of its ext map, sorted by key, and a blank
+// line before the body. The parent, deps and related issues are code spans, so
 // the renderer makes the ones naming an id links; the times read in UTC to the minute.
 func issueHeader(entry index.Entry) string {
 	var text strings.Builder
@@ -354,6 +359,9 @@ func issueHeader(entry index.Entry) string {
 	writeHeaderLine(&text, "created", headerTime(entry.Created))
 	writeHeaderLine(&text, "closed", headerTime(entry.Closed))
 	writeHeaderLine(&text, "reason", oneLine(entry.Reason))
+	for _, key := range slices.Sorted(maps.Keys(entry.Ext)) {
+		fmt.Fprintf(&text, "%s%s: %s\n", extKeyPrefix, key, oneLine(entry.Ext[key]))
+	}
 	text.WriteString("\n")
 	return text.String()
 }

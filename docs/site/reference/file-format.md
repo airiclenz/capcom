@@ -250,6 +250,10 @@ list, a null and a repeated key are errors citing their line. A value such as `2
 write that does not change the map keeps it as it is. `capcom create` and `capcom update` set a
 key with `--ext key=value`, repeatable, and `capcom update --ext key=` removes one; an apply
 file's `create` and `update` take an `ext` mapping (see [Apply file](apply-file.md)).
+`capcom show` prints one `ext.<key>: <value>` line per key after the other fields, its `--json`
+carries an `ext` object and its `--kv` one `ext.<key>=<value>` line per key (see
+[JSON and KV output](json-output.md)), and `capcom ui` lists the keys on the issue; `capcom search`
+ignores the map.
 
 ```yaml
 ext:
@@ -321,7 +325,7 @@ lines run in this order:
 
 ```text
 id, path, etag, parent, title, status, category, ready, type, priority, labels, deps,
-dependents, children, related, plan, aliases, created, closed, reason
+dependents, children, related, plan, aliases, created, closed, reason, ext.<key>
 ```
 
 ```text

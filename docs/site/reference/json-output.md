@@ -32,6 +32,10 @@ $ capcom show session-refresh --json
 | `elsewhere` | yes | [Issue changes on other branches](../concepts/branches-and-merging.md#elsewhere), `[]` when there are none or the command does not scan. |
 | `warnings` | yes | Warning messages, `[]` when there are none. |
 
+An Issue that `show` gives (and `next`, `start` and `context`, which give it as `show` does) carries
+`ext`, its [Ext map](file-format.md) as an object of strings, `{"due": "2026-12-24"}`; the member
+is left out when the Issue has none, and Issues in other commands' data never carry it.
+
 An Issue in `data` (`show`, `list`, `ready`, `prime`, `dep list`) carries `"standing": true` when
 it is a [Standing Parent](../concepts/issues.md#standing-parent); the member is left out otherwise.
 Such an Issue always has `"ready": false`, and its `standing` member is what holds it back.
@@ -284,9 +288,10 @@ ID=audit-log2
 STATUS=closed
 ```
 
-`capcom show <id> --kv` prints one record per issue, every key present in this order, with an
-empty value when the file leaves the field out (except `PRIORITY=`, which then reads as the default
-2) and list values comma-separated:
+`capcom show <id> --kv` prints one record per issue, every key from `ID=` to `PLAN=` present in
+this order, with an empty value when the file leaves the field out (except `PRIORITY=`, which then
+reads as the default 2) and list values comma-separated. An issue with an Ext map then gets one
+lower-case `ext.<key>=<value>` line per key, sorted by key, before `STATUS=`:
 
 ```console
 $ capcom show audit-log --kv

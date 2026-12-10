@@ -41,6 +41,21 @@ func TestGolden_ReadKinds(t *testing.T) {
 	}
 }
 
+// goldenExtUpdate sets an ext map on the golden store's session-timeout, for the goldens that pin
+// how show carries one.
+var goldenExtUpdate = []string{
+	"update", "session-timeout", "--ext", "due=2026-12-24", "--ext", "recur=FREQ=WEEKLY;BYDAY=MO",
+}
+
+func TestGolden_IssueExt_PinsTheExtObject(t *testing.T) {
+	root := newGoldenStore(t)
+	mustRun(t, root, goldenExtUpdate...)
+
+	stdout := mustRun(t, root, "show", "session-timeout", "--json")
+
+	assertGoldenJSON(t, "issue-ext", root, stdout)
+}
+
 func TestGolden_NextEmpty_PinsNullDataWithExitNothingReady(t *testing.T) {
 	root := newGitRepo(t)
 	mustRun(t, root, "init")

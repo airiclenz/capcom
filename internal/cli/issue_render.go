@@ -2,6 +2,8 @@ package cli
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,28 +20,33 @@ const textIndent = "  "
 // SUGGESTIONS= and VALID= lists.
 const kvListSeparator = ","
 
+// extKeyPrefix opens the show line, `ext.<key>: <value>`, and the --kv line, `ext.<key>=<value>`,
+// of each key of an issue's ext map.
+const extKeyPrefix = "ext."
+
 // issueData is one issue in the --json data of list, show and search. Lists are always present,
-// empty when the file has none; standing is left out when false; ETag and Body are set by show
-// only.
+// empty when the file has none; standing is left out when false; Ext, ETag and Body are set by
+// show only, as only show reads the issue's file, and Ext is left out when the map is empty.
 type issueData struct {
-	ID         string   `json:"id"`
-	Path       string   `json:"path"`
-	Parent     string   `json:"parent,omitempty"`
-	Title      string   `json:"title"`
-	Status     string   `json:"status"`
-	Category   string   `json:"category"`
-	Type       string   `json:"type"`
-	Priority   int      `json:"priority"`
-	Labels     []string `json:"labels"`
-	Deps       []string `json:"deps"`
-	Plan       string   `json:"plan,omitempty"`
-	IsStanding bool     `json:"standing,omitempty"`
-	Aliases    []string `json:"aliases"`
-	Created    string   `json:"created,omitempty"`
-	Closed     string   `json:"closed,omitempty"`
-	Reason     string   `json:"reason,omitempty"`
-	ETag       string   `json:"etag,omitempty"`
-	Body       *string  `json:"body,omitempty"`
+	ID         string            `json:"id"`
+	Path       string            `json:"path"`
+	Parent     string            `json:"parent,omitempty"`
+	Title      string            `json:"title"`
+	Status     string            `json:"status"`
+	Category   string            `json:"category"`
+	Type       string            `json:"type"`
+	Priority   int               `json:"priority"`
+	Labels     []string          `json:"labels"`
+	Deps       []string          `json:"deps"`
+	Plan       string            `json:"plan,omitempty"`
+	IsStanding bool              `json:"standing,omitempty"`
+	Aliases    []string          `json:"aliases"`
+	Created    string            `json:"created,omitempty"`
+	Closed     string            `json:"closed,omitempty"`
+	Reason     string            `json:"reason,omitempty"`
+	Ext        map[string]string `json:"ext,omitempty"`
+	ETag       string            `json:"etag,omitempty"`
+	Body       *string           `json:"body,omitempty"`
 	// Excerpt holds the body lines a search hit matches on, set only by search --excerpt.
 	Excerpt []string `json:"excerpt,omitempty"`
 }
@@ -63,6 +70,7 @@ func newIssueData(entry index.Entry) issueData {
 		Created:    formatTimestamp(entry.Created),
 		Closed:     formatTimestamp(entry.Closed),
 		Reason:     entry.Reason,
+		Ext:        entry.Ext,
 	}
 }
 
@@ -210,7 +218,8 @@ func newShowData(entry index.Entry, facts showFacts) showData {
 // lines in the file's key order, a blank line, then the body byte for byte. After category comes
 // ready, for an issue in the todo category: `yes`, or `no (<reasons>)` worded as ready --all words
 // them; after deps come the issue's dependents, `<closed>/<total> closed` for its direct children,
-// and its Related links as facts carries them. Empty fields are left out, except priority.
+// and its Related links as facts carries them; after reason comes one `ext.<key>: <value>` line per
+// key of its ext map, sorted by key. Empty fields are left out, except priority and an ext key.
 func issueText(entry index.Entry, etag string, facts showFacts, body string) string {
 	fields := []output.KVPair{
 		{Key: "id", Value: entry.ID},
@@ -241,6 +250,7 @@ func issueText(entry index.Entry, etag string, facts showFacts, body string) str
 			text.WriteString(field.Key + ": " + flatten(field.Value) + "\n")
 		}
 	}
+	writeExtLines(&text, entry.Ext)
 	if body == "" {
 		return text.String()
 	}
@@ -252,6 +262,18 @@ func issueText(entry index.Entry, etag string, facts showFacts, body string) str
 		text.WriteString("\n")
 	}
 	return text.String()
+}
+
+// writeExtLines writes one `ext.<key>: <value>` line per key of ext to text, sorted by key; a key
+// with an empty value is written as `ext.<key>:`.
+func writeExtLines(text *strings.Builder, ext map[string]string) {
+	for _, key := range sortedExtKeys(ext) {
+		text.WriteString(extKeyPrefix + key + ":")
+		if value := ext[key]; value != "" {
+			text.WriteString(" " + flatten(value))
+		}
+		text.WriteString("\n")
+	}
 }
 
 // standingText is the standing line's value for an issue's standing mark: "true", or "" when
@@ -286,10 +308,11 @@ func readyText(verdict *issue.Readiness) string {
 }
 
 // issueKV is the --kv record of one issue. STATUS is the outcome of looking it up; the issue's own
-// status is ISSUE_STATUS. ETAG is the file's etag, for update --if-match. Every key is present,
-// with an empty value when the file leaves the field out; lists are comma-separated.
+// status is ISSUE_STATUS. ETAG is the file's etag, for update --if-match. Every key up to PLAN is
+// present, with an empty value when the file leaves the field out; lists are comma-separated. Then
+// comes one lower-case `ext.<key>=<value>` line per key of the issue's ext map, sorted by key.
 func issueKV(entry index.Entry, etag string) output.KVRecord {
-	return output.KVRecord{Pairs: []output.KVPair{
+	pairs := []output.KVPair{
 		{Key: "ID", Value: entry.ID},
 		{Key: "ETAG", Value: etag},
 		{Key: "ISSUE_STATUS", Value: entry.Status},
@@ -301,7 +324,16 @@ func issueKV(entry index.Entry, etag string) output.KVRecord {
 		{Key: "PARENT", Value: entry.ParentID},
 		{Key: "DEPS", Value: strings.Join(entry.Deps, kvListSeparator)},
 		{Key: "PLAN", Value: entry.Plan},
-	}}
+	}
+	for _, key := range sortedExtKeys(entry.Ext) {
+		pairs = append(pairs, output.KVPair{Key: extKeyPrefix + key, Value: entry.Ext[key]})
+	}
+	return output.KVRecord{Pairs: pairs}
+}
+
+// sortedExtKeys returns the keys of an ext map in the order show and --kv print them, sorted.
+func sortedExtKeys(ext map[string]string) []string {
+	return slices.Sorted(maps.Keys(ext))
 }
 
 // flowList renders a list the way an issue file's frontmatter writes it: `[a, b]`, or "" when empty.

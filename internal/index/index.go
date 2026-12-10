@@ -189,6 +189,9 @@ type Entry struct {
 	Deps       []string
 	Related    []string
 	Aliases    []string
+	// Ext is the issue's ext map (ADR 0023). The index never stores it: it is set only on an
+	// entry taken from a read of the issue's file, and nil on every entry a query returns.
+	Ext map[string]string
 }
 
 // isChanged reports whether the refresh behind the report saw any issue or Note added, changed

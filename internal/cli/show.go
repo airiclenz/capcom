@@ -277,6 +277,7 @@ func (a *app) issueFromFile(entry index.Entry, parsed issue.Issue) (index.Entry,
 		Deps:       parsed.Deps,
 		Related:    parsed.Related,
 		Aliases:    parsed.Aliases,
+		Ext:        parsed.Ext,
 	}, parsed.Body
 }
 

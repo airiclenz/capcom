@@ -189,3 +189,36 @@ func TestExt_StoreBelowTheExtFormat_IsRefusedNamingUpgrade(t *testing.T) {
 		})
 	}
 }
+
+func TestShow_Ext_PrintsOneLinePerKeyAfterTheOtherFields(t *testing.T) {
+	root := newExtStore(t)
+	mustRun(t, root, "update", "renew-domain", "--ext", "recur=FREQ=WEEKLY", "--ext", "due=2026-12-24")
+
+	stdout := mustRun(t, root, "show", "renew-domain")
+
+	fields, _, _ := strings.Cut(stdout, "\n\n")
+	if !strings.HasSuffix(fields, "\ncreated: 2026-10-11T09:00:00Z\next.due: 2026-12-24\next.recur: FREQ=WEEKLY") {
+		t.Errorf("show =\n%s\nwant the fields to end in the ext lines, sorted by key", stdout)
+	}
+}
+
+func TestShow_NoExt_PrintsNoExtLine(t *testing.T) {
+	root := newExtStore(t)
+
+	stdout := mustRun(t, root, "show", "renew-domain")
+
+	if strings.Contains(stdout, extKeyPrefix) {
+		t.Errorf("show =\n%s\nwant no ext line", stdout)
+	}
+}
+
+func TestSearch_ExtValue_FindsNothing(t *testing.T) {
+	root := newExtStore(t)
+	mustRun(t, root, "update", "renew-domain", "--ext", "registrar=zanzibar")
+
+	_, _, exitCode := runCLI(t, root, "search", "zanzibar")
+
+	if exitCode != ExitNotFound {
+		t.Errorf("search exit = %d, want %d: search ignores the ext map", exitCode, ExitNotFound)
+	}
+}

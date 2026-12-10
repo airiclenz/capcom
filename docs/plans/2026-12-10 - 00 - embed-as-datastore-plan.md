@@ -245,7 +245,12 @@ internal/batch/parse.go — changingKeys, valueKind
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/ops ./internal/batch ./internal/cli -run 'Ext|Apply|Create|Update'`
 **Commit:** `feat(cli): set an issue's ext map with --ext and in apply files`
 
-## 11. Show ext in show, --json, --kv and capcom ui
+## 11. Show ext in show, --json, --kv and capcom ui — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): index.Entry.Ext is set only from file reads (issueFromFile in internal/cli/show.go, issueSource in internal/ui/detail.go); the index never stores it, so list, ready, prime, search and dep list carry no ext. next, start and context go through showResult and so carry it as show does.
+NOTES (2026-12-10): the show text and ui lines use `ext.<key>: <value>` (the --kv key shape), one per key after reason, sorted; a key with an empty value prints as `ext.<key>:` in show text, keeping it visible where other empty fields are left out.
+NOTES (2026-12-10): the show text and search tests (TestShow_Ext_PrintsOneLinePerKeyAfterTheOtherFields, TestShow_NoExt_PrintsNoExtLine, TestSearch_ExtValue_FindsNothing) live in internal/cli/ext_test.go, beside item 10's ext CLI tests; that file is not in the item's Files list.
+NOTES (2026-12-10): consequential edit — docs/site/reference/file-format.md: made necessary by show's new ext lines (the text line order list and the ext section's list of what shows the map).
 
 **What:**
 **Goal:** `capcom show` prints the ext map after the other fields, `--json` carries an `ext` object (omitted when empty), `--kv` one `ext.<key>=<value>` line per key, and `capcom ui`'s detail pane lists it; `search` does not match ext values.
