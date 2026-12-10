@@ -93,7 +93,8 @@ type Outcome struct {
 // Run runs operations in order through o, the staged ops over ov (ops.Staged with ov's Catalog),
 // and returns what they did; it never commits: every write stays in ov until its Plan is applied.
 // One at serves the whole batch: a create and a close record it in UTC truncated to the second, a
-// log dates its entry with at in local time, as capcom log does. A close without a status takes the
+// log dates its entry with at in local time, as capcom log does; a create whose Created is set
+// records that time instead, and a log whose Author is set records that author. A close without a status takes the
 // first done status; one naming an undeclared status is an *ops.ValueError and one outside the
 // closed categories a *CategoryError, before the issue is read. An if-match is compared with the
 // etag the issue's file had on disk before the batch (stage.Overlay.OriginalETag), at the path it
@@ -165,17 +166,19 @@ func (r *runner) write(op Op) (Result, error) {
 	case KindClose:
 		return r.close(op)
 	case KindLog:
-		written, err := r.ops.AppendLog(op.ID, "", op.Text, "", r.at.Local())
+		written, err := r.ops.AppendLog(op.ID, "", op.Text, op.Author, r.at.Local())
 		return Result{Written: written}, err
 	default:
 		return Result{}, fmt.Errorf("unknown operation %q", op.Kind)
 	}
 }
 
-// create writes the new issue op describes, created at the batch's time.
+// create writes the new issue op describes, created at the batch's time unless op names a time.
 func (r *runner) create(op Op) (Result, error) {
 	spec := op.Create
-	spec.Created = r.timestamp()
+	if spec.Created.IsZero() {
+		spec.Created = r.timestamp()
+	}
 	created, err := r.ops.CreateIssue(spec)
 	if err != nil {
 		return Result{}, err

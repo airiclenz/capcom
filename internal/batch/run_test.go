@@ -384,6 +384,37 @@ func TestRun_Log_DatesTheEntryInLocalTimeAsCapcomLogDoes(t *testing.T) {
 	}
 }
 
+func TestRun_LogWithAuthor_RecordsTheAuthor(t *testing.T) {
+	f := newFixture(t, map[string]string{"base": issueText("Base", "open")})
+	operations := parse(t, "- op: log\n  id: base\n  text: started\n")
+	operations[0].Author = "Scheduler"
+
+	outcome, err := batch.Run(f.ops, f.overlay, operations, batchTime)
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	logged := f.staged(t, outcome.Results[0].Path)
+	if !strings.Contains(logged, " Scheduler: started\n") || strings.Contains(logged, runAuthor) {
+		t.Errorf("logged issue = %q, want the entry by Scheduler, not by %s", logged, runAuthor)
+	}
+}
+
+func TestRun_CreateWithCreated_RecordsThatTime(t *testing.T) {
+	f := newFixture(t, nil)
+	operations := parse(t, "- op: create\n  id: alpha\n  title: Alpha\n")
+	operations[0].Create.Created = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	outcome, err := batch.Run(f.ops, f.overlay, operations, batchTime)
+
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if created := f.staged(t, outcome.Results[0].Path); !strings.Contains(created, "created: 2026-01-02T03:04:05Z\n") {
+		t.Errorf("created issue = %q, want the time the operation names", created)
+	}
+}
+
 func TestRun_CreateWithoutBody_WarnsOnTheOutcome(t *testing.T) {
 	f := newFixture(t, nil)
 

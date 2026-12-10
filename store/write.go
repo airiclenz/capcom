@@ -140,34 +140,58 @@ func (s *Store) writeNaming(
 }
 
 // writeShared runs op, one write of an Issue or a Note on the root's open store and index, as
-// writeNaming runs a write of an Issue: under the root's mutex once the shared index is up to date,
-// its failure mapped by fromWrite, the result carrying the Tree lock's warning on a handle opened
-// WithLockCheck for the ids op returns.
+// writeNaming runs a write of an Issue: through writeOnRoot, its failure mapped by fromWrite, the
+// result carrying the Tree lock's warning on a handle opened WithLockCheck for the ids op returns.
 func (s *Store) writeShared(
 	ctx context.Context,
 	op func(shared *sharedRoot) (nodestore.Written, []string, error),
 ) (WriteResult, error) {
 	var result WriteResult
-	err := s.read(ctx, func(shared *sharedRoot) error {
+	warning, err := s.writeOnRoot(ctx, func(shared *sharedRoot) ([][]string, error) {
 		written, ids, err := op(shared)
 		if err != nil {
-			return fromWrite(err)
+			return nil, fromWrite(err)
 		}
 		result = WriteResult{ID: written.ID, Path: written.Path, ETag: written.ETag}
+		return [][]string{ids}, nil
+	})
+	if err != nil {
+		return WriteResult{}, err
+	}
+	result.Lock = warning
+	return result, nil
+}
+
+// writeOnRoot runs op, the writes of one call, on the root's open store and index under the
+// root's mutex once the shared index is up to date with the files on disk; the index itself is
+// brought up to date by the next call. op returns, for each write it made, the ids that write
+// names, and its failure as the caller is to see it. On a handle opened WithLockCheck, a
+// successful op gets the Tree lock's warning for those writes, nil otherwise.
+func (s *Store) writeOnRoot(
+	ctx context.Context,
+	op func(shared *sharedRoot) ([][]string, error),
+) (*LockWarning, error) {
+	var warning *LockWarning
+	err := s.read(ctx, func(shared *sharedRoot) error {
+		writes, err := op(shared)
+		if err != nil {
+			return err
+		}
 		if s.settings.isLockChecked {
-			result.Lock = lockWarning(shared.store, ids)
+			warning = lockWarning(shared.store, writes)
 		}
 		return nil
 	})
-	return result, err
+	return warning, err
 }
 
-// lockWarning returns the warning of a write naming the Issues whose ids are ids while another
-// session holds the worktree's Tree lock, or nil when the write stays silent: the lock is free or
-// orphaned, its purpose is one of ids, or the process descends from its holder process. Unlike
-// the capcom command, it never renews the holder's heartbeat: the package never takes, renews or
-// breaks a lock. A record that cannot be read gives a warning carrying the failure.
-func lockWarning(opened *istore.Store, ids []string) *LockWarning {
+// lockWarning returns the warning of the writes whose ids writes lists, one list per write, while
+// another session holds the worktree's Tree lock, or nil when the writes stay silent: the lock is
+// free or orphaned, every write names its purpose, or the process descends from its holder
+// process. Unlike the capcom command, it never renews the holder's heartbeat: the package never
+// takes, renews or breaks a lock. A record that cannot be read gives a warning carrying the
+// failure.
+func lockWarning(opened *istore.Store, writes [][]string) *LockWarning {
 	worktree := lock.ForWorktree(opened)
 	_, err := worktree.Check("")
 	if err == nil {
@@ -178,7 +202,7 @@ func lockWarning(opened *istore.Store, ids []string) *LockWarning {
 		return &LockWarning{RecordPath: worktree.RecordPath(), Err: err}
 	}
 	record := held.Status.Record
-	if slices.Contains(ids, record.Purpose) {
+	if namesOnly(writes, record.Purpose) {
 		return nil
 	}
 	if record.Process != nil && held.Status.HeldBy(proc.Ancestry()) {
@@ -192,6 +216,17 @@ func lockWarning(opened *istore.Store, ids []string) *LockWarning {
 		HeartbeatAge: held.HeartbeatAge,
 		IsStale:      held.Status.IsStale,
 	}
+}
+
+// namesOnly reports whether every write in writes names the Issue whose id is purpose, as the
+// capcom command judges its writes against the Tree lock.
+func namesOnly(writes [][]string, purpose string) bool {
+	for _, ids := range writes {
+		if !slices.Contains(ids, purpose) {
+			return false
+		}
+	}
+	return true
 }
 
 // targetStatus returns the status a close or reopen moves an Issue to: given when it is set, which

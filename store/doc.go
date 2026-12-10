@@ -39,12 +39,17 @@
 // one that would close a cycle, fails with a *RefusalError, and the removal of an Issue others
 // depend on with a *DependentsError.
 //
+// Apply runs a batch of Issue writes all or none, as capcom apply runs an apply file: a CreateOp,
+// UpdateOp, DepAddOp, CloseOp or LogOp each, staged in memory in order and landing together only
+// once every one has passed. The first op that fails stops the batch with a *BatchError naming it,
+// and nothing is written; it matches what the op's own write method would fail with.
+//
 // The Notes are written the same way: AddNote, UpdateNote (which also retires and unretires a
 // Note), MoveNote and RemoveNote. A Note write changes the Knowledge tree only: it never touches
 // AGENTS.md or the capcom block it carries, which capcom agents refreshes.
 //
 // The failures the package names are sentinel errors to match with errors.Is (ErrNotStoreRoot,
 // ErrFormatTooNew, ErrClosed, ErrNotFound, ErrInvalidID, ErrConflict, ErrExists, ErrInvalidValue
-// and ErrRefused) and the *AmbiguousError, *ConflictError, *FormatError, *RefusalError and
-// *DependentsError to match with errors.As.
+// and ErrRefused) and the *AmbiguousError, *ConflictError, *FormatError, *RefusalError,
+// *DependentsError and *BatchError to match with errors.As.
 package store

@@ -175,8 +175,8 @@ type Op struct {
 	// IfMatch is the etag the issue's file must have for update, dep add, close and log; "" checks
 	// none. A create takes none.
 	IfMatch string
-	// Create is the issue a create writes. Created is left zero for the caller to set, and Body is
-	// nil unless the operation gives a non-empty body.
+	// Create is the issue a create writes. Parse leaves Created zero, which Run fills with the
+	// batch's time, and Body nil unless the operation gives a non-empty body.
 	Create ops.NewIssue
 	// Update is the change an update makes. It is empty when its only changing key changes nothing,
 	// no-standing: false, which capcom update takes as rewriting the issue as it is.
@@ -189,6 +189,10 @@ type Op struct {
 	Reason string
 	// Text is the entry a log appends.
 	Text string
+	// Author is the name a log's entry records; "" takes the author git would record. Parse never
+	// sets it: an apply file has no author key, and only a caller building its operations in code,
+	// the public store package, names one.
+	Author string
 }
 
 // Error is an apply file Parse refuses: Name is the file ("stdin" for -), Line the line of the

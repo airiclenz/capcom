@@ -381,7 +381,13 @@ internal/agents/block.go — Sync, ModeRefresh, ModeWrite
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./store`
 **Commit:** `feat(store): write notes`
 
-## 18. The public package runs a batch, all or none
+## 18. The public package runs a batch, all or none — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the ops are a sealed interface `Op` (marker method `isOp`) with value types CreateOp{Issue NewIssue}, UpdateOp{Ref, Change IssueUpdate}, DepAddOp{Ref, Dep, Options LinkOptions}, CloseOp{Ref, Reason, Options CloseOptions} and LogOp{Ref, Text, Options LogOptions}, reusing the single writes' option types so IfMatch and Author each live in one place; Apply takes no options (no dry run). A pointer op, a nil op or an UpdateOp that changes nothing fails with a *BatchError matching ErrInvalidValue before any op runs (the batch runner itself rewrites an empty update unchanged, as capcom apply does). An empty ops slice writes nothing and succeeds.
+NOTES (2026-12-10): store/write.go (not on the Files list): writeShared now runs through a new private writeOnRoot (mutex, index refresh, lock warning; the op maps its own failure), which Apply also calls, so the batch goes through the same write helper without fromWrite re-mapping its *BatchError; lockWarning now takes one id list per write and stays silent only when every write names the lock's purpose (namesOnly, the rule of lock.writesOnly), so a batch warns unless every op names the purpose, as capcom apply's commitBatch does. Single writes pass one list, behaviour unchanged.
+NOTES (2026-12-10): internal/batch/run.go's runner.create keeps an Op.Create.Created that is already set instead of always overwriting it with the batch's time, so a CreateOp keeps NewIssue's documented Created contract; Parse never sets it, so capcom apply is unchanged. Tested in internal/batch and store.
+NOTES (2026-12-10): BatchError.Index counts from 0 (the ops slice index), unlike batch.OpError's position from 1; errors map as the single writes' (fromWrite) plus batch.ErrIfMatchCreated onto ErrInvalidValue and *batch.CategoryError onto ErrRefused. A commit refusal (file changed outside the process between staging and landing) is not a *BatchError: it comes back as fromWrite maps nodestore's CommitFailure. The plan's cleanup warnings after a landed batch are not reported, as the single writes drop their Effects. A context that ended after the ops ran writes nothing.
+NOTES (2026-12-10): consequential edit — store/doc.go: made necessary by Apply and *BatchError (the package doc listed only the single writes and their error types).
 
 **What:**
 **Goal:** `(*Store).Apply(ctx, []Op, ...)` takes typed create, update (ext included), dep add, close and log ops with optional IfMatch and Author, and writes all or nothing, returning per-op results.
