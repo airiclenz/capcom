@@ -255,7 +255,8 @@ func (r jsonRenderer) write(envelope Envelope) error {
 }
 
 // kvRenderer writes KEY=VALUE lines to stdout: warnings first, then each record closed by its
-// STATUS line, so STATUS= is always the last line.
+// STATUS line, so STATUS= is always the last line. Every value is one line with its control
+// characters escaped (writeKVLine).
 type kvRenderer struct {
 	stdout io.Writer
 }
@@ -317,6 +318,9 @@ func ErrorHintPairs(failure *Error) []KVPair {
 // KVLineBreaks flattens a value onto one line; a KEY=VALUE consumer reads line by line.
 var KVLineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ")
 
+// writeKVLine writes one KEY=VALUE line. The value is flattened first, so a CR reads as a space
+// rather than \x0d, then escaped by termsafe.Escape, as text output is: a value can come from a
+// repository file, and a raw escape sequence in it would reach the terminal.
 func writeKVLine(out *strings.Builder, key, value string) {
-	out.WriteString(key + "=" + KVLineBreaks.Replace(value) + "\n")
+	out.WriteString(key + "=" + termsafe.Escape(KVLineBreaks.Replace(value)) + "\n")
 }

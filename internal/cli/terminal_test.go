@@ -11,14 +11,14 @@ const hostileTitleYAML = `"a\e[2Jb\x9bc\ad"`
 // hostileText is hostileTitleYAML decoded: the raw characters a file hands the output layer.
 const hostileText = "a\x1b[2Jb\u009bc\x07d"
 
-// escapedHostileText is hostileText as text mode writes it.
+// escapedHostileText is hostileText as text mode and --kv write it.
 const escapedHostileText = `a\x1b[2Jb\x9bc\x07d`
 
-// rawControlBytes are the raw forms of hostileText's controls that text output must never carry;
-// U+009B is the two-byte UTF-8 sequence C2 9B.
+// rawControlBytes are the raw forms of hostileText's controls that text and --kv output must never
+// carry; U+009B is the two-byte UTF-8 sequence C2 9B.
 var rawControlBytes = []string{"\x1b", "\x07", "\u009b"}
 
-func TestText_ControlCharactersFromFiles_AreEscapedAndJSONKeepsThem(t *testing.T) {
+func TestTextAndKV_ControlCharactersFromFiles_AreEscapedAndJSONKeepsThem(t *testing.T) {
 	body := "\n" + hostileText + "\n"
 	root := newIssueStore(t, map[string]string{
 		"hostile.md": readIssue(hostileTitleYAML, "open", "", body),
@@ -56,7 +56,12 @@ func TestText_ControlCharactersFromFiles_AreEscapedAndJSONKeepsThem(t *testing.T
 	if jsonBody, _ := shown["body"].(string); !strings.Contains(jsonBody, hostileText) {
 		t.Errorf("show --json body = %q, want it to contain %q", jsonBody, hostileText)
 	}
-	if !strings.Contains(kvOutput, "\nTITLE="+hostileText+"\n") {
-		t.Errorf("show --kv = %q, want a TITLE= line carrying %q", kvOutput, hostileText)
+	if !strings.Contains(kvOutput, "\nTITLE="+escapedHostileText+"\n") {
+		t.Errorf("show --kv = %q, want a TITLE= line carrying %q", kvOutput, escapedHostileText)
+	}
+	for _, raw := range rawControlBytes {
+		if strings.Contains(kvOutput, raw) {
+			t.Errorf("show --kv = %q, carries the raw control %q", kvOutput, raw)
+		}
 	}
 }

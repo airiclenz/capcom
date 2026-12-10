@@ -267,7 +267,9 @@ git repository` is followed by `hint: run capcom from inside the repository`.
 
 `--kv` prints `KEY=VALUE` lines, one per field, and ends each record with a `STATUS=` line: `ok`,
 an outcome such as `closed`, or an error code. It is meant for shell scripts, which can read a
-value with a `sed` or a `grep` instead of a JSON parser:
+value with a `sed` or a `grep` instead of a JSON parser. Each value stays on its line: a line
+break in it reads as a space, and any other control character but TAB is written as `\xHH`, as
+in text output, so a value taken from a file cannot drive the terminal:
 
 ```console
 $ capcom create --id audit-log --title "Log failed logins" --kv

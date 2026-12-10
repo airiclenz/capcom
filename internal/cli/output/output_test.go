@@ -3,9 +3,11 @@ package output
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/airiclenz/capcom/internal/elsewhere"
+	"github.com/airiclenz/capcom/internal/termsafe"
 )
 
 func decodeEnvelope(t *testing.T, stdout string) map[string]any {
@@ -390,15 +392,13 @@ func TestTextRenderer_ControlCharacters_EscapedInEveryStream(t *testing.T) {
 	})
 }
 
-func TestJSONAndKVRenderers_ControlCharacters_PassedVerbatim(t *testing.T) {
-	// rawValue is valid UTF-8, so the JSON round trip can carry it unchanged; it has no LF, which
-	// --kv folds onto one line.
+func TestJSONRenderer_ControlCharacters_PassedVerbatim(t *testing.T) {
+	// rawValue is valid UTF-8, so the JSON round trip can carry it unchanged.
 	const rawValue = "a\x1b[2Jb\u009bc\x07d\te"
 	result := Result{
 		Kind:      "issue",
 		Data:      map[string]string{"title": rawValue},
 		Text:      rawValue,
-		KV:        []KVRecord{{Pairs: []KVPair{{Key: "TITLE", Value: rawValue}}}},
 		Elsewhere: []elsewhere.Entry{{ID: "login", Branch: rawValue, Change: elsewhere.Added, Path: "login.md"}},
 		Warnings:  []string{rawValue},
 	}
@@ -436,16 +436,26 @@ func TestJSONAndKVRenderers_ControlCharacters_PassedVerbatim(t *testing.T) {
 			t.Errorf("error.message = %q, want %q", message, rawValue)
 		}
 	})
+}
+
+func TestKVRenderer_ControlCharacters_Escaped(t *testing.T) {
+	// rawValue has no line break, so its --kv form is exactly termsafe.Escape(rawValue).
+	const rawValue = "a\x1b[2Jb\u009bc\x07d\te"
+	escapedValue := termsafe.Escape(rawValue)
 
 	t.Run("kv result", func(t *testing.T) {
 		var stdout bytes.Buffer
+		result := Result{
+			KV:       []KVRecord{{Pairs: []KVPair{{Key: "TITLE", Value: rawValue}}}},
+			Warnings: []string{rawValue},
+		}
 
 		err := NewRenderer(FormatKV, &stdout, nil).Render(result)
 
 		if err != nil {
 			t.Fatalf("Render: %v", err)
 		}
-		want := "WARNING=" + rawValue + "\nTITLE=" + rawValue + "\nSTATUS=ok\n"
+		want := "WARNING=" + escapedValue + "\nTITLE=" + escapedValue + "\nSTATUS=ok\n"
 		if stdout.String() != want {
 			t.Errorf("stdout = %q, want %q", stdout.String(), want)
 		}
@@ -454,13 +464,43 @@ func TestJSONAndKVRenderers_ControlCharacters_PassedVerbatim(t *testing.T) {
 	t.Run("kv failure", func(t *testing.T) {
 		var stdout bytes.Buffer
 
-		err := NewRenderer(FormatKV, &stdout, nil).RenderError(failure)
+		err := NewRenderer(FormatKV, &stdout, nil).RenderError(&Error{Code: CodeInvalid, Message: rawValue})
 
 		if err != nil {
 			t.Fatalf("RenderError: %v", err)
 		}
-		if want := "MESSAGE=" + rawValue + "\nHINT=capcom --help\nSTATUS=invalid\n"; stdout.String() != want {
+		if want := "MESSAGE=" + escapedValue + "\nHINT=capcom --help\nSTATUS=invalid\n"; stdout.String() != want {
 			t.Errorf("stdout = %q, want %q", stdout.String(), want)
+		}
+	})
+
+	t.Run("line break flattened before escaping", func(t *testing.T) {
+		var stdout bytes.Buffer
+		result := Result{KV: []KVRecord{{Pairs: []KVPair{{Key: "TITLE", Value: "\x1b[2J \u009b a\r\nb"}}}}}
+
+		err := NewRenderer(FormatKV, &stdout, nil).Render(result)
+
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		if want := `TITLE=\x1b[2J \x9b a b` + "\nSTATUS=ok\n"; stdout.String() != want {
+			t.Errorf("stdout = %q, want %q", stdout.String(), want)
+		}
+		if strings.Contains(stdout.String(), "\x1b") {
+			t.Errorf("stdout = %q, carries a raw ESC", stdout.String())
+		}
+	})
+
+	t.Run("failure with an OSC sequence", func(t *testing.T) {
+		var stdout bytes.Buffer
+
+		err := NewRenderer(FormatKV, &stdout, nil).RenderError(&Error{Code: CodeInvalid, Message: "\x1b]0;x\x07"})
+
+		if err != nil {
+			t.Fatalf("RenderError: %v", err)
+		}
+		if strings.ContainsAny(stdout.String(), "\x1b\x07") {
+			t.Errorf("stdout = %q, carries a raw ESC or BEL", stdout.String())
 		}
 	})
 }
