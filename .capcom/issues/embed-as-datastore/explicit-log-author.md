@@ -3,6 +3,7 @@ title: A write can name its author instead of the one git would record
 status: open
 type: feature
 priority: 2
+plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
 ---
 

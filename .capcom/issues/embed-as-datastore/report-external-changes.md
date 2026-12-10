@@ -4,6 +4,7 @@ status: open
 type: feature
 priority: 3
 deps: [public-read-api]
+plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
 ---
 

@@ -3,6 +3,7 @@ title: Measure capcom with 10,000 Issues and set a time budget
 status: open
 type: task
 priority: 3
+plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
 ---
 
