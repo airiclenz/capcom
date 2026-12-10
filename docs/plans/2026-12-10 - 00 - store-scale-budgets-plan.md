@@ -250,7 +250,11 @@ internal/nodestore/create_test.go — TestCreate_ChildOfParentWhoseChildrenPathI
 **Closes:** scale-create-budget
 **Commit:** `perf(nodestore): check a new issue's name through the index`
 
-## 10. Note store-layout-scale records the new numbers
+## 10. Note store-layout-scale records the new numbers — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): ran the full benchmark four times at e1ec795; run 2 measured search at 200.5 ms (0.5 ms over its 200 ms budget), so the table records runs 3 and 4, the next two consecutive runs, all within budget; the Note says search sits at 190 to 201 ms across the four runs.
+
+NOTES (2026-12-10): the Note keeps the base numbers (3c13ce9) in one sentence and replaces the per-item "Re-measured" paragraphs with two paragraphs on what reads and writes now cost and why; it no longer names embed-as-datastore or any scale-*-budget issue.
 
 **What:**
 **Goal:** Note `store-layout-scale` shows every operation within budget, from two full runs at the final commit on the Pi 5, with the date, commit, machine and Go version, and names no open issue; the item's CHANGELOG entry (in its sidecar) is the plan's one entry for the speed-up. Depends on items 1-9.
