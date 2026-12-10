@@ -157,7 +157,7 @@ func reopenAction(reason string) writeAction {
 		run: func(writer *ops.Ops, cfg config.Config, id string, etag string) (string, error) {
 			// A config always declares a todo status.
 			status, _ := cfg.DefaultStatus(config.CategoryTodo)
-			written, err := writer.Reopen(id, etag, status, reason, time.Now())
+			written, err := writer.Reopen(id, etag, status, reason, "", time.Now())
 			if errors.Is(err, issue.ErrNotClosed) {
 				return "", fmt.Errorf(notClosedFormat, id)
 			}
@@ -171,7 +171,7 @@ func logAction(text string) writeAction {
 	return writeAction{
 		name: logName,
 		run: func(writer *ops.Ops, _ config.Config, id string, etag string) (string, error) {
-			written, err := writer.AppendLog(id, etag, text, time.Now())
+			written, err := writer.AppendLog(id, etag, text, "", time.Now())
 			return fmt.Sprintf(loggedFormat, written.ID), err
 		},
 	}

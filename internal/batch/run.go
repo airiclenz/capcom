@@ -165,7 +165,7 @@ func (r *runner) write(op Op) (Result, error) {
 	case KindClose:
 		return r.close(op)
 	case KindLog:
-		written, err := r.ops.AppendLog(op.ID, "", op.Text, r.at.Local())
+		written, err := r.ops.AppendLog(op.ID, "", op.Text, "", r.at.Local())
 		return Result{Written: written}, err
 	default:
 		return Result{}, fmt.Errorf("unknown operation %q", op.Kind)

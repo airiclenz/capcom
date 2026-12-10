@@ -5,18 +5,23 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/issue"
 )
 
-// The fields whose values the checks of this file refuse: each is the issue's frontmatter key,
-// which the CLI flag that sets it shares.
+// The fields whose values the checks of this file refuse: each but FieldAuthor is the issue's
+// frontmatter key, which the CLI flag that sets it shares. FieldAuthor is the author a Log entry
+// records, which no flag sets.
 const (
 	FieldStatus   = "status"
 	FieldType     = "type"
 	FieldPriority = "priority"
 	FieldPlan     = "plan"
+	FieldAuthor   = "author"
 )
 
 // The reasons a ValueError gives for a value its field does not accept; a plan's reason is the
@@ -28,12 +33,15 @@ var (
 	ErrUndeclaredType = errors.New("not a type declared in config.yaml")
 	// ErrPriorityRange refuses a priority outside issue.MinPriority to issue.MaxPriority.
 	ErrPriorityRange = errors.New("out of range")
+	// ErrLogAuthor refuses an author the first line of a Log entry, `- YYYY-MM-DD <author>: <text>`,
+	// cannot hold: a blank one, or one starting with a space or holding a colon or a line break.
+	ErrLogAuthor = errors.New("not an author a Log entry can hold")
 )
 
 // ValueError refuses a value its field does not accept, before anything is read or written.
 // Field is one of the Field constants, Value the value as given (a priority in decimal), Valid the
-// values the field accepts in the order config.yaml or the range gives them (nil for a plan, whose
-// values are not a closed set) and Err the reason.
+// values the field accepts in the order config.yaml or the range gives them (nil for a plan or an
+// author, whose values are not a closed set) and Err the reason.
 type ValueError struct {
 	Field string
 	Value string
@@ -83,6 +91,21 @@ func CheckPriority(priority int) error {
 		valid = append(valid, strconv.Itoa(value))
 	}
 	return &ValueError{Field: FieldPriority, Value: strconv.Itoa(priority), Valid: valid, Err: ErrPriorityRange}
+}
+
+// CheckAuthor refuses, as a *ValueError, an author a Log entry cannot hold: one that is blank,
+// starts with a space, or holds a colon or a line break. The rule is the author of the Log entry
+// pattern the merge of a Log section reads (an author is `\S[^:]*`), kept to one line. An empty
+// author names none, the write then taking the author git would record, so it is not checked.
+func CheckAuthor(author string) error {
+	if author == "" {
+		return nil
+	}
+	first, _ := utf8.DecodeRuneInString(author)
+	if unicode.IsSpace(first) || strings.ContainsAny(author, ":\r\n") {
+		return &ValueError{Field: FieldAuthor, Value: author, Err: ErrLogAuthor}
+	}
+	return nil
 }
 
 // CheckPlan refuses a plan that is not a bare basename (config.Config.ValidatePlanName), a

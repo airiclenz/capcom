@@ -119,7 +119,7 @@ func runBatch(t *testing.T, o *ops.Ops, afterWrite func()) []string {
 	mustWrite("create beta", err)
 	_, err = o.AddDep("base", "", "alp")
 	mustWrite("dep add", err)
-	_, err = o.AppendLog("bet", "", "started", loggedAt)
+	_, err = o.AppendLog("bet", "", "started", "", loggedAt)
 	mustWrite("log", err)
 	closer, err := o.NewCloser()
 	if err != nil {

@@ -99,7 +99,11 @@ internal/mergedriver/mergedriver.go — Merge; .gitattributes — merge=capcom-l
 **Acceptance:** `capcom know show adr-0023 adr-0023-decision ext-map`; `capcom check` reports no problems.
 **Commit:** `docs(decisions): record ADR 0023, the ext map`
 
-## 3. ops writes take an explicit author
+## 3. ops writes take an explicit author — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the author parameter sits just before `at` in both signatures: `AppendLog(ref, ifMatch, text, author, at)` and `Reopen(ref, ifMatch, status, reason, author, at)`; the author check runs after the existing blank text/reason check, both before anything is read.
+NOTES (2026-12-10): `""` is the only blank author that falls back to gitx.AuthorName; a whitespace-only one is refused as a *ValueError (Field `author`, new FieldAuthor and ErrLogAuthor in values.go). A leading space is judged with unicode.IsSpace, slightly stricter than the RE2 ASCII `\S` of logEntryPattern.
+NOTES (2026-12-10): the reopen-with-author test closes the issue first and reopens through a fresh index (new test helper reindexedOps), since an Ops's index does not see the move a close makes.
 
 **What:**
 **Goal:** every `internal/ops` write that records an author (`Ops.AppendLog`, `Ops.Reopen`) takes an author; a blank one keeps `gitx.AuthorName`'s lookup, a given one is written verbatim into the Log entry, and one the Log entry format cannot hold (empty after trim, a leading space, `:`, a line break) is a `*ValueError` before anything is read.

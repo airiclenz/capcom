@@ -70,6 +70,21 @@ func newOps(t *testing.T, cfg config.Config, files map[string]string) (*Ops, *st
 	return New(opened, x), opened
 }
 
+// reindexedOps returns an Ops over s with a fresh index, which sees the moves earlier writes made.
+func reindexedOps(t *testing.T, s *store.Store) *Ops {
+	t.Helper()
+	x, err := index.Open(s, index.ModeRefresh)
+	if err != nil {
+		t.Fatalf("index.Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := x.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	return New(s, x)
+}
+
 // readIssue returns the content of the issue file of id in s.
 func readIssue(t *testing.T, s *store.Store, id string) string {
 	t.Helper()
@@ -90,11 +105,11 @@ func TestWrites_StaleIfMatch_FailWithAConflictAndLeaveTheFile(t *testing.T) {
 			return err
 		}},
 		{name: "reopen", write: func(o *Ops) error {
-			_, err := o.Reopen("parser-fix", staleETag, "open", "came back", closedAt)
+			_, err := o.Reopen("parser-fix", staleETag, "open", "came back", "", closedAt)
 			return err
 		}},
 		{name: "append log", write: func(o *Ops) error {
-			_, err := o.AppendLog("parser-fix", staleETag, "reproduced", closedAt)
+			_, err := o.AppendLog("parser-fix", staleETag, "reproduced", "", closedAt)
 			return err
 		}},
 	}
@@ -127,11 +142,11 @@ func TestWrites_BlankText_IsRefusedAndLeavesTheFile(t *testing.T) {
 			return err
 		}},
 		{name: "reopen", want: ErrBlankReason, write: func(o *Ops) error {
-			_, err := o.Reopen("parser-fix", "", "open", "", closedAt)
+			_, err := o.Reopen("parser-fix", "", "open", "", "", closedAt)
 			return err
 		}},
 		{name: "append log", want: ErrBlankLog, write: func(o *Ops) error {
-			_, err := o.AppendLog("parser-fix", "", "\n ", closedAt)
+			_, err := o.AppendLog("parser-fix", "", "\n ", "", closedAt)
 			return err
 		}},
 	}
@@ -149,6 +164,114 @@ func TestWrites_BlankText_IsRefusedAndLeavesTheFile(t *testing.T) {
 				t.Errorf("file changed:\n%s", after)
 			}
 		})
+	}
+}
+
+func TestAuthoredWrites_Author_IsTheGivenOneOrGitsWhenEmpty(t *testing.T) {
+	const envAuthor = "Env Author"
+	tests := []struct {
+		name   string
+		author string
+		want   string
+	}{
+		{name: "given", author: "Assistant (for Airic)", want: "Assistant (for Airic)"},
+		{name: "empty", author: "", want: envAuthor},
+	}
+	// Each write gets the store too, since a reopen must first close the issue and reindex.
+	type authoredWrite func(t *testing.T, o *Ops, s *store.Store, author string) error
+	writes := []struct {
+		name  string
+		entry string
+		write authoredWrite
+	}{
+		{
+			name:  "append log",
+			entry: "reproduced",
+			write: func(_ *testing.T, o *Ops, _ *store.Store, author string) error {
+				_, err := o.AppendLog("parser-fix", "", "reproduced", author, closedAt)
+				return err
+			},
+		},
+		{
+			name:  "reopen",
+			entry: "reopened: came back",
+			write: func(t *testing.T, o *Ops, s *store.Store, author string) error {
+				if _, err := o.Close("parser-fix", "", "done", "shipped", closedAt); err != nil {
+					return err
+				}
+				_, err := reindexedOps(t, s).Reopen("parser-fix", "", "open", "came back", author, closedAt)
+				return err
+			},
+		},
+	}
+	for _, write := range writes {
+		for _, test := range tests {
+			t.Run(write.name+"/"+test.name, func(t *testing.T) {
+				t.Setenv("GIT_AUTHOR_NAME", envAuthor)
+				o, s := newOps(t, config.Default(), map[string]string{
+					"parser-fix": issueText("Fix the parser", "open"),
+				})
+
+				err := write.write(t, o, s, test.author)
+
+				if err != nil {
+					t.Fatalf("write: %v", err)
+				}
+				want := "\n- 2026-10-16 " + test.want + ": " + write.entry + "\n"
+				if after := readIssue(t, s, "parser-fix"); !strings.Contains(after, want) {
+					t.Errorf("file lacks %q:\n%s", want, after)
+				}
+			})
+		}
+	}
+}
+
+func TestAuthoredWrites_AuthorALogEntryCannotHold_IsAValueErrorAndLeavesTheFile(t *testing.T) {
+	authors := []string{"Alice: the tester", " Alice", "\tAlice", "   ", "Alice\nBob", "Alice\r"}
+	writes := []struct {
+		name  string
+		write func(o *Ops, author string) error
+	}{
+		{name: "append log", write: func(o *Ops, author string) error {
+			_, err := o.AppendLog("parser-fix", "", "reproduced", author, closedAt)
+			return err
+		}},
+		{name: "reopen", write: func(o *Ops, author string) error {
+			_, err := o.Reopen("parser-fix", "", "open", "came back", author, closedAt)
+			return err
+		}},
+	}
+	for _, write := range writes {
+		for _, author := range authors {
+			t.Run(fmt.Sprintf("%s/%q", write.name, author), func(t *testing.T) {
+				before := issueText("Fix the parser", "done")
+				o, s := newOps(t, config.Default(), map[string]string{"parser-fix": before})
+
+				err := write.write(o, author)
+
+				var value *ValueError
+				if !errors.As(err, &value) || value.Field != FieldAuthor || value.Value != author {
+					t.Fatalf("err = %v, want a *ValueError for author %q", err, author)
+				}
+				if !errors.Is(err, ErrLogAuthor) {
+					t.Errorf("err = %v, want ErrLogAuthor", err)
+				}
+				if after := readIssue(t, s, "parser-fix"); after != before {
+					t.Errorf("file changed:\n%s", after)
+				}
+			})
+		}
+	}
+}
+
+func TestAuthoredWrites_UnknownIssueAndBadAuthor_RefuseTheAuthorBeforeReading(t *testing.T) {
+	o, _ := newOps(t, config.Default(), map[string]string{})
+
+	_, err := o.AppendLog("no-such-issue", "", "reproduced", "a:b", closedAt)
+
+	var value *ValueError
+	if !errors.As(err, &value) {
+		t.Errorf("err = %v, want a *ValueError", err)
 	}
 }
 

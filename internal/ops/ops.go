@@ -239,39 +239,63 @@ func (c *Closer) Close(
 
 // Reopen moves the Closed issue ref names to status, a status outside the closed categories,
 // clears its closed time and reason, and appends "reopened: <reason>" to its Log, dated at and
-// attributed to the author git would record (issue.Reopen). A blank reason fails with
-// ErrBlankReason, writing nothing; a refusal of issue.Reopen, or a failure to name the author, is
-// a *ChangeError.
+// attributed to author, or to the author git would record when author is empty (issue.Reopen). A
+// blank reason fails with ErrBlankReason and an author CheckAuthor refuses with its *ValueError,
+// both writing nothing; a refusal of issue.Reopen, or a failure to name the author, is a
+// *ChangeError.
 func (o *Ops) Reopen(
 	ref string,
 	ifMatch string,
 	status string,
 	reason string,
+	author string,
 	at time.Time,
 ) (nodestore.Written, error) {
 	if strings.TrimSpace(reason) == "" {
 		return nodestore.Written{}, ErrBlankReason
 	}
-	author := func() (string, error) { return gitx.AuthorName(o.store.WorktreeRoot) }
+	if err := CheckAuthor(author); err != nil {
+		return nodestore.Written{}, err
+	}
+	name := func() (string, error) { return o.logAuthor(author) }
 	return o.EditIssue(ref, ifMatch, func(target issue.Issue) (issue.Issue, error) {
-		return issue.Reopen(target, o.store.Config, status, reason, author, at)
+		return issue.Reopen(target, o.store.Config, status, reason, name, at)
 	})
 }
 
-// AppendLog appends text to the Log of the issue ref names, dated at and attributed to the author
-// git would record (gitx.AuthorName). A blank text fails with ErrBlankLog, writing nothing; a
+// AppendLog appends text to the Log of the issue ref names, dated at and attributed to author, or
+// to the author git would record (gitx.AuthorName) when author is empty. A blank text fails with
+// ErrBlankLog and an author CheckAuthor refuses with its *ValueError, both writing nothing; a
 // failure to name the author is a *ChangeError.
-func (o *Ops) AppendLog(ref string, ifMatch string, text string, at time.Time) (nodestore.Written, error) {
+func (o *Ops) AppendLog(
+	ref string,
+	ifMatch string,
+	text string,
+	author string,
+	at time.Time,
+) (nodestore.Written, error) {
 	if strings.TrimSpace(text) == "" {
 		return nodestore.Written{}, ErrBlankLog
 	}
+	if err := CheckAuthor(author); err != nil {
+		return nodestore.Written{}, err
+	}
 	return o.EditIssue(ref, ifMatch, func(target issue.Issue) (issue.Issue, error) {
-		author, err := gitx.AuthorName(o.store.WorktreeRoot)
+		name, err := o.logAuthor(author)
 		if err != nil {
 			return issue.Issue{}, err
 		}
-		return target.AppendLog(at, author, text), nil
+		return target.AppendLog(at, name, text), nil
 	})
+}
+
+// logAuthor returns the name a Log entry records: author when it is not empty, else the author git
+// would record (gitx.AuthorName), failing as gitx.AuthorName does.
+func (o *Ops) logAuthor(author string) (string, error) {
+	if author != "" {
+		return author, nil
+	}
+	return gitx.AuthorName(o.store.WorktreeRoot)
 }
 
 // IssueNodes returns the Node of every usable issue in the Catalog, Closed ones included.

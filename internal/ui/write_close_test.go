@@ -111,7 +111,7 @@ func TestWriteClose_ReasonPrompt_MatchesGolden(t *testing.T) {
 
 func TestWriteClose_R_ReopensAClosedIssueAsReopenDoes(t *testing.T) {
 	want := wantWrite(t, finishedPath, func(writer *ops.Ops) error {
-		_, err := writer.Reopen("finished", "", "open", "came back on Safari", time.Now())
+		_, err := writer.Reopen("finished", "", "open", "came back on Safari", "", time.Now())
 		return err
 	})
 	ts := newTestStore(t, readyFiles)
@@ -129,7 +129,7 @@ func TestWriteClose_R_ReopensAClosedIssueAsReopenDoes(t *testing.T) {
 
 func TestWriteClose_L_AppendsAsLogDoes(t *testing.T) {
 	want := wantWrite(t, alphaPath, func(writer *ops.Ops) error {
-		_, err := writer.AppendLog("alpha", "", "tried the retry path", time.Now())
+		_, err := writer.AppendLog("alpha", "", "tried the retry path", "", time.Now())
 		return err
 	})
 	ts := newTestStore(t, readyFiles)
