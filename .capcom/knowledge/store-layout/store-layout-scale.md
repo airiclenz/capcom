@@ -1,0 +1,31 @@
+---
+title: "How fast the store package is at 10,000 Issues: budgets, times and the machine"
+labels: [architecture]
+refs: [store/bench_test.go]
+---
+
+`BenchmarkScale` in `store/bench_test.go` measures the store package, `github.com/airiclenz/capcom/store`,
+on a generated store the size of a personal task store after about five years: 10,000 Issues,
+9,000 of them closed in `.capcom/issues-closed/`, and 300 Notes, written as files and never
+committed. Run it with
+`GOMEMLIMIT=2GiB go test -count=1 -run '^$' -bench . -benchtime 5x ./store`.
+
+Measured on 2026-12-10 at commit f1325ed, two runs of 5 iterations each, on a Raspberry Pi 5
+Model B Rev 1.1 (4 cores, 8 GB RAM), Linux 6.18 arm64, go1.26.11, the store in a tmpfs temp dir
+(RAM-backed: slower storage only adds to these times).
+
+| Operation | Call | Budget | Run 1 | Run 2 | Verdict |
+|---|---|---|---|---|---|
+| cold index build | `Open` with no index | 10 s | 6.38 s | 3.59 s | within |
+| warm refresh | `Refresh`, nothing changed | 300 ms | 621 ms | 332 ms | over: `scale-warm-refresh-budget` |
+| ready | `Ready` | 200 ms | 868 ms | 616 ms | over: `scale-ready-budget` |
+| show | `Issue`, one in full | 200 ms | 290 ms | 288 ms | over: `scale-show-budget` |
+| search | `Search`, one word in ~5% of Issues | 200 ms | 354 ms | 343 ms | over: `scale-search-budget` |
+| create | `Create`, one top-level Issue | 300 ms | 2.28 s | 2.24 s | over: `scale-create-budget` |
+| close | `CloseIssue`, one open leaf Issue | 300 ms | 1.59 s | 1.42 s | over: `scale-close-budget` |
+
+Every read refreshes the index first, so the warm refresh (about 330 ms here) is in every read's
+time and alone exceeds the 200 ms read budget. A CPU profile of `create` puts about half of a
+write in loading and parsing the whole issue tree (`tree.LoadContentFS`) and most of the rest in
+the index refresh after the write. Each Issue named above sits under `embed-as-datastore`; when
+one is fixed, rerun the benchmark on the same machine and update this table.

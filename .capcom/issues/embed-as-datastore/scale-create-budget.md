@@ -1,0 +1,23 @@
+---
+title: Creating an Issue at 10,000 Issues takes over its 300 ms budget
+status: open
+type: task
+priority: 3
+created: 2026-12-10T16:44:44Z
+---
+
+`BenchmarkScale/create` in `store/bench_test.go` measures `Create` of one top-level Issue
+on a store of 10,000 Issues (9,000 closed) and 300 Notes at 2.24 to 2.28 s on a Raspberry
+Pi 5 (commit f1325ed, two runs), over the 300 ms budget Note `store-layout-scale` records,
+by seven times.
+
+A CPU profile puts about half of it in `ops.(*Ops).CreateIssue`, which loads the whole
+issue tree and parses the frontmatter of every file (`tree.LoadContentFS`,
+`issue.Parse`, `frontmatter.Decode`) for one write, and most of the rest in the index
+refresh after the write (`index.(*Index).writeRefresh`). The CLI's `capcom create` runs the
+same ops write.
+
+## Acceptance
+
+- `BenchmarkScale/create` measures within 300 ms on a Raspberry Pi 5, and Note
+  `store-layout-scale` records the new number.

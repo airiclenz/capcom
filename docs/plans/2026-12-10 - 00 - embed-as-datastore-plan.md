@@ -439,7 +439,11 @@ internal/nodestore/move.go — Moved; internal/nodestore/remove.go — Removed
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./store -run Changes`; `GOMEMLIMIT=2GiB go test -count=1 ./internal/index`
 **Commit:** `feat(store): report outside changes on refresh`
 
-## 21. Benchmark the public package at 10,000 Issues
+## 21. Benchmark the public package at 10,000 Issues — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): measured on the Pi 5 at f1325ed, two runs: cold build 6.38/3.59 s (within 10 s); warm refresh 621/332 ms, ready 868/616 ms, show 290/288 ms, search 354/343 ms, create 2.28/2.24 s, close 1.59/1.42 s, all over budget; six Issues filed under embed-as-datastore, one per operation over budget (scale-*-budget).
+NOTES (2026-12-10): every read refreshes first, so the ~330 ms warm refresh alone exceeds the 200 ms read budget; a CPU profile of create puts about half of a write in nodestore's whole-tree load and parse (tree.LoadContentFS) and most of the rest in the post-write index refresh; recorded in the Note and the filed Issues.
+NOTES (2026-12-10): the generator writes files only (never commits), as the library leaves them; b.TempDir is tmpfs on this host, recorded in the Note; the store's numbers vary run to run (cold build 3.6 to 6.4 s), so the Note keeps both runs.
 
 **What:**
 **Goal:** a benchmark generates 10,000 Issues (9,000 in `issues-closed/`) and 300 Notes and measures cold index build, warm refresh, ready, show, search, create and close; the numbers, budgets and machine are recorded in Note `store-layout-scale`; one Issue under `embed-as-datastore` is filed per operation over budget.
