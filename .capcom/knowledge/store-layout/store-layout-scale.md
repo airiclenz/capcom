@@ -17,15 +17,19 @@ Model B Rev 1.1 (4 cores, 8 GB RAM), Linux 6.18 arm64, go1.26.11, the store in a
 | Operation | Call | Budget | Run 1 | Run 2 | Verdict |
 |---|---|---|---|---|---|
 | cold index build | `Open` with no index | 10 s | 6.38 s | 3.59 s | within |
-| warm refresh | `Refresh`, nothing changed | 300 ms | 621 ms | 332 ms | over: `scale-warm-refresh-budget` |
+| warm refresh | `Refresh`, nothing changed | 300 ms | 213 ms | 142 ms | within |
 | ready | `Ready` | 200 ms | 868 ms | 616 ms | over: `scale-ready-budget` |
 | show | `Issue`, one in full | 200 ms | 290 ms | 288 ms | over: `scale-show-budget` |
 | search | `Search`, one word in ~5% of Issues | 200 ms | 354 ms | 343 ms | over: `scale-search-budget` |
 | create | `Create`, one top-level Issue | 300 ms | 2.28 s | 2.24 s | over: `scale-create-budget` |
 | close | `CloseIssue`, one open leaf Issue | 300 ms | 1.59 s | 1.42 s | over: `scale-close-budget` |
 
-Every read refreshes the index first, so the warm refresh (about 330 ms here) is in every read's
-time and alone exceeds the 200 ms read budget. A CPU profile of `create` puts about half of a
+Re-measured on 2026-12-10 at commit c9f3067 with the walk statting each directory's node files
+concurrently (`perf(tree): stat a directory's entries concurrently in the walk`), two runs of the
+full benchmark on the same machine: the warm refresh row.
+
+Every read refreshes the index first, so the warm refresh (140 to 210 ms since) is in every
+read's time and takes most of the 200 ms read budget. A CPU profile of `create` puts about half of a
 write in loading and parsing the whole issue tree (`tree.LoadContentFS`) and most of the rest in
 the index refresh after the write. Each Issue named above sits under `embed-as-datastore`; when
 one is fixed, rerun the benchmark on the same machine and update this table.

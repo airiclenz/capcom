@@ -392,3 +392,35 @@ func TestPathFor_TwoRoots_TopLevel_LandsInTheFirstRoot(t *testing.T) {
 		t.Errorf("Roots = %v, want %v", got, want)
 	}
 }
+
+// TestWalk_StatWorkers_OneOrEight_WalkTheSame sets the walk's pool size through SetWalkWorkers, so
+// it never runs in parallel.
+func TestWalk_StatWorkers_OneOrEight_WalkTheSame(t *testing.T) {
+	root := t.TempDir()
+	writeNodes(t, root,
+		"alpha.md", "alpha/child.md", "alpha/child/grandchild.md",
+		"beta.md", "beta/alpha.md",
+		"gamma.md", "delta.md",
+		"orphan/lost.md",
+	)
+	big := make([]byte, nodefile.MaxNodeFileSize+1)
+	if err := os.WriteFile(filepath.Join(root, "big.md"), big, 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	makeFIFO(t, filepath.Join(root, "pipe.md"))
+
+	tree.SetWalkWorkers(t, 1)
+	oneNodes, oneProblems, oneErr := tree.Walk([]string{root})
+	tree.SetWalkWorkers(t, 8)
+	nodes, problems, err := tree.Walk([]string{root})
+
+	if err != nil || oneErr != nil {
+		t.Fatalf("Walk = %v, one worker %v; want no error", err, oneErr)
+	}
+	if len(oneNodes) != 7 || len(oneProblems) != 3 {
+		t.Fatalf("Walk with one worker = %v, %v; want 7 nodes and 3 problems", oneNodes, oneProblems)
+	}
+	if !reflect.DeepEqual(nodes, oneNodes) || !reflect.DeepEqual(problems, oneProblems) {
+		t.Errorf("Walk with eight workers = %v, %v\nwant one worker's %v, %v", nodes, problems, oneNodes, oneProblems)
+	}
+}

@@ -17,7 +17,8 @@ type FS interface {
 	Stat(path string) (fs.FileInfo, error)
 	// Lstat returns the FileInfo of the entry at path, never following a symlink.
 	Lstat(path string) (fs.FileInfo, error)
-	// ReadDir lists the directory dir, its entries sorted by name.
+	// ReadDir lists the directory dir, its entries sorted by name. A walk calls the entries' Info
+	// on several goroutines at once, so it must be safe to call concurrently.
 	ReadDir(dir string) ([]fs.DirEntry, error)
 	// ReadRegularFile reads the file at path through the guarded reader's rules: an entry that is
 	// not a regular file is refused with ErrNotRegular and one over 1 MiB with ErrTooLarge.

@@ -54,6 +54,16 @@ func SetReadDir(t *testing.T, fn func(dir string) ([]fs.DirEntry, error)) {
 	t.Cleanup(func() { readDir = saved })
 }
 
+// SetWalkWorkers sets the most goroutines a walk stats one directory's node files on at once to n
+// until t ends, so a test can walk with one and with several. It swaps a package variable: a test
+// that calls it never runs in parallel.
+func SetWalkWorkers(t *testing.T, n int) {
+	t.Helper()
+	saved := walkWorkers
+	walkWorkers = n
+	t.Cleanup(func() { walkWorkers = saved })
+}
+
 // SetPlanCreate replaces the write a Plan creates its AddCreate files with, so a test can inject a
 // failure.
 func SetPlanCreate(plan *Plan, create func(path string, content io.Reader) error) {

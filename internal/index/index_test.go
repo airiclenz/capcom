@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -1358,6 +1359,35 @@ func TestRefresh_FileGoneBeforeItsStat_IsRemoved(t *testing.T) {
 	}
 	if isIndexed(t, x, "gone-issue") {
 		t.Errorf("gone-issue still indexed")
+	}
+}
+
+// TestWalkIssues_StatWorkers_OneOrEight_FindTheSame swaps the package's statWorkers, so it never
+// runs in parallel.
+func TestWalkIssues_StatWorkers_OneOrEight_FindTheSame(t *testing.T) {
+	s := newStore(t)
+	for _, name := range []string{
+		"login-flow.md", "login-flow/add-form.md", "login-flow/add-form/validate-email.md",
+		"billing.md", "billing/invoice.md", "search.md", "export.md",
+	} {
+		writeIssue(t, s, name, issueText("Issue", "open", ""))
+	}
+	original := statWorkers
+	t.Cleanup(func() { statWorkers = original })
+
+	statWorkers = 1
+	oneFound, oneClaims, oneErr := walkIssues(s.WorktreeRoot, s.IssueRoots(), nil, &refresher{})
+	statWorkers = 8
+	found, claims, err := walkIssues(s.WorktreeRoot, s.IssueRoots(), nil, &refresher{})
+
+	if err != nil || oneErr != nil {
+		t.Fatalf("walkIssues = %v, one worker %v; want no error", err, oneErr)
+	}
+	if len(oneFound) != 7 {
+		t.Fatalf("walkIssues with one worker found %d files, want 7", len(oneFound))
+	}
+	if !reflect.DeepEqual(found, oneFound) || !reflect.DeepEqual(claims, oneClaims) {
+		t.Errorf("walkIssues with eight workers = %+v, %v\nwant one worker's %+v, %v", found, claims, oneFound, oneClaims)
 	}
 }
 

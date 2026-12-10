@@ -66,7 +66,15 @@ internal/index/index_test.go — TestRefreshExported_NothingChanged_KeepsMembers
 **Acceptance:** `go vet ./internal/index/`; `GOMEMLIMIT=2GiB go test -count=1 ./internal/index/`; `GOMEMLIMIT=2GiB go test -count=1 -race ./internal/index/`
 **Commit:** `perf(index): skip the membership check and the files rows on an unchanged refresh`
 
-## 2. The walk stats a directory's entries concurrently
+## 2. The walk stats a directory's entries concurrently — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the index's pool size is its own package variable `statWorkers` (internal/index/walk.go), set directly by its in-package test, since `tree.SetWalkWorkers` lives in tree's export_test.go and cannot reach the index package; the equivalence test `TestWalkIssues_StatWorkers_OneOrEight_FindTheSame` sits in internal/index/index_test.go beside `TestRefresh_FileGoneBeforeItsStat_IsRemoved`, a file the plan's Files did not list.
+
+NOTES (2026-12-10): consequential edit — internal/nodefile/fs.go: made necessary by statEntries calling a ReadDir entry's Info on several goroutines at once (the FS.ReadDir doc now says Info must be safe to call concurrently).
+
+NOTES (2026-12-10): the tree equivalence test uses makeFIFO for the non-regular file, so it skips on Windows like the existing named-pipe tests.
+
+NOTES (2026-12-10): warm-refresh measured 213 ms and 142 ms in two full `-bench .` runs (baseline after item 1, warm-refresh alone: 150 ms), so the pool's gain is within the Pi's run-to-run noise; the budget is met. Note store-layout-scale records the row, with date and commit c9f3067 plus this change in a dated paragraph below the table, and its "about 330 ms" sentence now reads "140 to 210 ms since".
 
 **What:**
 **Goal:** `tree.Walk` and the index walk (`walkIssues`) return the same nodes, problems, left-out files and claims, in the same order, as a sequential walk, with the stat of each directory's entries run by a bounded pool of goroutines; `BenchmarkScale/warm-refresh` is within 300 ms. Depends on item 1.

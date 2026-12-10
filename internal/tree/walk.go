@@ -7,14 +7,20 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/airiclenz/capcom/internal/nodefile"
 )
 
 // readDir lists a directory for the walk; a test swaps it to change the tree mid-walk.
 var readDir = os.ReadDir
+
+// walkWorkers is the most goroutines a walk stats one directory's node files on at once; a test
+// sets it to 1 to stat them one at a time, in order.
+var walkWorkers = min(runtime.GOMAXPROCS(0), 8)
 
 // diskFS is nodefile.Disk with its directory listing read through readDir: the FS of every entry
 // point that reads the disk, so a test that swaps readDir reaches them all.
@@ -54,7 +60,9 @@ func (diskFS) ReadDir(dir string) ([]fs.DirEntry, error) {
 // appeared in one meanwhile makes the walk start over, once, since a move from a later root into
 // an earlier one (a reopen) can land between their listings and so be in neither. Only a
 // directory some earlier root already held is listed again: a reopen that creates the directory
-// in the earlier root can still be missed by this walk.
+// in the earlier root can still be missed by this walk. Each directory's node files are stat'ed
+// on a few goroutines at once before the walk takes them in order, so the nodes, the problems and
+// the error are those of statting them one at a time.
 func Walk(roots []string) ([]Node, Errors, error) {
 	walker, err := walkTree(diskFS{}, roots)
 	if err != nil {
@@ -204,7 +212,7 @@ func (w *treeWalker) walk(dirs []rootDir, parentID string) error {
 			return err
 		}
 		listed[index] = map[string]bool{}
-		for _, entry := range entries {
+		for _, entry := range statEntries(entries) {
 			name := entry.Name()
 			listed[index][name] = true
 			if isSkippedEntry(entry) {
@@ -235,6 +243,55 @@ func (w *treeWalker) walk(dirs []rootDir, parentID string) error {
 		}
 	}
 	return nil
+}
+
+// statEntries returns entries with the Info of each node file by its name, a regular file whose
+// name ends in .md and does not start with a dot, read on at most walkWorkers goroutines at once
+// and kept in its place: walk, taking the entries in order, sees what statting them one at a time
+// in that order gives, the first failure included. With fewer than two workers or two such files
+// it returns entries as they are, each statted when walk asks. Each entry's Info is called once,
+// on any goroutine, so the FS's ReadDir must give entries whose Info is safe to call concurrently.
+func statEntries(entries []fs.DirEntry) []fs.DirEntry {
+	var nodeFiles []int
+	for index, entry := range entries {
+		if !isSkippedEntry(entry) && !entry.IsDir() && !nodefile.IsNotRegular(entry.Type()) {
+			nodeFiles = append(nodeFiles, index)
+		}
+	}
+	workers := min(walkWorkers, len(nodeFiles))
+	if workers < 2 {
+		return entries
+	}
+	statted := slices.Clone(entries)
+	indexes := make(chan int)
+	var statters sync.WaitGroup
+	for range workers {
+		statters.Go(func() {
+			// Each statter writes only the slots of the indexes it receives, so no two share one.
+			for index := range indexes {
+				info, err := entries[index].Info()
+				statted[index] = &stattedEntry{DirEntry: entries[index], info: info, err: err}
+			}
+		})
+	}
+	for _, index := range nodeFiles {
+		indexes <- index
+	}
+	close(indexes)
+	statters.Wait()
+	return statted
+}
+
+// stattedEntry is a directory entry whose Info was read ahead: Info returns that read.
+type stattedEntry struct {
+	fs.DirEntry
+	info fs.FileInfo
+	err  error
+}
+
+// Info returns the FileInfo and the error the entry's Info gave when statEntries read it.
+func (e *stattedEntry) Info() (fs.FileInfo, error) {
+	return e.info, e.err
 }
 
 // gainsNodeFile lists dirs, the copies of one directory of the tree in every root but the last,

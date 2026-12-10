@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"runtime"
 	"slices"
+	"sync"
 
 	"github.com/airiclenz/capcom/internal/diagnose"
 	"github.com/airiclenz/capcom/internal/nodestore"
@@ -14,14 +16,19 @@ import (
 	"github.com/airiclenz/capcom/internal/tree"
 )
 
-// lstat stats a node file the walk found. It is a variable so a test can remove the file between
-// the walk and its stat.
+// lstat stats a node file the walk found, on several goroutines at once (statNodes). It is a
+// variable so a test can remove the file between the walk and its stat.
 var lstat = os.Lstat
+
+// statWorkers is the most goroutines walkIssues stats the walked node files on at once; a test sets
+// it to 1 to stat them one at a time, in walk order.
+var statWorkers = min(runtime.GOMAXPROCS(0), 8)
 
 // walkIssues lists the node files of the tree stored across roots (the issue tree, in one root or
 // two, or the Knowledge tree), in path order, with paths relative to worktreeRoot. It adapts
 // tree.Walk, the one directory walk, walking every root in one walk, so a node's parent and an
-// orphan directory are decided across all of them: each node file is stat'ed for the refresh to compare, and each walk problem — a file whose
+// orphan directory are decided across all of them: each node file is stat'ed for the refresh to
+// compare, on a few goroutines at once (statNodes), and each walk problem — a file whose
 // name is not a valid id, an entry that is not a regular file, a node file over 1 MiB, a directory
 // without a valid node file in any root, left out with its whole subtree — is warned about
 // through r. A missing root reads as empty. A file gone before its stat is skipped. Every node file the
@@ -52,10 +59,11 @@ func walkIssues(
 	// The noun only words the alias problems ClaimOnlyFacts drops.
 	claims := factClaims(worktreeRoot, tree.ClaimOnlyFacts(problems, "node", content))
 
+	stats := statNodes(nodes)
 	found := make([]foundFile, 0, len(nodes))
-	for _, node := range nodes {
+	for index, node := range nodes {
 		path, _ := store.RelativePath(worktreeRoot, node.Path)
-		info, err := lstat(node.Path)
+		info, err := stats[index].info, stats[index].err
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -78,6 +86,45 @@ func walkIssues(
 		return cmp.Compare(a.path, b.path)
 	})
 	return found, claims, nil
+}
+
+// nodeStat is what lstat gave for one node file.
+type nodeStat struct {
+	info fs.FileInfo
+	err  error
+}
+
+// statNodes returns the lstat of the file of each of nodes, by index, read on at most statWorkers
+// goroutines at once, so walkIssues, taking them in walk order, sees what statting them one at a
+// time gives, the first failure included. With fewer than two workers or two nodes it stats them
+// one at a time, in order.
+func statNodes(nodes []tree.Node) []nodeStat {
+	stats := make([]nodeStat, len(nodes))
+	workers := min(statWorkers, len(nodes))
+	if workers < 2 {
+		for index, node := range nodes {
+			info, err := lstat(node.Path)
+			stats[index] = nodeStat{info: info, err: err}
+		}
+		return stats
+	}
+	indexes := make(chan int)
+	var statters sync.WaitGroup
+	for range workers {
+		statters.Go(func() {
+			// Each statter writes only the slots of the indexes it receives, so no two share one.
+			for index := range indexes {
+				info, err := lstat(nodes[index].Path)
+				stats[index] = nodeStat{info: info, err: err}
+			}
+		})
+	}
+	for index := range nodes {
+		indexes <- index
+	}
+	close(indexes)
+	statters.Wait()
+	return stats
 }
 
 // factClaims returns the claims of facts, as tree.ClaimOnlyFacts builds them: each fact's id and
