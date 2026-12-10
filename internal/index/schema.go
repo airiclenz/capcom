@@ -14,12 +14,15 @@ import (
 
 // schemaVersion identifies the table layout below. Bump it whenever the layout or the meaning of a
 // column changes: an index recorded under another version is dropped and rebuilt.
-const schemaVersion = 13
+const schemaVersion = 14
 
 // Keys of the meta table.
 const (
 	metaSchemaVersion = "schema_version"
 	metaConfigHash    = "config_hash"
+	// metaGeneration is a token every refresh that writes replaces with a new one, so a caller
+	// tells from it alone whether the indexed rows may have changed since it last read them.
+	metaGeneration = "generation"
 )
 
 // The kind of a node file, kept in files.kind and in every table both kinds share.
@@ -42,7 +45,8 @@ var (
 )
 
 // schemaStatements create the index tables. Every row of rowTables hangs off a node file by path,
-// the worktree-relative path of the file it came from; issues.excluded and notes.excluded mark a
+// the worktree-relative path of the file it came from; files.etag is the etag of the content the
+// refresh read, "" for a file it could not read; issues.excluded and notes.excluded mark a
 // parsed node that a repeated id keeps out of every query, as file_verdicts records it;
 // issues.standing is the issue's own standing mark; notes.retired is the Note's own
 // retired flag, never its ancestors'. labels, aliases and fts are shared by issues and Notes and
@@ -69,7 +73,8 @@ var schemaStatements = []string{
 		ctime INTEGER NOT NULL,
 		identity TEXT NOT NULL,
 		refreshed INTEGER NOT NULL,
-		problems TEXT
+		problems TEXT,
+		etag TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE TABLE issues (
 		path TEXT PRIMARY KEY,

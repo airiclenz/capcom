@@ -30,6 +30,9 @@
 // Notes with excerpts (Search) and the Knowledge tree (KnowledgeTree). The package example opens a
 // store and reads it. Every read brings the store's index under the git directory up to date with
 // the files first, so a hand edit, a merge or a git pull is seen by the next read without a call.
+// Refresh does the same and returns the Changes: the Issues and Notes added, changed and removed
+// outside the handle since it was opened or Refresh last returned, those the reads' refreshes
+// found included. A handle's own writes never appear in them; another handle's do.
 //
 // The writes of an Issue go through the same write path as the capcom commands: Create, Update,
 // Claim, CloseIssue (which names the Issues the close made Ready), Reopen and AppendLog. Each write

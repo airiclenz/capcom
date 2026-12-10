@@ -419,7 +419,13 @@ internal/index/index_test.go — TestRefresh_ConcurrentIndexesAndAnEdit_NeitherF
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 -race ./store -run Concurrent`
 **Commit:** `test(store): prove the store package safe for concurrent use`
 
-## 20. Refresh reports outside changes
+## 20. Refresh reports outside changes — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): re-derived from the assumption that every own write needs its snapshot updated in item 15's helper and the batch path separately: every write, Note writes and Apply included, now runs through writeOnRoot (store/write.go), so the post-write refresh and re-baseline sit there once; store/batch.go, store/write_links.go and store/notes.go needed no change.
+NOTES (2026-12-10): store/store.go is not in Files: it holds the Store struct (the per-handle change tracker field) and open (the baseline taken at Open, refreshing first when another handle already opened the root's index).
+NOTES (2026-12-10): consequential edit — store/doc.go: made necessary by the new Refresh method; the package doc enumerates the reads and now names Refresh and Changes.
+NOTES (2026-12-10): the index stamp is the files row's path plus a new stored content etag (files.etag), not the stat fields, so a same-size edit inside one mtime tick is still reported and a touch is not; this raises the index schema version from 13 to 14 (one rebuild). The cheap check is a meta `generation` token every writing refresh renews, so a read whose refresh wrote nothing skips the stamp diff.
+NOTES (2026-12-10): ownership is per handle (DECISION): a write through another handle on the same root is reported to this handle. Every facade write now runs one extra index refresh after it lands (to re-baseline), worth watching in item 21's create and close budgets. If that post-write refresh fails, the write still succeeds and the next call takes the baseline without accumulating, so outside changes in that window go unreported.
 
 **What:**
 **Goal:** `(*Store).Refresh(ctx)` returns `Changes{Added, Changed, Removed}` for Issues and Notes, holding exactly the outside changes since Open or the previous call — found by every refresh, including those reads make, and by a CLI process that refreshed the index in between; the facade's own writes never appear.

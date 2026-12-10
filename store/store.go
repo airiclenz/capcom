@@ -15,6 +15,8 @@ type Store struct {
 	shared   *sharedRoot
 	settings settings
 	isClosed atomic.Bool
+	// changes tracks what changed outside the handle, for Refresh; the root's mutex guards it.
+	changes changeTracker
 }
 
 // Option configures a handle at Open or Init.
@@ -68,7 +70,7 @@ func (s *Store) Close() error {
 }
 
 // open opens a handle on root under root's mutex, running prepare on the resolved root first when
-// it is set.
+// it is set, and takes the index, brought up to date, as the baseline of the handle's Refresh.
 func open(
 	ctx context.Context,
 	root string,
@@ -94,11 +96,23 @@ func open(
 			return nil, openRoots.abandon(shared, err)
 		}
 	}
+	isIndexOpen := shared.index != nil
 	if err := shared.sync(); err != nil {
+		return nil, openRoots.abandon(shared, err)
+	}
+	// A newly opened index is already up to date; one another handle opened may lag the files.
+	if isIndexOpen {
+		if _, err := shared.index.Refresh(); err != nil {
+			return nil, openRoots.abandon(shared, err)
+		}
+	}
+	stamps, err := shared.index.Stamps()
+	if err != nil {
 		return nil, openRoots.abandon(shared, err)
 	}
 
 	handle := &Store{shared: shared}
+	handle.changes.adopt(stamps)
 	for _, option := range options {
 		option(&handle.settings)
 	}

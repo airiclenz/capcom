@@ -104,11 +104,15 @@ func ValidID(text string) error {
 }
 
 // read runs fn as call does, once the shared index is brought up to date with the files on disk,
-// so fn sees a change made outside the package. It gives up with ctx's error when ctx ends
-// during the refresh.
+// so fn sees a change made outside the package, and the handle has noted for Refresh what that
+// refresh or another since the handle last looked found. It gives up with ctx's error when ctx
+// ends during the refresh.
 func (s *Store) read(ctx context.Context, fn func(shared *sharedRoot) error) error {
 	return s.call(ctx, func(shared *sharedRoot) error {
 		if _, err := shared.index.Refresh(); err != nil {
+			return err
+		}
+		if err := s.changes.observe(shared.index); err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {

@@ -158,7 +158,8 @@ func (x *Index) readRefresh(
 // writeRefresh brings the index up to date with the store in one IMMEDIATE transaction, taking the
 // write lock: it rebuilds every table when isForced or when the schema or configuration changed,
 // then walks the store under the lock and re-indexes only what changed since the files rows
-// recorded it. The report it gives is recorded as the one Report returns.
+// recorded it, and renews the generation Stamps reports. The report it gives is recorded as the
+// one Report returns.
 func (x *Index) writeRefresh(
 	ctx context.Context,
 	start time.Time,
@@ -195,6 +196,9 @@ func (x *Index) writeRefresh(
 		return Report{}, x.databaseError(err)
 	}
 	if err := r.persistMembership(); err != nil {
+		return Report{}, x.databaseError(err)
+	}
+	if err := r.renewGeneration(); err != nil {
 		return Report{}, x.databaseError(err)
 	}
 	if report.Indexed, err = r.countIndexed(); err != nil {
@@ -468,6 +472,10 @@ func (r *refresher) indexFile(file foundFile, isKnown bool) (isGone bool, err er
 	if errors.Is(err, fs.ErrNotExist) {
 		return true, nil
 	}
+	var etag string
+	if err == nil {
+		etag = nodefile.ETag(data)
+	}
 
 	var problems []diagnose.Finding
 	var aliases []string
@@ -501,9 +509,9 @@ func (r *refresher) indexFile(file foundFile, isKnown bool) (isGone bool, err er
 	}
 	_, err = r.tx.ExecContext(
 		r.ctx,
-		`INSERT INTO files (path, kind, size, mtime, ctime, identity, refreshed, problems)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		file.path, file.kind, file.size, file.mtime, file.ctime, file.identity, r.refreshed, stored,
+		`INSERT INTO files (path, kind, size, mtime, ctime, identity, refreshed, problems, etag)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		file.path, file.kind, file.size, file.mtime, file.ctime, file.identity, r.refreshed, stored, etag,
 	)
 	if err != nil {
 		return false, fmt.Errorf("index %s: %w", file.path, err)
