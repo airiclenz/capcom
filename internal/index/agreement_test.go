@@ -53,6 +53,8 @@ type agreementFixture struct {
 	name    string
 	files   []agreementFile
 	queries []agreementQuery
+	// isClean marks a fixture without any problem: a refresh of it finds both trees clean.
+	isClean bool
 }
 
 // agreementKind is one node kind as the tree and the index both see it.
@@ -223,6 +225,24 @@ func loadAgreementTree(t *testing.T, dir string, noun string, content tree.Conte
 // agreementFixtures are the membership fixtures. Every path is below the kind's tree, and the
 // issue and the Note kind answer every name alike.
 var agreementFixtures = []agreementFixture{
+	{
+		name: "clean tree with a nested child and aliases",
+		files: []agreementFile{
+			{path: "top.md", aliases: []string{"top-alias", "summit"}},
+			{path: "top/kid.md", aliases: []string{"kid-alias"}},
+			{path: "solo.md"},
+		},
+		queries: []agreementQuery{
+			{name: "top", resolve: "id top", claimant: "live top.md"},
+			{name: "top-alias", resolve: "id top", claimant: "live top.md alias"},
+			{name: "summit", resolve: "id top", claimant: "live top.md alias"},
+			{name: "kid", resolve: "id kid", claimant: "live top/kid.md"},
+			{name: "kid-alias", resolve: "id kid", claimant: "live top/kid.md alias"},
+			{name: "solo", resolve: "id solo", claimant: "live solo.md"},
+			{name: "free", resolve: "not found", claimant: "none"},
+		},
+		isClean: true,
+	},
 	{
 		name: "repeated id with subtree",
 		files: []agreementFile{
@@ -453,6 +473,63 @@ func TestAgreement_MembershipFixtures_TreeAndIndexAnswerAlike(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestAgreement_IssueHolder_CleanOnlyWithoutProblemsAndHeldAsClaimantHoldsIt(t *testing.T) {
+	t.Parallel()
+	kind := agreementKinds[0]
+	for _, fixture := range agreementFixtures {
+		t.Run(fixture.name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			kind.write(t, s, fixture)
+			read, recover := kind.aliasFuncs(s)
+			loaded := loadAgreementTree(t, kind.dir(s), kind.name, read)
+			x := openIndex(t, s)
+			refresh(t, x)
+
+			for _, query := range fixture.queries {
+				claim, isFound, isClean, err := x.IssueHolder(query.name)
+				if err != nil {
+					t.Fatalf("IssueHolder(%q): %v", query.name, err)
+				}
+				if isClean != fixture.isClean {
+					t.Errorf("IssueHolder(%q) is clean = %t, want %t", query.name, isClean, fixture.isClean)
+				}
+				if !fixture.isClean {
+					continue
+				}
+				claim.Path = filepath.Join(s.WorktreeRoot, claim.Path)
+				holder := claimantAnswer(t, kind.dir(s), claim, isFound, nil)
+				treeClaim, isTreeFound, treeErr := loaded.Claimant(query.name, "", recover)
+				claimant := claimantAnswer(t, kind.dir(s), treeClaim, isTreeFound, treeErr)
+				if holder != claimant || treeClaim.Holder != claim.Holder {
+					t.Errorf("IssueHolder(%q) = %q (%s), tree.Claimant = %q (%s); want the same",
+						query.name, holder, claim.Holder, claimant, treeClaim.Holder)
+				}
+			}
+		})
+	}
+}
+
+func TestIssueHolder_IndexMovedOnByAnotherRefresh_IsNotClean(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeIssue(t, s, "first.md", issueText("First", "open", ""))
+	x := openIndex(t, s)
+	_, _, wasClean, err := x.IssueHolder("first")
+	if err != nil || !wasClean {
+		t.Fatalf("IssueHolder(first) before = clean %t, %v; want clean", wasClean, err)
+	}
+	writeIssue(t, s, "second.md", issueText("Second", "open", ""))
+	openIndex(t, s)
+
+	claim, isFound, isClean, err := x.IssueHolder("first")
+
+	if err != nil || !isFound || claim.Holder != "first" || isClean {
+		t.Errorf("IssueHolder(first) = %+v, %t, clean %t, %v; want first held, not clean",
+			claim, isFound, isClean, err)
 	}
 }
 

@@ -129,15 +129,9 @@ func (r *refresher) persistChangedMembership(parsed, removed []string) (isPersis
 	if len(parsed)+len(removed) > maxChangedMembership {
 		return false, nil
 	}
-	var isRefusing bool
-	err = r.tx.QueryRowContext(r.ctx, `SELECT EXISTS (SELECT 1 FROM claims)
-		OR EXISTS (SELECT 1 FROM name_verdicts)
-		OR EXISTS (SELECT 1 FROM file_verdicts WHERE verdict <> ?)`, verdictKept).Scan(&isRefusing)
-	if err != nil {
-		return false, fmt.Errorf("read membership verdicts: %w", err)
-	}
-	if isRefusing {
-		return false, nil
+	isRefusing, err := hasStoredRefusals(r.ctx, r.tx, true)
+	if err != nil || isRefusing {
+		return false, err
 	}
 	changedOf := map[string][]string{}
 	for _, nodes := range []nodeTable{issueNodes, noteNodes} {
@@ -310,10 +304,20 @@ func (r *refresher) isMembershipStored() (bool, error) {
 // tree.DecideMembership finds refuses a name, and a directory is warned about only beside a
 // repeated id, so verdicts with neither give no membership warning.
 func (r *refresher) hasRefusingVerdicts() (bool, error) {
+	return hasStoredRefusals(r.ctx, r.tx, false)
+}
+
+// hasStoredRefusals reports whether the membership verdicts q reads refuse a name or leave a file
+// out: a name_verdicts row, or a file_verdicts verdict other than kept; and, when isClaimCounted, a
+// claims row, the claim of a file a walk left out.
+func hasStoredRefusals(ctx context.Context, q querier, isClaimCounted bool) (bool, error) {
+	query := `SELECT EXISTS (SELECT 1 FROM name_verdicts)
+		OR EXISTS (SELECT 1 FROM file_verdicts WHERE verdict <> ?)`
+	if isClaimCounted {
+		query += ` OR EXISTS (SELECT 1 FROM claims)`
+	}
 	var isRefusing bool
-	err := r.tx.QueryRowContext(r.ctx, `SELECT EXISTS (SELECT 1 FROM name_verdicts)
-		OR EXISTS (SELECT 1 FROM file_verdicts WHERE verdict <> ?)`, verdictKept).Scan(&isRefusing)
-	if err != nil {
+	if err := q.QueryRowContext(ctx, query, verdictKept).Scan(&isRefusing); err != nil {
 		return false, fmt.Errorf("read membership verdicts: %w", err)
 	}
 	return isRefusing, nil

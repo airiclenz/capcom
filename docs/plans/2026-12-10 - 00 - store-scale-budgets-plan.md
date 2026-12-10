@@ -200,7 +200,15 @@ internal/ops/ops_test.go — TestCloser_SeveralCloses_NewlyReadyCountsTheEarlier
 **Closes:** scale-close-budget
 **Commit:** `perf(ops): close against narrow issue nodes`
 
-## 8. The index tells whether its latest refresh found the trees clean and who holds a name
+## 8. The index tells whether its latest refresh found the trees clean and who holds a name — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the clean flag and the holder come from one method, `(*Index).IssueHolder(name) (claim tree.Claim, isFound, isClean bool, err error)`, read in one snapshot; it returns only tree and basic types so item 9 can declare a claims-source interface in nodestore (which index imports) without an import cycle.
+
+NOTES (2026-12-10): the clean flag also requires the index to still be at the generation the latest refresh of this Index left, so tables another process refreshed since never pair with this Index's Report; on a mismatch it reports not clean (tested by TestIssueHolder_IndexMovedOnByAnotherRefresh_IsNotClean).
+
+NOTES (2026-12-10): "no file left out" is read from the Report's Warnings (which list every file left out) plus the stored file_verdicts and claims; index.go and refresh.go needed no change, so they are not in FILES.
+
+NOTES (2026-12-10): the stored-refusal query persistChangedMembership and hasRefusingVerdicts each inlined is now one helper, hasStoredRefusals in duplicates.go, which the clean flag shares.
 
 **What:** Recast at the regression check (2026-12-10).
 **Goal:** `index.(*Index)` exposes (a) whether its latest refresh found both trees clean: no warnings, no file left out, no refused name (`name_verdicts` row), no walk claims (`claims` row), no `file_verdicts` verdict other than `kept`; and (b) the live holder of a name: a usable Issue's id or alias, open or closed, as a `tree.Claim` of kind `LiveClaim` with its path relative to the worktree, and a found flag. On a clean refresh the holder equals what `tree.(*Tree).Claimant(name, "", true)` gives on a tree loaded from the same files. The full four-kind Claimant (orphan, duplicate, unparsed claims) is no longer this item's goal. Depends on item 5.

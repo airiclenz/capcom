@@ -313,6 +313,46 @@ func (x *Index) IsNameClaimed(name string) (isClaimed bool, err error) {
 	return isClaimed, err
 }
 
+// IssueHolder returns the live holder of name, exactly as given: the usable issue, open or
+// closed, whose id or Alias it is, as a tree.LiveClaim whose Path is the issue's file relative to
+// the worktree root, with isFound false when no usable issue holds it. isClean reports whether the
+// latest refresh of this Index found both trees clean and the index still holds what it left:
+// that refresh gave no warning, so it left no file out and found no problem; no name is refused
+// and no file is left out by a stored verdict; no file a walk left out claims a name; and the
+// index is at the generation that refresh left. Only on a clean refresh is the holder what
+// tree.(*Tree).Claimant gives on the issue tree loaded from the same files: otherwise a file the
+// index leaves out may claim name too. Both come from one read snapshot.
+func (x *Index) IssueHolder(name string) (claim tree.Claim, isFound, isClean bool, err error) {
+	err = x.snapshot(func(q querier) error {
+		if isClean, err = x.isCleanIn(q); err != nil {
+			return err
+		}
+		claim, isFound, err = (snapshotNames{x: x, q: q, nodes: issueNodes}).holder(name)
+		return err
+	})
+	return claim, isFound, isClean, err
+}
+
+// isCleanIn reports whether the latest refresh of x found both trees clean, as IssueHolder
+// describes it, reading the generation and the stored verdicts and claims through q.
+func (x *Index) isCleanIn(q querier) (bool, error) {
+	if len(x.report.Warnings) > 0 || x.report.generation == "" {
+		return false, nil
+	}
+	generation, err := readGeneration(q)
+	if err != nil {
+		return false, x.databaseError(err)
+	}
+	if generation != x.report.generation {
+		return false, nil
+	}
+	isRefusing, err := hasStoredRefusals(context.Background(), q, true)
+	if err != nil {
+		return false, x.databaseError(err)
+	}
+	return !isRefusing, nil
+}
+
 // snapshotNames is the tree.NameReader of one kind as a read snapshot of the index holds them: the
 // stored membership verdicts and the usable node rows.
 type snapshotNames struct {
@@ -342,6 +382,27 @@ func (n snapshotNames) Match(name string) (tree.NameMatch, error) {
 		match.ID, match.IsAlias = firstOf(owners), true
 	}
 	return match, err
+}
+
+// holder returns the usable node of the kind whose id or alias name is, as Match finds it, as a
+// tree.LiveClaim whose Path is its file relative to the worktree root; false when none is.
+func (n snapshotNames) holder(name string) (tree.Claim, bool, error) {
+	match, err := n.Match(name)
+	if err != nil || match.ID == "" {
+		return tree.Claim{}, false, err
+	}
+	paths, err := n.x.strings(context.Background(), n.q, `SELECT path FROM `+n.nodes.table+`
+		WHERE id = ? AND excluded = 0`, match.ID)
+	if err != nil || len(paths) != 1 {
+		return tree.Claim{}, false, err
+	}
+	claim := tree.Claim{
+		Path:    filepath.FromSlash(paths[0]),
+		Holder:  match.ID,
+		IsAlias: match.IsAlias,
+		Kind:    tree.LiveClaim,
+	}
+	return claim, true, nil
 }
 
 // PrefixCandidates returns the ids of the kind's walk files that name is a prefix of, from the
