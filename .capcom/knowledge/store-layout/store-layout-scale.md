@@ -19,14 +19,19 @@ Model B Rev 1.1 (4 cores, 8 GB RAM), Linux 6.18 arm64, go1.26.11, the store in a
 | cold index build | `Open` with no index | 10 s | 6.38 s | 3.59 s | within |
 | warm refresh | `Refresh`, nothing changed | 300 ms | 213 ms | 142 ms | within |
 | ready | `Ready` | 200 ms | 868 ms | 616 ms | over: `scale-ready-budget` |
-| show | `Issue`, one in full | 200 ms | 290 ms | 288 ms | over: `scale-show-budget` |
-| search | `Search`, one word in ~5% of Issues | 200 ms | 354 ms | 343 ms | over: `scale-search-budget` |
+| show | `Issue`, one in full | 200 ms | 142 ms | 139 ms | within |
+| search | `Search`, one word in ~5% of Issues | 200 ms | 197 ms | 198 ms | within |
 | create | `Create`, one top-level Issue | 300 ms | 2.28 s | 2.24 s | over: `scale-create-budget` |
 | close | `CloseIssue`, one open leaf Issue | 300 ms | 1.59 s | 1.42 s | over: `scale-close-budget` |
 
 Re-measured on 2026-12-10 at commit c9f3067 with the walk statting each directory's node files
 concurrently (`perf(tree): stat a directory's entries concurrently in the walk`), two runs of the
 full benchmark on the same machine: the warm refresh row.
+
+Re-measured on 2026-12-10 at commit c1af9e2, after the unchanged refresh stopped re-reading what it
+already knows and the walk began statting concurrently, two runs of the full benchmark on the
+same machine: the show and search rows. Neither read path changed; the faster refresh inside
+every read brought both within budget.
 
 Every read refreshes the index first, so the warm refresh (140 to 210 ms since) is in every
 read's time and takes most of the 200 ms read budget. A CPU profile of `create` puts about half of a

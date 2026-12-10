@@ -90,7 +90,11 @@ internal/index/index_test.go — TestRefresh_FileGoneBeforeItsStat_IsRemoved; in
 **Closes:** scale-warm-refresh-budget
 **Commit:** `perf(tree): stat a directory's entries concurrently in the walk`
 
-## 3. Show and search re-measured within budget
+## 3. Show and search re-measured within budget — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): within budget at c1af9e2 with no code change: two full `-bench . -benchtime 5x ./store` runs gave show 142/139 ms and search 197/198 ms, so per the item's Approach only the Note's two rows changed (Verdict "within") plus a dated paragraph naming commit c1af9e2; the commit message is docs(knowledge) rather than the plan's perf(store), since no store code changed.
+
+NOTES (2026-12-10): search sits 2-3 ms under its 200 ms budget, so a slower run on the Pi may cross it; the warm refresh (~140 ms) is most of that time.
 
 **What:**
 **Goal:** `BenchmarkScale/show` and `BenchmarkScale/search` are within 200 ms, and Note `store-layout-scale` records both numbers. Depends on item 2.
