@@ -11,23 +11,19 @@ import (
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/issue"
 	"github.com/airiclenz/capcom/internal/knowledge"
-	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/nodestore"
 	"github.com/airiclenz/capcom/internal/tree"
 )
 
 // nodeVerbs describes one Tree kind to the verbs built for both kinds by one generic constructor
-// each, capcom mv and know mv, capcom rm and know rm, and to the write path createNode runs for
-// know add. It holds the kind's writes and everything the commands of the
-// two kinds differ in: their wording, the kind's Descriptor, the write
-// and remove results, how a failed removal is typed, what is rendered after a write, and whether
-// --kv and --drop-deps are registered.
+// each, capcom mv and know mv, capcom rm and know rm. It holds the kind's writes and everything the
+// commands of the two kinds differ in: their wording, the kind's Descriptor, the write and remove
+// results, how a failed removal is typed, what is rendered after a write, and whether --kv and
+// --drop-deps are registered.
 type nodeVerbs[T any] struct {
-	// kind returns the node store of the kind's Tree, which createNode writes through; nil for the
-	// issue Tree, whose writes go through ops.
-	kind func(a *app) *nodestore.Kind[T]
 	// moveNode moves the node ref names to destination, refusing a stale ifMatch, as
-	// nodestore.Kind.Move does: through ops.Ops.MoveIssue for an issue.
+	// nodestore.Kind.Move does: through ops.Ops.MoveIssue for an issue and ops.Notes.Move for a
+	// Note.
 	moveNode func(
 		a *app,
 		ref string,
@@ -35,7 +31,7 @@ type nodeVerbs[T any] struct {
 		ifMatch string,
 	) (nodestore.Moved, tree.Errors, error)
 	// removeNode removes the node ref names, refusing a stale ifMatch, as nodestore.Kind.Remove
-	// does: through ops.Ops.RemoveIssue for an issue.
+	// does: through ops.Ops.RemoveIssue for an issue and ops.Notes.Remove for a Note.
 	removeNode func(a *app, ref string, ifMatch string, shouldDropDeps bool) (nodestore.Removed, tree.Errors, error)
 	// commandPath is the mv command as typed after capcom ("mv", "know mv"), naming it in usage
 	// errors.
@@ -99,12 +95,9 @@ var issueVerbs = nodeVerbs[issue.Issue]{
 	rmHelp:        issueRmHelp,
 }
 
-// noteVerbs describes the Knowledge tree: capcom know add, know mv and know rm. Its node store refreshes the
-// capcom block of the configured block file after each write (see notes), and afterWrite renders that refresh.
+// noteVerbs describes the Knowledge tree: capcom know mv and know rm. Its writes refresh the capcom
+// block of the configured block file (see noteOps), and afterWrite renders that refresh.
 var noteVerbs = nodeVerbs[knowledge.Note]{
-	kind: func(a *app) *nodestore.Kind[knowledge.Note] {
-		return a.notes(nil)
-	},
 	moveNode:     moveNote,
 	removeNode:   removeNote,
 	commandPath:  "know mv",
@@ -352,32 +345,4 @@ func joinKeys(keys []string) string {
 		return strings.Join(keys, "")
 	}
 	return strings.Join(keys[:len(keys)-1], ", ") + " and " + keys[len(keys)-1]
-}
-
-// createNode writes the new node build returns under id, below parent when it is set, through the
-// kind's node store, which refuses before build runs when id is invalid or already named, see
-// nodestore.Kind.Create. The result names the new node's id, path and etag, with a warning for
-// every tree problem that concerns neither the node's path nor its parent, unless the index
-// refresh already warned about it, one per git conflict marker its body brought in
-// (app.conflictMarkerWarnings); verbs.afterWrite then renders the write's Effects. The write is
-// noted for the Tree lock warning (app.noteKindWrite).
-func createNode[T any](
-	a *app,
-	verbs nodeVerbs[T],
-	id string,
-	parent string,
-	build func() (T, error),
-) (output.Result, error) {
-	written, problems, err := verbs.kind(a).Create(id, parent, build)
-	if err != nil {
-		return output.Result{}, a.kindFailure(err, verbs.idKind)
-	}
-	a.noteKindWrite(verbs.idKind, written.ID)
-	result := verbs.writeResult(written.ID, written.Path, written.ETag)
-	result.Warnings = append(result.Warnings, a.unwarnedTreeProblems(problems)...)
-	result.Warnings = append(result.Warnings, a.conflictMarkerWarnings(nodefile.ReadRegularFile, written.Path)...)
-	if verbs.afterWrite != nil {
-		verbs.afterWrite(a, &result, written.Effects)
-	}
-	return result, nil
 }

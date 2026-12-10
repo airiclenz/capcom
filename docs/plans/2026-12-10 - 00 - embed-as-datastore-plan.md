@@ -153,7 +153,14 @@ internal/cli/rm_test.go — the --drop-deps cases; internal/cli/lock_warn_test.g
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/ops ./internal/cli`
 **Commit:** `refactor(ops): move issue move and remove into ops`
 
-## 6. Move Note writes into ops
+## 6. Move Note writes into ops — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): re-derived from the Note half of move/remove living in internal/cli/node_verbs.go: item 5 put it in moveNote (internal/cli/mv.go) and removeNote (internal/cli/rm.go), which now call ops.Notes.Move/Remove.
+NOTES (2026-12-10): consequential edit — internal/ops/ops.go: made necessary by ops.Notes (the package doc stated the write contract and its move/remove exception for issues only; it now names the Note writes and their NoteCatalog).
+NOTES (2026-12-10): consequential edit — internal/cli/doc.go: made necessary by know add/update now writing through internal/ops and createNode's removal (the map named node_verbs.go as "the write path of create and know add").
+NOTES (2026-12-10): ops.NewNotes(store, NoteCatalog, sync) — NoteCatalog is ResolveNote + Notes(isRetiredIncluded), both *index.Index methods; ops.Catalog is unchanged. Add(NewNote{ID, Parent, Title, Labels, Refs, Body func}) and Update(ref, ifMatch, NoteUpdate) return NoteWritten (Written + Problems + Unresolved Ref Findings); Move(ref, to, ifMatch) and Remove(ref, ifMatch) return the nodestore results with tree.Errors (Remove takes no dropDeps: Notes have none).
+NOTES (2026-12-10): a new --ref/--add-ref inside the git directory is now the typed *ops.GitDirRefError (same "ref %q <message>" text, invalid via output.AsError); successor refusals come back as *ChangeError wrapping *reflist.Refusal and the CLI's successorFailure words them through refusalFailure as before. NoteUpdate takes Body as a string (the CLI still reads --body-file/--body-append-file before resolving, the append-file text becoming the last Appends entry) and refuses no empty update, so know update --retire=false still rewrites the file unchanged.
+NOTES (2026-12-10): createNode and nodeVerbs.kind were deleted (no caller once know add went through ops); noteBody, newNote, checkNewRefs, applyNoteUpdate, successorList and resolveNoteID moved into ops (noteBody/checkNewRefs/editRefs/successorList/resolveID); app.notes and noteResolver stay for know seed.
 
 **What:**
 **Goal:** `internal/ops` has a `Notes` type with `Add`, `Update` (retire and unretire included), `Move` and `Remove`, each taking an ifMatch and returning typed results; `capcom know add/update/mv/rm` call it with unchanged output.

@@ -78,11 +78,11 @@ func removeIssue(a *app, ref string, ifMatch string, shouldDropDeps bool) (nodes
 	return a.ops().RemoveIssue(ref, ifMatch, shouldDropDeps)
 }
 
-// removeNote removes the Note ref names through the Knowledge tree's node store, which refreshes
-// the capcom block of the configured block file: the removeNode of know rm, which takes no
-// --drop-deps.
-func removeNote(a *app, ref string, ifMatch string, shouldDropDeps bool) (nodestore.Removed, tree.Errors, error) {
-	return a.notes(nil).Remove(ref, ifMatch, shouldDropDeps)
+// removeNote removes the Note ref names through ops.Notes.Remove, whose sync hook refreshes the
+// capcom block of the configured block file: the removeNode of know rm, which takes no --drop-deps,
+// so shouldDropDeps is always false.
+func removeNote(a *app, ref string, ifMatch string, _ bool) (nodestore.Removed, tree.Errors, error) {
+	return a.noteOps().Remove(ref, ifMatch)
 }
 
 // issueRemovalFailure types err, a failure of the removal of an issue: dependents are invalid at

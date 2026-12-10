@@ -84,7 +84,7 @@ func moveIssue(
 	return a.ops().MoveIssue(ref, destination, ifMatch)
 }
 
-// moveNote moves the Note ref names to destination through the Knowledge tree's node store, which
+// moveNote moves the Note ref names to destination through ops.Notes.Move, whose sync hook
 // refreshes the capcom block of the configured block file: the moveNode of know mv.
 func moveNote(
 	a *app,
@@ -92,7 +92,7 @@ func moveNote(
 	destination nodestore.Destination,
 	ifMatch string,
 ) (nodestore.Moved, tree.Errors, error) {
-	return a.notes(nil).Move(ref, destination, ifMatch)
+	return a.noteOps().Move(ref, destination, ifMatch)
 }
 
 // movedWarnings renders problems, the tree problems a move returned, as warnings once the move has

@@ -1,14 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/spf13/cobra"
 
 	"github.com/airiclenz/capcom/internal/cli/output"
-	"github.com/airiclenz/capcom/internal/edit"
 	"github.com/airiclenz/capcom/internal/index"
-	"github.com/airiclenz/capcom/internal/knowledge"
 	"github.com/airiclenz/capcom/internal/nodestore"
 	"github.com/airiclenz/capcom/internal/ops"
 	"github.com/airiclenz/capcom/internal/reflist"
@@ -68,13 +67,11 @@ const (
 		"  capcom know update release-steps --body-file notes.md   # the whole body from a file"
 )
 
-// noteInputs is what know update reads and resolves before it touches the Note: the whole new body
-// of --body or --body-file, the text of --body-append-file, and the superseded-by list whose lookups decide
-// the --add-superseded-by and --remove-superseded-by edits, its Entries left for the Note as read.
+// noteInputs is what know update reads before it touches the Note: the whole new body of --body or
+// --body-file and the text of --body-append-file.
 type noteInputs struct {
 	body       string
 	appendFile string
-	successors reflist.List
 }
 
 // successorWords words know update's refusal of a Note superseded by itself.
@@ -105,11 +102,6 @@ func (a *app) newKnowUpdateCommand() *cobra.Command {
 			inputs, err := readNoteInputs(cmd, options)
 			if err != nil {
 				return err
-			}
-			if len(options.addSuccessors) > 0 || len(options.removeSuccessors) > 0 {
-				if inputs.successors, err = a.successorList(args[0]); err != nil {
-					return err
-				}
 			}
 			result, err := a.updateNote(cmd, args[0], options, inputs)
 			if err != nil {
@@ -176,57 +168,43 @@ func readNoteInputs(cmd *cobra.Command, options *knowUpdateOptions) (noteInputs,
 	return inputs, nil
 }
 
-// successorList is the superseded-by list of the Note arg names, whose edits reflist decides as
-// it decides deps and related: the index resolves an argument, and every usable Note, retired ones
-// included, names an entry by exact id or Alias (ops.NoteNames). Its Entries are left unset, for
-// applyNoteUpdate to fill from the Note as read.
-func (a *app) successorList(arg string) (reflist.List, error) {
-	holder, err := a.issueIndex.ResolveNote(arg)
-	if err != nil {
-		failure, _ := a.resolveFailure(err, noteIDs) // either way the command stops here
-		return reflist.List{}, failure
-	}
-	notes, err := a.issueIndex.Notes(true)
-	if err != nil {
-		return reflist.List{}, err
-	}
-	return reflist.List{Holder: holder.ID, Resolve: a.resolveNoteID, Names: ops.NoteNames(notes)}, nil
-}
-
-// resolveNoteID resolves arg to the id of the Note it names, failing as index.Index.ResolveNote
-// does: the reflist.ResolveFunc of a Note's superseded-by list.
-func (a *app) resolveNoteID(arg string) (string, error) {
-	entry, err := a.issueIndex.ResolveNote(arg)
-	return entry.ID, err
-}
-
-// updateNote changes the Note arg names through ops.EditNode (editNode) on the node store of the
-// Knowledge tree, which resolves arg through the index, refuses with conflict when --if-match is
-// set and is not the file's etag, applies the flags to the parsed Note, then validates and writes
-// the result atomically (Kind.Edit), whose sync hook (see notes) then refreshes a stale capcom
-// block of the configured block file. Every failure names the Note file. An edit whose written
-// file carries a retired or superseded-by line fails in a store below format 3, writing nothing,
-// and names capcom upgrade (Kind.Edit, ADR 0019).
+// updateNote changes the Note arg names through ops.Notes.Update, which resolves arg through the
+// index, refuses with conflict when --if-match is set and is not the file's etag, applies the
+// flags to the parsed Note, then validates and writes the result atomically (Kind.Edit), whose
+// sync hook (see noteOps) then refreshes a stale capcom block of the configured block file. A
+// superseded-by edit resolves arg through the index first. Every failure of the edit itself names
+// the Note file: a superseded-by edit reflist refuses is typed by refusalFailure (successorFailure),
+// the rest as app.written types them. An edit whose written file carries a retired or
+// superseded-by line fails in a store below format 3, writing nothing, and names capcom upgrade
+// (Kind.Edit, ADR 0019). The result warns of every added --add-ref that does not resolve here or
+// that git ignores.
 func (a *app) updateNote(
 	cmd *cobra.Command,
 	arg string,
 	options *knowUpdateOptions,
 	inputs noteInputs,
 ) (output.Result, error) {
-	notes := a.notes(noteResolver{index: a.issueIndex})
-	var unresolved []knowledge.Finding
-	written, err := editNode(a, notes, noteIDs, arg, options.ifMatch, func(note knowledge.Note) (knowledge.Note, error) {
-		var err error
-		note, unresolved, err = a.applyNoteUpdate(cmd, options, inputs, note)
-		return note, err
-	})
+	updated, err := a.noteOps().Update(arg, options.ifMatch, options.noteUpdate(cmd, inputs))
+	written, err := a.written(noteIDs, updated.Written, a.successorFailure(err))
 	if err != nil {
 		return output.Result{}, err
 	}
 	result := noteWriteResult(written.ID, written.Path, written.ETag)
-	result.Warnings = append(result.Warnings, refWarnings(unresolved, written.Path)...)
+	result.Warnings = append(result.Warnings, refWarnings(updated.Unresolved, written.Path)...)
 	a.addSyncEffects(&result, written.Effects)
 	return result, nil
+}
+
+// successorFailure words err, a failure of ops.Notes.Update, when it is a superseded-by edit
+// reflist refused: the *ops.ChangeError then carries the refusal as refusalFailure types it with
+// no path, which app.written places at the Note file. Any other err is returned as it is.
+func (a *app) successorFailure(err error) error {
+	var change *ops.ChangeError
+	var refusal *reflist.Refusal
+	if !errors.As(err, &change) || !errors.As(change.Err, &refusal) {
+		return err
+	}
+	return &ops.ChangeError{Path: change.Path, Err: a.refusalFailure(change.Err, noteIDs, "", successorWords)}
 }
 
 // noteResolver resolves a Note argument through the index: the Resolver of the Knowledge tree's
@@ -244,67 +222,34 @@ func (r noteResolver) Resolve(arg string) (nodestore.Target, error) {
 	return nodestore.Target{ID: entry.ID, Path: entry.Path}, nil
 }
 
-// applyNoteUpdate applies the changed flags to note in the order title, labels, refs, retired,
-// superseded-by, whole body, then the body replacements and appends in the order bodyEdits.apply
-// gives them, then the --body-append-file text. It returns the Findings checkNewRefs reports on
-// the added refs the Note keeps. It fails on a new ref of the wrong form or inside the git
-// directory, on a superseded-by edit reflist refuses (ops.EditSuccessors, typed by refusalFailure
-// with no path) and on a replacement pair whose old text does not occur exactly once.
-func (a *app) applyNoteUpdate(
-	cmd *cobra.Command,
-	options *knowUpdateOptions,
-	inputs noteInputs,
-	note knowledge.Note,
-) (knowledge.Note, []knowledge.Finding, error) {
+// noteUpdate returns the ops.NoteUpdate of the changed flags, with inputs as read: the whole body
+// of --body or --body-file, and the --body-append-file text after every --body-append.
+func (o *knowUpdateOptions) noteUpdate(cmd *cobra.Command, inputs noteInputs) ops.NoteUpdate {
 	flags := cmd.Flags()
+	update := ops.NoteUpdate{
+		AddLabels:        o.addLabels,
+		RemoveLabels:     o.removeLabels,
+		AddRefs:          o.addRefs,
+		RemoveRefs:       o.removeRefs,
+		AddSuccessors:    o.addSuccessors,
+		RemoveSuccessors: o.removeSuccessors,
+		Replacements:     o.bodyEdits().replacements(),
+		Appends:          o.bodyAppend,
+	}
 	if flags.Changed(flagTitle) {
-		note.Title = options.title
+		update.Title = &o.title
 	}
-	note.Labels = edit.List(note.Labels, options.addLabels, options.removeLabels)
-	for _, ref := range options.addRefs {
-		if err := knowledge.ValidateRef(ref); err != nil {
-			return knowledge.Note{}, nil, err
-		}
-	}
-	// Refs merge like labels: an ordered set, added before removed.
-	note.Refs = edit.List(note.Refs, options.addRefs, options.removeRefs)
-	kept := slices.DeleteFunc(edit.List(nil, options.addRefs, nil), func(ref string) bool {
-		return !slices.Contains(note.Refs, ref)
-	})
-	unresolved, err := a.checkNewRefs(kept)
-	if err != nil {
-		return knowledge.Note{}, nil, err
-	}
-	if options.isRetiring {
-		note.IsRetired = true
-	}
-	if options.isUnretiring {
-		note.IsRetired = false
-	}
-	if len(options.addSuccessors) > 0 || len(options.removeSuccessors) > 0 {
-		successors, err := ops.EditSuccessors(
-			inputs.successors,
-			options.addSuccessors,
-			options.removeSuccessors,
-			note.SupersededBy,
-		)
-		if err != nil {
-			return knowledge.Note{}, nil, a.refusalFailure(err, noteIDs, "", successorWords)
-		}
-		note.SupersededBy = successors
+	if o.isRetiring || o.isUnretiring {
+		isRetired := o.isRetiring
+		update.IsRetired = &isRetired
 	}
 	if flags.Changed(flagBody) || flags.Changed(flagBodyFile) {
-		note.Body = noteBody(inputs.body)
+		update.Body = &inputs.body
 	}
-	body, err := options.bodyEdits().apply(note.Body)
-	if err != nil {
-		return knowledge.Note{}, nil, err
-	}
-	note.Body = body
 	if flags.Changed(flagBodyAppendFile) {
-		note.Body = edit.AppendBody(note.Body, inputs.appendFile)
+		update.Appends = append(slices.Clone(o.bodyAppend), inputs.appendFile)
 	}
-	return note, unresolved, nil
+	return update
 }
 
 // bodyEdits returns the --body-replace-old/--body-replace-new pairs and the --body-append texts

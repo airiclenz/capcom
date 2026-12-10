@@ -12,6 +12,8 @@
 // *nodestore.FileError, a tree resolution error), which return unwrapped. A move or removal of an
 // issue (MoveIssue, RemoveIssue, in move.go) is the exception: it resolves its reference against the
 // issue tree it loads, not the Catalog, and returns the store's result and failure as they are.
+// The writes on Notes (Notes, in notes.go) follow the same contract, resolving through a
+// NoteCatalog, with their move and removal (Notes.Move, Notes.Remove) the same exception.
 package ops
 
 import (

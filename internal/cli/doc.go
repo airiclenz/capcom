@@ -29,12 +29,12 @@
 //   - `init.go` — capcom init: creates the store and installs the Claude Code hooks
 //   - `issue_render.go` — the text, --json and --kv forms of an issue shared by list, show and search
 //   - `know.go` — capcom know and the Note data and resolution its subcommands share
-//   - `know_add.go` — capcom know add: writes a new Note, and the Note write result and block file refresh
+//   - `know_add.go` — capcom know add: writes a new Note through internal/ops, and the Note write result and block file refresh
 //   - `know_search.go` — capcom know search: finds Notes whose id, title or body contains every word, else some
 //   - `know_seed.go` — capcom know seed: adds the Notes of the base set the store lacks; --update replaces outdated ones
 //   - `know_show.go` — capcom know show: prints a Note in full, optionally with its children
 //   - `know_tree.go` — capcom know tree: the outline of Note ids and titles
-//   - `know_update.go` — capcom know update: changes a Note through internal/ops and the node store
+//   - `know_update.go` — capcom know update: changes a Note through internal/ops
 //   - `know_verify.go` — capcom know verify: lists the Note refs that no longer resolve
 //   - `list.go` — capcom list: lists issues by filter
 //   - `lock.go` — capcom lock acquire, touch, release, break, check and status: the Tree lock
@@ -43,7 +43,7 @@
 //   - `mv.go` — the destination, per-kind move, warnings and flags of mv and know mv, which node_verbs.go builds
 //   - `next.go` — capcom next: the Issue on the first line of ready, in full as show prints it
 //   - `node_edit.go` — editIssue, editNode and written, the CLI side of the internal/ops writes every issue and Note edit verb goes through, and their shared helpers
-//   - `node_verbs.go` — nodeVerbs, the descriptor of a Tree kind, the mv and rm commands built from it for both kinds, and the write path of create and know add
+//   - `node_verbs.go` — nodeVerbs, the descriptor of a Tree kind, and the mv and rm commands built from it for both kinds
 //   - `outline.go` — indented outline rows and their text, with the hint where --depth cut; internal/outline computes the rows
 //   - `output.go` — the Elsewhere scan of a result and the pathspec of the whole issue tree
 //   - `prime.go` — capcom prime: the session Briefing

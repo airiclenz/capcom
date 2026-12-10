@@ -2,15 +2,15 @@ package cli
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/airiclenz/capcom/internal/agents"
 	"github.com/airiclenz/capcom/internal/cli/output"
-	"github.com/airiclenz/capcom/internal/edit"
 	"github.com/airiclenz/capcom/internal/knowledge"
+	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/nodestore"
+	"github.com/airiclenz/capcom/internal/ops"
 )
 
 // Flags of capcom know add.
@@ -82,59 +82,38 @@ func (a *app) newKnowAddCommand() *cobra.Command {
 	return cmd
 }
 
-// addNote places the new Note in the Knowledge tree and writes it, reporting the etag of the
-// bytes written, with a warning for every tree problem that concerns neither the Note's path nor
-// its parent, unless the index refresh already warned about it, and for every --ref checkNewRefs
-// warns about. A malformed --ref, or one inside the git directory, is refused before the Note's
-// id is weighed against the tree. A Note added at the top of the tree refreshes a stale capcom
-// block of the configured block file through the Kind's sync hook (see notes).
+// addNote adds the Note the flags describe through ops.Notes.Add, which refuses a malformed --ref,
+// or one inside the git directory, before the Note's id is weighed against the tree, and reads the
+// body last. It reports the etag of the bytes written, with a warning for every tree problem that
+// concerns neither the Note's path nor its parent, unless the index refresh already warned about
+// it, one per git conflict marker its body brought in (app.conflictMarkerWarnings), then the
+// outcome of the sync hook (addSyncEffects) and a warning for every --ref that does not resolve
+// here or that git ignores. A Note added at the top of the tree refreshes a stale capcom block of
+// the configured block file through the sync hook (see noteOps). The write is noted for the Tree
+// lock warning (app.noteKindWrite).
 func (a *app) addNote(cmd *cobra.Command, options *knowAddOptions) (output.Result, error) {
-	for _, ref := range options.refs {
-		if err := knowledge.ValidateRef(ref); err != nil {
-			return output.Result{}, output.Errorf(output.CodeInvalid, "%s", err.Error())
-		}
-	}
-	unresolved, err := a.checkNewRefs(options.refs)
+	written, err := a.noteOps().Add(ops.NewNote{
+		ID:     options.id,
+		Parent: options.parent,
+		Title:  options.title,
+		Labels: options.labels,
+		Refs:   options.refs,
+		Body:   func() (string, error) { return newNoteBody(cmd, options) },
+	})
 	if err != nil {
-		return output.Result{}, err
+		return output.Result{}, a.kindFailure(err, noteIDs)
 	}
-	result, err := createNode(
-		a,
-		noteVerbs,
-		options.id,
-		options.parent,
-		func() (knowledge.Note, error) { return newNote(cmd, options) },
-	)
-	if err != nil {
-		return output.Result{}, err
-	}
-	written, _ := result.Data.(map[string]string) // noteWriteResult's data
-	result.Warnings = append(result.Warnings, refWarnings(unresolved, written["path"])...)
+	a.noteKindWrite(noteIDs, written.ID)
+	result := noteWriteResult(written.ID, written.Path, written.ETag)
+	result.Warnings = append(result.Warnings, a.unwarnedTreeProblems(written.Problems)...)
+	result.Warnings = append(result.Warnings, a.conflictMarkerWarnings(nodefile.ReadRegularFile, written.Path)...)
+	a.addSyncEffects(&result, written.Effects)
+	result.Warnings = append(result.Warnings, refWarnings(written.Unresolved, written.Path)...)
 	return result, nil
 }
 
-// checkNewRefs checks refs, each of a valid form, against the working tree as know verify checks
-// the Refs of a Note. It refuses with invalid the first Ref inside the git directory, naming it,
-// since a clone never has that path, and returns the Findings of the Refs that do not resolve here
-// or that git ignores, which refWarnings renders once the Note is written.
-func (a *app) checkNewRefs(refs []string) ([]knowledge.Finding, error) {
-	if len(refs) == 0 {
-		return nil, nil
-	}
-	findings, err := knowledge.Verify(nodestore.RefRepository(a.store), []knowledge.NoteFile{{Note: knowledge.Note{Refs: refs}}})
-	if err != nil {
-		return nil, output.AsError(err)
-	}
-	for _, finding := range findings {
-		if finding.IsInGitDir {
-			return nil, output.Errorf(output.CodeInvalid, "ref %q %s", finding.Ref, finding.Message)
-		}
-	}
-	return findings, nil
-}
-
-// refWarnings renders the Findings of checkNewRefs as warnings at notePath, the Note file written:
-// "path: ref "<ref>": message", one per Ref.
+// refWarnings renders the Findings an ops.Notes write reports on the Refs it added as warnings at
+// notePath, the Note file written: "path: ref "<ref>": message", one per Ref.
 func refWarnings(findings []knowledge.Finding, notePath string) []string {
 	warnings := make([]string, 0, len(findings))
 	for _, finding := range findings {
@@ -159,6 +138,12 @@ func noteWriteResult(id string, path string, etag string) output.Result {
 // block file (agents.file, AGENTS.md by default), so check stays green.
 func (a *app) notes(resolver nodestore.Resolver) *nodestore.Kind[knowledge.Note] {
 	return nodestore.Notes(a.store, resolver).WithSync(a.syncAgents)
+}
+
+// noteOps returns the shared Note writes (internal/ops) on the store, resolving references through
+// the index, with syncAgents as their sync hook, as notes has.
+func (a *app) noteOps() *ops.Notes {
+	return ops.NewNotes(a.store, a.issueIndex, a.syncAgents)
 }
 
 // syncAgents refreshes the capcom block of the configured block file, reporting whether it was
@@ -194,31 +179,11 @@ func (a *app) addSyncEffects(result *output.Result, effects nodestore.Effects) {
 	result.Text += "refreshed: " + a.store.Config.Agents.File + "\n"
 }
 
-// newNote builds the Note the flags describe: labels without repeats or empty entries, and the
-// text of --body, or of the --body-file, as noteBody shapes it.
-func newNote(cmd *cobra.Command, options *knowAddOptions) (knowledge.Note, error) {
-	note := knowledge.Note{
-		Title:  options.title,
-		Labels: edit.List(nil, options.labels, nil),
-		Refs:   options.refs,
+// newNoteBody returns the text of --body, or of the --body-file when one is given: the text
+// ops.Notes.Add shapes into the new Note's body.
+func newNoteBody(cmd *cobra.Command, options *knowAddOptions) (string, error) {
+	if options.bodyFile == "" {
+		return options.body, nil
 	}
-	body := options.body
-	if options.bodyFile != "" {
-		var err error
-		if body, err = readTextInput(cmd, flagBodyFile, options.bodyFile); err != nil {
-			return knowledge.Note{}, err
-		}
-	}
-	note.Body = noteBody(body)
-	return note, nil
-}
-
-// noteBody shapes text as a whole Note body: CRLF line endings read as LF, blank text is no body,
-// and any other text follows the blank line after the frontmatter and ends in a line break.
-func noteBody(text string) string {
-	text = edit.NormalizeNewlines(text)
-	if strings.TrimSpace(text) == "" {
-		return ""
-	}
-	return "\n" + edit.WithFinalNewline(text)
+	return readTextInput(cmd, flagBodyFile, options.bodyFile)
 }
