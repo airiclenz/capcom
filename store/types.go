@@ -373,8 +373,8 @@ type IssueUpdate struct {
 	Appends []string
 }
 
-// Replacement replaces the one occurrence of Old in an Issue's body with New. An Old that is empty
-// or does not occur exactly once fails the update with ErrRefused.
+// Replacement replaces the one occurrence of Old in an Issue's or a Note's body with New. An Old
+// that is empty or does not occur exactly once fails the update with ErrRefused.
 type Replacement struct {
 	Old string
 	New string

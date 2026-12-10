@@ -44,13 +44,14 @@ var ErrInvalidID = errors.New("invalid id")
 var ErrConflict = errors.New("the file changed since it was read")
 
 // ErrExists reports a Create whose id an Issue, open or closed, or a Note already has as its id or
-// one of its aliases.
+// one of its aliases, and an AddNote whose id another Note already has so.
 var ErrExists = errors.New("the id is taken")
 
 // ErrInvalidValue reports a write given a value it does not accept, before anything is read: an
 // undeclared status or type, a priority out of range, a plan that is no bare basename, an ext key
 // or value the ext map does not accept, an author a Log entry cannot hold, a blank reason or Log
-// text, or an update that changes nothing. The error names the field and the value.
+// text, a Note Ref of the wrong form or inside the git directory, or an update that changes
+// nothing. The error names the field and the value.
 var ErrInvalidValue = errors.New("invalid value")
 
 // ErrRefused reports a change the rules of an Issue refuse, so nothing is written: a status move
@@ -58,7 +59,7 @@ var ErrInvalidValue = errors.New("invalid value")
 // closing a standing one or creating a closed one, a claim on a store whose config declares no
 // status in the doing category, or a body replacement whose old text is not in the body exactly
 // once, a dependency or a related link of an Issue on itself, a dependency that would close a
-// cycle, and the removal of an Issue other Issues depend on.
+// cycle, the removal of an Issue other Issues depend on, and a Note superseded by itself.
 var ErrRefused = errors.New("refused by the rules of the issue")
 
 // ConflictError is the failure of a write whose file changed since it was read. It matches
@@ -106,30 +107,33 @@ func (e *FormatError) Error() string {
 	return internal.Error()
 }
 
-// RefusalReason is why a write of an Issue's deps or related links is refused.
+// RefusalReason is why a write of an Issue's deps or related links, or of a Note's superseded-by
+// list, is refused.
 type RefusalReason int
 
 // The reasons a RefusalError gives.
 const (
-	// RefusalSelf refuses a dependency or a related link of an Issue on itself.
+	// RefusalSelf refuses a dependency or a related link of an Issue on itself, or a Note
+	// superseded by itself.
 	RefusalSelf RefusalReason = iota + 1
 	// RefusalCycle refuses a dependency that would close a cycle of dependencies.
 	RefusalCycle
-	// RefusalNotFound refuses a name that no Issue answers to on an addition, or a removal that
-	// matches no entry of the list.
+	// RefusalNotFound refuses a name that no Issue, or for a superseded-by list no Note, answers
+	// to on an addition, or a removal that matches no entry of the list.
 	RefusalNotFound
 )
 
-// RefusalError is the refusal of a write of an Issue's deps or related links, before anything is
-// written. One of reason RefusalNotFound matches ErrNotFound, every other ErrRefused.
+// RefusalError is the refusal of a write of an Issue's deps or related links, or of a Note's
+// superseded-by list, before anything is written. One of reason RefusalNotFound matches
+// ErrNotFound, every other ErrRefused.
 type RefusalError struct {
 	// Reason is why the write is refused.
 	Reason RefusalReason
-	// Holder is the id of the Issue whose list the write edits.
+	// Holder is the id of the Issue or the Note whose list the write edits.
 	Holder string
-	// Name is the dependency or the related Issue as given.
+	// Name is the dependency, the related Issue or the superseding Note as given.
 	Name string
-	// ID is the id of the Issue Name names; "" when it names none.
+	// ID is the id of the Issue or the Note Name names; "" when it names none.
 	ID string
 	// Cycle is the cycle a RefusalCycle refusal would close, from Holder back to Holder; nil for
 	// every other reason.
@@ -246,8 +250,8 @@ func fromResolve(err error) error {
 }
 
 // fromWrite maps a failure of a write onto this package's errors: a changed file onto a
-// *ConflictError, a format refusal onto a *FormatError, a refused edit of a deps or related list
-// onto a *RefusalError, a removal refused for its dependents onto a *DependentsError, and a taken
+// *ConflictError, a format refusal onto a *FormatError, a refused edit of a deps, related or
+// superseded-by list onto a *RefusalError, a removal refused for its dependents onto a *DependentsError, and a taken
 // id, an invalid id, a refused value and a refused change onto ErrExists, ErrInvalidID,
 // ErrInvalidValue and ErrRefused, each keeping the internal failure's text. A name that resolves
 // to nothing or to several Issues maps as fromResolve maps it; any other failure comes back
@@ -314,13 +318,14 @@ func writeSentinel(err error) error {
 	var value *ops.ValueError
 	var change *ops.ChangeError
 	var status *issue.StatusError
+	var gitDirRef *ops.GitDirRefError
 	switch {
 	case errors.As(err, &exists):
 		return ErrExists
 	case errors.Is(err, tree.ErrInvalidID):
 		return ErrInvalidID
-	case errors.As(err, &value), errors.Is(err, ops.ErrBlankReason), errors.Is(err, ops.ErrBlankLog),
-		errors.Is(err, ops.ErrNoChange):
+	case errors.As(err, &value), errors.As(err, &gitDirRef), errors.Is(err, ops.ErrBlankReason),
+		errors.Is(err, ops.ErrBlankLog), errors.Is(err, ops.ErrNoChange):
 		return ErrInvalidValue
 	case errors.As(err, &change), errors.As(err, &status), errors.Is(err, ops.ErrNoDoingStatus):
 		return ErrRefused

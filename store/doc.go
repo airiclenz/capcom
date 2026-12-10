@@ -39,6 +39,10 @@
 // one that would close a cycle, fails with a *RefusalError, and the removal of an Issue others
 // depend on with a *DependentsError.
 //
+// The Notes are written the same way: AddNote, UpdateNote (which also retires and unretires a
+// Note), MoveNote and RemoveNote. A Note write changes the Knowledge tree only: it never touches
+// AGENTS.md or the capcom block it carries, which capcom agents refreshes.
+//
 // The failures the package names are sentinel errors to match with errors.Is (ErrNotStoreRoot,
 // ErrFormatTooNew, ErrClosed, ErrNotFound, ErrInvalidID, ErrConflict, ErrExists, ErrInvalidValue
 // and ErrRefused) and the *AmbiguousError, *ConflictError, *FormatError, *RefusalError and

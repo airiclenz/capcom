@@ -16,36 +16,37 @@ type LinkOptions struct {
 	IfMatch string
 }
 
-// Destination is where Move takes an Issue: a new id, a new parent, or both.
+// Destination is where Move takes an Issue, or MoveNote a Note: a new id, a new parent, or both.
 type Destination struct {
-	// ID is the Issue's new id; "" keeps its id.
+	// ID is the new id; "" keeps the id.
 	ID string
-	// Parent names the Issue to move it below, as Issue resolves a name; "" is the top of the
-	// Issue tree. It is used only when IsReparented.
+	// Parent names the Issue to move an Issue below, as Issue resolves a name, or the Note to move
+	// a Note below, by its id, one of its aliases or a prefix of one id; "" is the top of the tree.
+	// It is used only when IsReparented.
 	Parent string
-	// IsReparented reports whether the Issue moves below Parent; otherwise it keeps its parent.
+	// IsReparented reports whether the node moves below Parent; otherwise it keeps its parent.
 	IsReparented bool
 }
 
-// MoveOptions are the optional parts of a Move.
+// MoveOptions are the optional parts of a Move or a MoveNote.
 type MoveOptions struct {
-	// IfMatch is the etag the Issue's file must still have; "" skips the check.
+	// IfMatch is the etag the moved Issue's or Note's file must still have; "" skips the check.
 	IfMatch string
 }
 
-// MoveResult is what Move reports once the move has landed.
+// MoveResult is what Move or MoveNote reports once the move has landed.
 type MoveResult struct {
-	// WriteResult names the Issue at its new id and file, with its new etag.
+	// WriteResult names the Issue or the Note at its new id and file, with its new etag.
 	WriteResult
-	// OldID is the Issue's id before the move and OldPath its file then, relative to the working
+	// OldID is the node's id before the move and OldPath its file then, relative to the working
 	// tree root with forward slashes.
 	OldID   string
 	OldPath string
-	// RefsRewritten are the Note files whose Refs the move rewrote to the Issue's new file or
+	// RefsRewritten are the Note files whose Refs the move rewrote to the node's new file or
 	// children directory.
 	RefsRewritten []string
-	// Unread are the files of other Issues that do not parse, so their deps and related entries
-	// naming the Issue were not checked and were left as they are.
+	// Unread are the files of other nodes of the moved node's tree that do not parse, so their
+	// deps, related or superseded-by entries naming it were not checked and were left as they are.
 	Unread []string
 	// UnreadNotes are the Note files whose Refs could not be checked, as they do not parse or
 	// cannot be read, and the Knowledge directory itself when it could not be walked.
@@ -80,7 +81,7 @@ type RemoveResult struct {
 	Lock *LockWarning
 }
 
-// errNothingToMove is the failure of a Move given neither a new id nor a new parent.
+// errNothingToMove is the failure of a Move or a MoveNote given neither a new id nor a new parent.
 var errNothingToMove = errors.New("a move needs a new id, a new parent or both")
 
 // AddDep makes the Issue ref names depend on the Issue dep names, each as Issue resolves a name,
@@ -145,15 +146,10 @@ func (s *Store) RemoveRelated(
 // with a *ConflictError when options.IfMatch is no longer the file's etag; any other refusal, such
 // as a parent inside the Issue's own subtree, is an error naming the file. Nothing is moved then.
 func (s *Store) Move(ctx context.Context, ref string, to Destination, options MoveOptions) (MoveResult, error) {
-	if to.ID == "" && !to.IsReparented {
-		return MoveResult{}, &mappedError{sentinel: ErrInvalidValue, cause: errNothingToMove}
+	destination, err := checkDestination(to)
+	if err != nil {
+		return MoveResult{}, err
 	}
-	if to.ID != "" {
-		if err := ValidID(to.ID); err != nil {
-			return MoveResult{}, err
-		}
-	}
-	destination := nodestore.Destination{ID: to.ID, Parent: to.Parent, IsReparented: to.IsReparented}
 	var moved nodestore.Moved
 	written, err := s.writeNaming(ctx, func(writes *ops.Ops) (nodestore.Written, []string, error) {
 		var err error
@@ -164,14 +160,7 @@ func (s *Store) Move(ctx context.Context, ref string, to Destination, options Mo
 	if err != nil {
 		return MoveResult{}, err
 	}
-	return MoveResult{
-		WriteResult:   written,
-		OldID:         moved.OldID,
-		OldPath:       moved.OldPath,
-		RefsRewritten: slices.Clone(moved.RefsRewritten),
-		Unread:        slices.Clone(moved.Unread),
-		UnreadNotes:   slices.Clone(moved.UnreadNotes),
-	}, nil
+	return movedResult(written, moved), nil
 }
 
 // Remove deletes the file of the Issue ref names, as capcom rm does, and drops every related entry

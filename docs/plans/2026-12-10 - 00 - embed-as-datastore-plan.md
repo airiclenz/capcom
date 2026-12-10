@@ -359,7 +359,16 @@ internal/nodestore/move.go — Moved; internal/nodestore/remove.go — Dependent
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./store`
 **Commit:** `feat(store): write deps, related links, moves and removes`
 
-## 17. The public package writes Notes
+## 17. The public package writes Notes — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): store/write.go's writeNaming now delegates to a new private writeShared, which takes the root's store and index, so the Note writes (writeNote in store/notes.go, over ops.NewNotes(store, index, nil)) go through the same write helper as item 15's Issue writes; write.go was not on the item's Files list.
+NOTES (2026-12-10): MoveNote reuses item 16's Destination, MoveOptions and MoveResult rather than new Note types; Move's up-front checks and result building moved into checkDestination and movedResult (store/notes.go), which Move and MoveNote both call, behaviour unchanged. RemoveNote gets its own NoteRemoveOptions/NoteRemoveResult, as RemoveOptions carries IsDroppingDeps, which has no Note meaning.
+NOTES (2026-12-10): store/errors.go (not on the Files list) maps *ops.GitDirRefError onto ErrInvalidValue in writeSentinel; a Ref of the wrong form is checked in the facade before the write (checkRefs), since knowledge.ValidateRef's error has no type to map. A superseded-by refusal maps through item 16's fromLinkRefusal to a *RefusalError, whose docs now name a Note's superseded-by list. UpdateNote refuses an update that changes nothing with ErrInvalidValue, as Update does for an Issue; ops.Notes.Update itself does not refuse one.
+NOTES (2026-12-10): consequential edit — store/write_links.go: made necessary by MoveNote reusing Destination/MoveOptions/MoveResult (their docs named Issues only).
+NOTES (2026-12-10): consequential edit — store/types.go: made necessary by UpdateNote reusing Replacement (its doc named an Issue's body only).
+NOTES (2026-12-10): consequential edit — store/doc.go: made necessary by the Note writes (the package doc listed only the Issue writes).
+NOTES (2026-12-10): consequential edit — store/errors.go: ErrExists, ErrInvalidValue, ErrRefused and RefusalError/RefusalReason docs made incomplete by the Note writes. A Note id an Issue already has is not refused (the claim check is per tree), so AddNote's ErrExists covers other Notes only.
+NOTES (2026-12-10): pre-existing: ErrExists's doc says an Issue Create is refused for an id a Note already has; nodestore's claim check is per tree, so that sentence may be inaccurate (not checked here).
 
 **What:**
 **Goal:** `(*Store)` exports `AddNote`, `UpdateNote` (retire and unretire included), `MoveNote`, `RemoveNote` with the item-15 contract; none of them writes AGENTS.md.

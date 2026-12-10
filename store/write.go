@@ -134,9 +134,22 @@ func (s *Store) writeNaming(
 	ctx context.Context,
 	op func(writes *ops.Ops) (nodestore.Written, []string, error),
 ) (WriteResult, error) {
+	return s.writeShared(ctx, func(shared *sharedRoot) (nodestore.Written, []string, error) {
+		return op(ops.New(shared.store, shared.index))
+	})
+}
+
+// writeShared runs op, one write of an Issue or a Note on the root's open store and index, as
+// writeNaming runs a write of an Issue: under the root's mutex once the shared index is up to date,
+// its failure mapped by fromWrite, the result carrying the Tree lock's warning on a handle opened
+// WithLockCheck for the ids op returns.
+func (s *Store) writeShared(
+	ctx context.Context,
+	op func(shared *sharedRoot) (nodestore.Written, []string, error),
+) (WriteResult, error) {
 	var result WriteResult
 	err := s.read(ctx, func(shared *sharedRoot) error {
-		written, ids, err := op(ops.New(shared.store, shared.index))
+		written, ids, err := op(shared)
 		if err != nil {
 			return fromWrite(err)
 		}
