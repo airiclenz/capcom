@@ -183,7 +183,7 @@ func TestUpgrade_StoreAtFormatSeven_MovesNothing(t *testing.T) {
 	}
 	commitFixtureStore(t, root, "misplace a closed issue")
 
-	stdout := mustRun(t, root, "upgrade", "--json")
+	stdout := mustRun(t, root, "upgrade", "--format", fmt.Sprint(config.FormatClosedDir), "--json")
 
 	data := decodeEnvelope(t, stdout)["data"].(map[string]any)
 	if data["changed"] != false || fmt.Sprint(data["moved"]) != "[]" || data["gitattributes"] != false {

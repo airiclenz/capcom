@@ -133,7 +133,7 @@ never reads `.capcom/issues-closed/`. `capcom upgrade` raising it to format 7 mo
 issue to `.capcom/issues-closed/`, rewriting the Note refs that name its file and printing a
 `moved:` line for each, and adds the merge driver line for the new root to `.gitattributes` when
 that file hands `.capcom/issues/` to the driver (see The Log merge driver). `capcom init` creates
-stores at format 7.
+stores at format 8.
 
 ### Ids
 
@@ -221,6 +221,7 @@ The refresh path and the timeout path both clear the session.
 | `created`  | When the issue was created: an RFC3339 timestamp.                           | yes                         |
 | `closed`   | When the issue was last closed: an RFC3339 timestamp.                       | when Closed                 |
 | `reason`   | Why the issue was closed.                                                   | when Closed                 |
+| `ext`      | A map of string keys to string values that another program keeps on the issue, which capcom keeps but never interprets (format 8). | no |
 
 An issue is **Closed** when its status is in the `done` or `dropped` category; a Closed issue
 needs both `closed` and `reason`. Any other key is an error, including `id` (the id is the file
@@ -238,6 +239,25 @@ leave a `standing` line in the issue file fails, writing nothing, and names
 `capcom upgrade --format 5` (see Config). `capcom check` reports a standing issue whose status is in the
 `doing` category or a closed one (`standing`), and a `standing` key in a store declaring a format
 below 5 (`format-too-old`), at the `standing` line, whatever it holds: `standing: false` included.
+
+The `ext` key holds the issue's **Ext map**
+([ADR 0023](../../../.capcom/knowledge/decisions/adr-0023.md)): a flat map of string keys to
+string values that a program built on capcom keeps on the issue, such as a due date, and that
+capcom stores, validates and writes back but never interprets. A key matches
+`[a-z0-9][a-z0-9_-]*`, a map holds at most 64 keys and a value at most 1 KiB; a nested value, a
+list, a null and a repeated key are errors citing their line. A value such as `2026-12-24` or
+`42` is read as its text, not as a date or a number, and an empty value is written `""`. Every
+write that does not change the map keeps it as it is.
+
+```yaml
+ext:
+  due: 2026-12-24
+  tracker-ref: "#42"
+```
+
+In a store below format 8, a write that would leave an `ext` line in the issue file fails, writing
+nothing, and names `capcom upgrade --format 8` (see Config); `capcom check` reports an `ext` key in
+such a store (`format-too-old`) at the `ext` line.
 
 The body is free markdown. By convention it holds an `## Acceptance` section and a `## Log`
 section, the dated, append-only record of progress and remarks.
@@ -370,6 +390,9 @@ back yields the same bytes, so a write only changes what it means to change:
 - empty fields and a false `standing` left out, except `priority`, which is always written (0 is
   a value, not a gap);
 - lists in flow style on one line: `labels: [a, b]`;
+- the `ext` map in block style, one key per line indented by two spaces, sorted by key, each value
+  unquoted wherever YAML reads it back as the same text (`due: 2026-12-24`) and in double quotes
+  otherwise, a value YAML reads as null (empty, `~`, `null`) included; an empty map left out;
 - timestamps in RFC3339, UTC, to the second: `2026-10-11T09:30:00Z`;
 - text unquoted wherever YAML reads it back unchanged, and in double quotes otherwise (a value
   holding `: `, a leading `#`, a number such as `"123"`, a keyword such as `"true"`, a line break
@@ -682,7 +705,7 @@ which reports it as one `warning: store:` line and exits 0.
 
 ```yaml
 # The store format version. capcom refuses a store whose format is newer than it reads.
-format: 7
+format: 8
 
 # Issue statuses in order, each mapped to its category: todo, doing, waiting, done or dropped.
 # capcom's rules read only the category. The first status listed in a category is its default.
@@ -727,16 +750,16 @@ elsewhere:
   the `related` key to issue files; format 3 adds the Note keys `retired` and `superseded-by`;
   format 4 adds the `agents.guides` key to `config.yaml`; format 5 adds the `standing` key to
   issue files; format 6 adds the `agents.file` key to `config.yaml`; format 7 keeps closed issues
-  under `.capcom/issues-closed/` (see Closed issues).
-  `capcom init` writes `format: 7` into a store it creates; into an existing store without
+  under `.capcom/issues-closed/` (see Closed issues); format 8 adds the `ext` key to issue files.
+  `capcom init` writes `format: 8` into a store it creates; into an existing store without
   `config.yaml` it writes the same file with the `format:` line left as the commented
   `# format: 1`, so the store stays at format 1. A key line needs its format whatever it holds,
   an empty list or `retired: false` included, because a release older than the key rejects the
   file for the key alone. So a write that creates or edits an issue or a Note file carrying a key
   line of a newer format than the store declares fails with code `invalid`, writing nothing, and
   its hint reads `ask the user before raising it for everyone: capcom upgrade --format <n>`: a
-  `related` line needs format 2, a `retired` or `superseded-by` line format 3, and a `standing`
-  line format 5 (see Related links, Fields and Supersession). The format is raised only by
+  `related` line needs format 2, a `retired` or `superseded-by` line format 3, a `standing`
+  line format 5 and an `ext` line format 8 (see Related links, Fields and Supersession). The format is raised only by
   `capcom upgrade [--format <n>]` ([ADR 0019](../../../.capcom/knowledge/decisions/adr-0019.md)),
   never by another write, and never lowered. `capcom mv`, `rm`, `know mv`, `know rm` and `fmt`
   neither fail on such a key line nor touch `config.yaml`; `capcom check` reports the key line,

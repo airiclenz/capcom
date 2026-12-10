@@ -293,9 +293,9 @@ away while it read is read again once, or else left out. A move that stopped bet
 steps leaves one file under both names; `capcom check` reports it as `duplicate id "<id>": the same file as <other>, under a second name`,
 moves neither, and asks you to remove the name in the directory its status does not belong in.
 
-This holds from store format 7, the format `capcom init` creates. A store at format 6 or below keeps
-every Issue under `.capcom/issues/`; `capcom upgrade` raises it to format 7 and moves every Closed
-Issue as it does. See
+This holds from store format 7 on, so in every store `capcom init` creates. A store at
+format 6 or below keeps every Issue under `.capcom/issues/`; `capcom upgrade` raises it to format 7
+or above and moves every Closed Issue as it does. See
 [Closed issues](../reference/file-format.md#closed-issues) in the file format reference.
 
 ## Log

@@ -289,6 +289,74 @@ func TestFormatFixture_ApplyNeedingNewerFormat_WritesNothing(t *testing.T) {
 	assertFormatRefused(t, root, "standing", config.FormatStanding, fromFormat, "apply", path)
 }
 
+// fixtureExtBlock is the ext map the format-8 fixture's fixtureOpenIssue carries, as written.
+const fixtureExtBlock = "ext:\n  due: 2026-02-01\n  tracker-ref: \"#42\"\n"
+
+// TestFormatFixture_ExtNeedsUpgrade pins ADR 0023 on a real store of the format just below
+// config.FormatExt holding an issue with an ext map: check reports it format-too-old at the ext
+// line, a write to the issue fails naming capcom upgrade and writes nothing; once capcom upgrade
+// raises the store, check is clean and the same write succeeds, keeping the map.
+func TestFormatFixture_ExtNeedsUpgrade(t *testing.T) {
+	const fromFormat = config.FormatExt - 1
+	root := copyFixtureStore(t, fromFormat)
+	name := fixtureOpenIssue + ".md"
+	content := strings.Replace(readStoreFile(t, root, name), "---\n\n", fixtureExtBlock+"---\n\n", 1)
+	writeIssueFiles(t, root, map[string]string{name: content})
+	commitFixtureStore(t, root, "add an ext map")
+	logArgs := []string{"log", fixtureOpenIssue, "Drafted the new wording."}
+
+	stdout, stderr, exitCode := runCLI(t, root, "check")
+
+	want := fmt.Sprintf(".capcom/issues/%s:10: ext needs store format %d, but the store declares format %d: "+
+		"ask the user before raising it for everyone: capcom upgrade --format %d\n",
+		name, config.FormatExt, fromFormat, config.FormatExt)
+	if exitCode != ExitError || stdout != want || stderr != "" {
+		t.Errorf("check = %d, stdout %q, stderr %q; want 1 and %q", exitCode, stdout, stderr, want)
+	}
+	assertFormatRefused(t, root, "ext", config.FormatExt, fromFormat, logArgs...)
+
+	mustRun(t, root, "upgrade", "--format", strconv.Itoa(config.FormatExt))
+	if problems := runFixtureJSON(t, root, "check"); string(problems) != "[]" {
+		t.Errorf("check problems after upgrade = %s, want none", problems)
+	}
+	mustRun(t, root, logArgs...)
+
+	if after := readStoreFile(t, root, name); !strings.Contains(after, fixtureExtBlock) {
+		t.Errorf("%s after log =\n%s\nwant it to keep\n%s", name, after, fixtureExtBlock)
+	}
+}
+
+// TestFormatFixture_WritesKeepExt proves every write that does not touch an issue's ext map keeps
+// it byte for byte: on the format-8 fixture, update, log, a rename, close and reopen each rewrite
+// the issue holding one, and after each the file still carries the map as written.
+func TestFormatFixture_WritesKeepExt(t *testing.T) {
+	const renamed = "parse-error-lines"
+	root := copyFixtureStore(t, config.FormatExt)
+	steps := []struct {
+		name string
+		args []string
+		read func(t *testing.T, root string, name string) string
+		file string
+	}{
+		{"update", []string{"update", fixtureOpenIssue, "--priority", "2"}, readStoreFile, fixtureOpenIssue},
+		{"log", []string{"log", fixtureOpenIssue, "Drafted the new wording."}, readStoreFile, fixtureOpenIssue},
+		{"mv", []string{"mv", fixtureOpenIssue, renamed}, readStoreFile, renamed},
+		{"close", []string{"close", renamed, "--reason", "Reworded the errors."}, readClosedStoreFile, renamed},
+		{"reopen", []string{"reopen", renamed, "--reason", "One error still lacks its line."}, readStoreFile, renamed},
+	}
+	if content := readStoreFile(t, root, fixtureOpenIssue+".md"); !strings.Contains(content, fixtureExtBlock) {
+		t.Fatalf("fixture %s.md =\n%s\nwant it to carry\n%s", fixtureOpenIssue, content, fixtureExtBlock)
+	}
+
+	for _, step := range steps {
+		mustRun(t, root, step.args...)
+
+		if content := step.read(t, root, step.file+".md"); !strings.Contains(content, fixtureExtBlock) {
+			t.Errorf("%s.md after %s =\n%s\nwant it to keep\n%s", step.file, step.name, content, fixtureExtBlock)
+		}
+	}
+}
+
 // TestFormatFixture_NewerFormatRefused proves every command refuses a store one format past
 // config.FormatVersion with the same message: prime as its one warning, exiting 0; check as its one
 // config problem, exiting 1; every other command as its error, writing nothing.

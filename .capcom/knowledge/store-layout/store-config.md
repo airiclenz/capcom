@@ -22,8 +22,8 @@ refs: [docs/site/reference/file-format.md, internal/config/config.go#FormatVersi
 - `format`: the store format version, a missing key meaning 1 (ADR 0009). A binary refuses a store
   whose format is newer than it reads (`prime` only warns), and any new key in an issue, a Note or
   `config.yaml` comes with a new format, which only `capcom upgrade` raises a store to (ADR 0019);
-  format 7 keeps closed issues in `.capcom/issues-closed/`, so `init` writes `format: 7`. The highest
-  format this capcom reads is `FormatVersion`.
+  format 7 keeps closed issues in `.capcom/issues-closed/` and format 8 adds the issue key `ext`
+  (ADR 0023), so `init` writes `format: 8`. The highest format this capcom reads is `FormatVersion`.
 
 `docs/site/reference/file-format.md` `## Config` is the reference: the file `init` writes, the
 allowed values and the keys each format adds.

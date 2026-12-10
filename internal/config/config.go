@@ -41,8 +41,8 @@ func ClosedCategories() []Category {
 // a store to by default (ADR 0009). Format 2 adds the related key to issue files; format 3 adds the
 // retired and superseded-by keys to Notes; format 4 adds the agents.guides key to config.yaml;
 // format 5 adds the standing key to issue files; format 6 adds the agents.file key to config.yaml;
-// format 7 keeps closed issues in .capcom/issues-closed/.
-const FormatVersion = 7
+// format 7 keeps closed issues in .capcom/issues-closed/; format 8 adds the ext key to issue files.
+const FormatVersion = 8
 
 // The store formats that capcom's format rules name (ADR 0009).
 const (
@@ -62,6 +62,8 @@ const (
 	FormatBlockFile = 6
 	// FormatClosedDir is the first store format whose closed issues live in .capcom/issues-closed/.
 	FormatClosedDir = 7
+	// FormatExt is the first store format whose issue files may carry the ext key (ADR 0023).
+	FormatExt = 8
 )
 
 // formatComment is the template's comment line above its format key.
@@ -104,7 +106,7 @@ const maxElsewhereDays = 36500
 
 // DefaultFile is the config.yaml `capcom init` writes into a store it creates. It parses to
 // Default(), so its format key declares FormatVersion.
-const DefaultFile = templateHead + formatComment + "\nformat: 7\n" + templateBody
+const DefaultFile = templateHead + formatComment + "\nformat: 8\n" + templateBody
 
 // KeylessFile is the config.yaml `capcom init` writes into an existing store that has none: the
 // same file as DefaultFile with the format key left as a comment under its own comment line, so

@@ -38,7 +38,7 @@ capcom upgrade [--format <n>] [flags]
 ### Options
 
 ```
-      --format int   the store format to raise the store to (default 7)
+      --format int   the store format to raise the store to (default 8)
   -h, --help         help for upgrade
 ```
 

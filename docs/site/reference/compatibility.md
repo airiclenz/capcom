@@ -51,8 +51,9 @@ the store.
 | 5 | The `standing` key in Issue files. |
 | 6 | The `agents.file` key in `config.yaml`. |
 | 7 | Closed Issues live in `.capcom/issues-closed/`. |
+| 8 | The `ext` key in Issue files. |
 
-`capcom init` creates stores at format 7, so a release that reads at most format 6 refuses a store
+`capcom init` creates stores at format 8, so a release that reads at most format 7 refuses a store
 made by a current `capcom init`. An existing store stays at the format its `config.yaml` declares
 until you run `capcom upgrade`.
 

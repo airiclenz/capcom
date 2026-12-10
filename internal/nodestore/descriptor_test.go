@@ -9,7 +9,8 @@ import (
 	"github.com/airiclenz/capcom/internal/knowledge"
 )
 
-// relatedIssue is an issue file whose related key sits on line 6 and its standing key on line 7.
+// relatedIssue is an issue file whose related key sits on line 6, its standing key on line 7 and its
+// ext key on line 9.
 const relatedIssue = `---
 title: Fix the parser
 status: open
@@ -18,6 +19,8 @@ priority: 1
 related: [other-issue]
 standing: true
 created: 2026-10-11T09:30:00Z
+ext:
+  due: 2026-12-24
 ---
 
 Body.
@@ -84,6 +87,7 @@ func TestDescriptor_PerKind_DescribesNounRefKeysAndFormats(t *testing.T) {
 			formats: []formatRow{
 				{key: "related", format: config.FormatRelated, line: 6},
 				{key: "standing", format: config.FormatStanding, line: 7},
+				{key: "ext", format: config.FormatExt, line: 9},
 			},
 		})
 	})

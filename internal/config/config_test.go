@@ -43,7 +43,7 @@ func TestFormatVersion_IsTheNewestNamedFormat(t *testing.T) {
 	t.Parallel()
 	named := []int{
 		MissingFormat, FormatRelated, FormatSupersession, FormatAgents, FormatStanding, FormatBlockFile,
-		FormatClosedDir,
+		FormatClosedDir, FormatExt,
 	}
 
 	for i := 1; i < len(named); i++ {

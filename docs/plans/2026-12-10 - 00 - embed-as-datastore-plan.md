@@ -207,7 +207,11 @@ internal/issue/issue.go — Issue, StandingLine; internal/issue/validate.go — 
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/frontmatter ./internal/issue ./internal/index ./internal/nodestore ./internal/check`
 **Commit:** `feat(issue): parse and write an issue's ext map`
 
-## 9. A new store format admits ext
+## 9. A new store format admits ext — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the format-8 fixture is the format-7 one with `format: 8` and an ext map on error-messages (the open issue the close test moves); the keep-ext test renames it with mv, then closes and reopens it.
+NOTES (2026-12-10): consequential edit — docs/site/getting-started/faq.md: made necessary by `capcom init` now writing format 8 (its line said format 7 is the one init creates).
+NOTES (2026-12-10): README.md, docs/site/concepts/issues.md and faq.md say closed issues live apart "from store format 7 on", no longer that init creates format 7; file-format.md gains the ext row, an ext paragraph and a canonical-form bullet, but no CLI (`--ext`) wording, which is item 10's. This repo's own .capcom/config.yaml stays at its format (raising it is the user's call).
 
 **What:**
 Recast at the regression check (2026-12-10).

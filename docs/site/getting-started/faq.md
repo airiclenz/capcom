@@ -46,7 +46,7 @@ destructive actions and what done means. See [Knowledge](../concepts/knowledge.m
 
 Closing an Issue moves its file to the same path under `.capcom/issues-closed/`, and reopening it
 moves the file back, so `.capcom/issues/` holds only the open work. This holds from store format
-7, which `capcom init` creates. An older store keeps closed Issues in `.capcom/issues/` until
+7 on, so in every store `capcom init` creates. An older store keeps closed Issues in `.capcom/issues/` until
 `capcom upgrade` raises it to format 7, which moves them. See
 [Closed](../concepts/issues.md#closed).
 

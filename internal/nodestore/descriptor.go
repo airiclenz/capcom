@@ -13,6 +13,9 @@ const keyRetired = "retired"
 // keyStanding is an issue's standing key, which needs the standing store format.
 const keyStanding = "standing"
 
+// keyExt is an issue's ext key, which needs the ext store format.
+const keyExt = "ext"
+
 // Descriptor is what a Tree kind is, apart from its files on disk: the noun that names one of its
 // nodes in a message, how a parsed node is validated, the fields that reference other nodes and
 // the store format (ADR 0009) each format-gated key needs. It is built without a store, so a
@@ -67,6 +70,7 @@ func IssueDescriptor(cfg config.Config) Descriptor[issue.Issue] {
 		Formats: []KeyFormat[issue.Issue]{
 			{Key: RefRelated, Format: config.FormatRelated, Line: issue.Issue.RelatedLine},
 			{Key: keyStanding, Format: config.FormatStanding, Line: issue.Issue.StandingLine},
+			{Key: keyExt, Format: config.FormatExt, Line: issue.Issue.ExtLine},
 		},
 		refs: []refField[issue.Issue]{
 			{
