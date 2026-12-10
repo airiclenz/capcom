@@ -15,7 +15,7 @@ import (
 )
 
 // Create writes the new Issue spec describes and returns it as written. It fails with ErrInvalidID
-// for an id that is no valid id, with ErrExists for one an Issue or a Note already has, with
+// for an id that is no valid id, with ErrExists for one an Issue already has, with
 // ErrInvalidValue for a value the store does not accept, with ErrRefused for a status in the done
 // or dropped category or a standing mark the status forbids, with ErrNotFound or an
 // *AmbiguousError for a parent or a dependency that names no Issue or several, and with a

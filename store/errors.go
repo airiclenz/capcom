@@ -43,8 +43,10 @@ var ErrInvalidID = errors.New("invalid id")
 // write ran. Every such failure is a *ConflictError.
 var ErrConflict = errors.New("the file changed since it was read")
 
-// ErrExists reports a Create whose id an Issue, open or closed, or a Note already has as its id or
-// one of its aliases, and an AddNote whose id another Note already has so.
+// ErrExists reports a write whose new id is taken in its own tree: a Create or a Move whose id
+// another Issue, open or closed, already has as its id or one of its aliases, and an AddNote or a
+// MoveNote whose id another Note already has so. Issue ids and Note ids are checked apart, so an
+// Issue and a Note may share an id.
 var ErrExists = errors.New("the id is taken")
 
 // ErrInvalidValue reports a write given a value it does not accept, before anything is read: an

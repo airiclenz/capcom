@@ -177,7 +177,7 @@ carrying details, to match with `errors.As`:
 | `ErrClosed` | The handle was closed. |
 | `ErrNotFound` | A name answers to no Issue or Note. |
 | `ErrInvalidID` | The text is no valid id. |
-| `ErrExists` | The id is taken by an Issue or a Note. |
+| `ErrExists` | The id is taken in its own tree: by another Issue for an Issue, by another Note for a Note. |
 | `ErrInvalidValue` | A value the store does not accept, or an update that changes nothing. |
 | `ErrConflict` | The file changed since it was read. |
 | `ErrRefused` | The write breaks the rules of the Issue, such as closing a closed Issue. |

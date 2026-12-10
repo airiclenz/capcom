@@ -141,7 +141,7 @@ func (s *Store) RemoveRelated(
 // another Issue rewrites every Note Ref naming its file. On a handle opened WithLockCheck the
 // Tree lock's warning is silent when the lock's purpose is the old id or the new one. It fails
 // with ErrInvalidValue when to names neither a new id nor a new parent, with ErrInvalidID for a
-// new id that is no valid id, with ErrExists for one another Issue or a Note already has, with
+// new id that is no valid id, with ErrExists for one another Issue already has, with
 // ErrNotFound or an *AmbiguousError for an Issue or a parent that names no Issue or several, and
 // with a *ConflictError when options.IfMatch is no longer the file's etag; any other refusal, such
 // as a parent inside the Issue's own subtree, is an error naming the file. Nothing is moved then.
