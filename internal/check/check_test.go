@@ -1342,6 +1342,40 @@ func TestHeal_NothingToMove_MovesNothing(t *testing.T) {
 	}
 }
 
+func TestHeal_LaterMoveFails_ReturnsEarlierMovesWithTheError(t *testing.T) {
+	root := newRepo(t)
+	writeFiles(t, root, map[string]string{
+		".capcom/config.yaml": closedRootConfig,
+		issues + "a-task.md":  doneIssueFile(""),
+		issues + "b-task.md":  doneIssueFile(""),
+	})
+	// A directory, not a node file, holds b-task's place in the closed root, so its move collides
+	// where a regular file there would be a repeated id Heal leaves alone.
+	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(issuesClosed+"b-task.md")), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+
+	moves, err := check.Heal(openStore(t, root))
+
+	if err == nil {
+		t.Fatal("Heal error = nil, want the failure of b-task's move")
+	}
+	if !strings.Contains(err.Error(), issuesClosed+"b-task.md") {
+		t.Errorf("Heal error = %q, want it to name %s", err, issuesClosed+"b-task.md")
+	}
+	var got []string
+	for _, moved := range moves {
+		got = append(got, moved.ID+" -> "+moved.Path)
+	}
+	want := []string{"a-task -> " + issuesClosed + "a-task.md"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("moves = %q, want %q: the move made before the failure", got, want)
+	}
+	assertFile(t, root, issues+"a-task.md", false)
+	assertFile(t, root, issuesClosed+"a-task.md", true)
+	assertFile(t, root, issues+"b-task.md", true)
+}
+
 // badYAMLIssue is an issue file whose frontmatter is invalid YAML.
 const badYAMLIssue = "---\ntitle: [unclosed\nstatus: open\n---\n"
 
