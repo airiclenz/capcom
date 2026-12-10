@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -83,6 +84,7 @@ const (
 	keyBodyAppendFile = "body-append-file"
 	keyLabels         = "labels"
 	keyDeps           = "deps"
+	keyExt            = "ext"
 )
 
 // exampleFile is the smallest valid apply file, which the refusal of a file that is no list shows.
@@ -104,6 +106,9 @@ const (
 	// textsValue is a string or a list of strings, each kept whole, as a repeatable flag that takes
 	// any text.
 	textsValue
+	// mappingValue is a mapping of string keys to scalar values, each value read as text, "" when it
+	// is null.
+	mappingValue
 )
 
 // keySpec is one key an operation takes and the shape of its value.
@@ -118,14 +123,14 @@ var keysOf = map[Kind][]keySpec{
 		{keyID, textValue}, {keyTitle, textValue}, {keyBody, textValue}, {keyWhy, textValue},
 		{keyAcceptance, textsValue}, {keyDep, listValue}, {keyLabel, listValue}, {keyParent, textValue},
 		{keyPlan, textValue}, {keyPriority, numberValue}, {keyStanding, booleanValue},
-		{keyStatus, textValue}, {keyType, textValue},
+		{keyStatus, textValue}, {keyType, textValue}, {keyExt, mappingValue},
 	},
 	KindUpdate: {
 		{keyID, textValue}, {keyIfMatch, textValue}, {keyTitle, textValue}, {keyStatus, textValue},
 		{keyType, textValue}, {keyPriority, numberValue}, {keyPlan, textValue},
 		{keyStanding, booleanValue}, {keyNoStanding, booleanValue}, {keyAddLabel, listValue},
 		{keyRemoveLabel, listValue}, {keyBodyAppend, textsValue}, {keyBodyReplaceOld, textsValue},
-		{keyBodyReplaceNew, textsValue},
+		{keyBodyReplaceNew, textsValue}, {keyExt, mappingValue},
 	},
 	KindDepAdd: {{keyID, textValue}, {keyDep, textValue}, {keyIfMatch, textValue}},
 	KindClose:  {{keyID, textValue}, {keyReason, textValue}, {keyStatus, textValue}, {keyIfMatch, textValue}},
@@ -153,7 +158,7 @@ var inlineOnlyKeys = []string{keyBodyFile, keyBodyAppendFile}
 // at least one of.
 var changingKeys = []string{
 	keyTitle, keyStatus, keyType, keyPriority, keyPlan, keyAddLabel, keyRemoveLabel, keyBodyAppend,
-	keyBodyReplaceOld, keyStanding, keyNoStanding,
+	keyBodyReplaceOld, keyStanding, keyNoStanding, keyExt,
 }
 
 // Op is one operation of an apply file.
@@ -211,7 +216,7 @@ func (e *Error) Error() string {
 // than one document, is no list or an empty one, and an operation that is no mapping, names no op or
 // an unknown one, gives a key its Kind does not take, a file key (body-file, body-append-file), a
 // key twice or under both its name and its alias (labels for label, deps for dep), standing with
-// no-standing, a value of the wrong YAML shape, or lacks a required key;
+// no-standing, a value of the wrong YAML shape, an ext key given twice, or lacks a required key;
 // an update must give a key that changes the issue and its body-replace-old and body-replace-new
 // in pairs. Values are not judged here: the ops checks own them.
 func Parse(name string, data []byte) ([]Op, error) {
@@ -420,6 +425,8 @@ func (r operationReader) value(spec keySpec, node *yaml.Node) (value, error) {
 		return value{isTrue: isTrue}, nil
 	case listValue, textsValue:
 		return r.list(spec, node)
+	case mappingValue:
+		return r.mapping(spec, node)
 	}
 	text, err := r.text(spec.name, node)
 	return value{text: text}, err
@@ -459,6 +466,34 @@ func (r operationReader) list(spec keySpec, node *yaml.Node) (value, error) {
 		texts = append(texts, text)
 	}
 	return value{texts: texts}, nil
+}
+
+// mapping reads node, the value of the mapping key spec names: a mapping of string keys to scalar
+// values, each value's text as text reads it, refusing any other node, a key that is no scalar and
+// a key given twice. A null node is an empty mapping.
+func (r operationReader) mapping(spec keySpec, node *yaml.Node) (value, error) {
+	if node.Kind == yaml.ScalarNode && node.ShortTag() == tagNull {
+		return value{}, nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return value{}, r.fail(node.Line, "%s is %s; give a mapping of keys to strings", spec.name, describe(node))
+	}
+	pairs := make(map[string]string, len(node.Content)/2)
+	for index := 0; index+1 < len(node.Content); index += 2 {
+		key, item := node.Content[index], node.Content[index+1]
+		if key.Kind != yaml.ScalarNode {
+			return value{}, r.fail(key.Line, "a key of %s is %s; give a string", spec.name, describe(key))
+		}
+		if _, isGiven := pairs[key.Value]; isGiven {
+			return value{}, r.fail(key.Line, "%s: %s given twice; give it once", spec.name, key.Value)
+		}
+		text, err := r.text(spec.name+"."+key.Value, item)
+		if err != nil {
+			return value{}, err
+		}
+		pairs[key.Value] = text
+	}
+	return value{pairs: pairs}, nil
 }
 
 // build returns the Op of the operation starting at line from its given values, refusing one that
@@ -509,6 +544,7 @@ func newIssue(given values) ops.NewIssue {
 		Plan:       given[keyPlan].text,
 		Deps:       given[keyDep].texts,
 		IsStanding: given[keyStanding].isTrue,
+		Ext:        given[keyExt].sets(),
 		Why:        given[keyWhy].text,
 		Acceptance: given[keyAcceptance].texts,
 	}
@@ -545,6 +581,8 @@ func (r operationReader) update(line int, given values) (ops.IssueUpdate, error)
 		AddLabels:    given[keyAddLabel].texts,
 		RemoveLabels: given[keyRemoveLabel].texts,
 		Appends:      given[keyBodyAppend].texts,
+		SetExt:       given[keyExt].sets(),
+		UnsetExt:     given[keyExt].unsets(),
 	}
 	for index, old := range olds {
 		change.Replacements = append(change.Replacements, ops.Replacement{Old: old, New: news[index]})
@@ -566,6 +604,33 @@ type value struct {
 	number int
 	isTrue bool
 	texts  []string
+	pairs  map[string]string
+}
+
+// sets returns the pairs of a mapping value whose text is not empty, nil when there is none.
+func (v value) sets() map[string]string {
+	var set map[string]string
+	for key, text := range v.pairs {
+		if text == "" {
+			continue
+		}
+		if set == nil {
+			set = map[string]string{}
+		}
+		set[key] = text
+	}
+	return set
+}
+
+// unsets returns the keys of a mapping value whose text is empty, sorted, which an update removes.
+func (v value) unsets() []string {
+	var unset []string
+	for _, key := range slices.Sorted(maps.Keys(v.pairs)) {
+		if v.pairs[key] == "" {
+			unset = append(unset, key)
+		}
+	}
+	return unset
 }
 
 // values maps each key an operation gives, but op, to its value.

@@ -24,8 +24,8 @@ and no others:
 
 | `op` | Does what | Required keys | Other keys |
 | --- | --- | --- | --- |
-| `create` | [`capcom create`](cli/capcom_create.md) | `id`, `title` | `body`, `why`, `acceptance`, `dep`, `label`, `parent`, `plan`, `priority`, `standing`, `status`, `type` |
-| `update` | [`capcom update`](cli/capcom_update.md) | `id` and one key that changes the Issue | `if-match`, `title`, `status`, `type`, `priority`, `plan`, `standing`, `no-standing`, `add-label`, `remove-label`, `body-append`, `body-replace-old`, `body-replace-new` |
+| `create` | [`capcom create`](cli/capcom_create.md) | `id`, `title` | `body`, `why`, `acceptance`, `dep`, `label`, `parent`, `plan`, `priority`, `standing`, `status`, `type`, `ext` |
+| `update` | [`capcom update`](cli/capcom_update.md) | `id` and one key that changes the Issue | `if-match`, `title`, `status`, `type`, `priority`, `plan`, `standing`, `no-standing`, `add-label`, `remove-label`, `body-append`, `body-replace-old`, `body-replace-new`, `ext` |
 | `dep add` | [`capcom dep add`](cli/capcom_dep_add.md) | `id` (the dependent), `dep` (its new dependency) | `if-match` |
 | `close` | [`capcom close`](cli/capcom_close.md) | `id`, `reason` | `status`, `if-match` |
 | `log` | [`capcom log`](cli/capcom_log.md) | `id`, `text` | `if-match` |
@@ -39,13 +39,18 @@ the commands:
 - An `update` must give at least one key that changes the Issue, as `capcom update` needs at least
   one such flag. `body-replace-old` and `body-replace-new` come in pairs, matched in order.
 - `standing` and `no-standing` cannot be combined.
+- `ext` sets keys of the Issue's [Ext map](file-format.md#fields), as `--ext key=value` does: an
+  `update` sets each key it gives with a value and removes each key it gives empty or null, and
+  keeps every key it does not name; a `create` leaves an empty key out. An `update` whose only key
+  is `ext` changes the Issue. A key outside `[a-z0-9][a-z0-9_-]*` or a value over 1 KiB is refused
+  as `--ext` refuses it.
 - A `close` without `status` moves the Issue to the first status of the `done` category; a `status`
   it gives must be in the `done` or `dropped` category. Closing an Issue that is already Closed
   fails the batch. From store format 7 a `close` moves the Issue's file to
   `.capcom/issues-closed/`, as `capcom close` does (see
   [Closed issues](file-format.md#closed-issues)).
 - A write that would leave a key the store's format does not hold yet, such as `standing: true`
-  below format 5, fails the batch, as the command fails; raise the format with `capcom upgrade`
+  below format 5 or `ext` below format 8, fails the batch, as the command fails; raise the format with `capcom upgrade`
   first.
 - A key given twice in one entry, or a key the operation does not take, is refused. So is a key
   given under both its names, `label` with `labels` or `dep` with `deps`: the refusal names both.
@@ -69,6 +74,10 @@ Each key takes one YAML shape, and a value of another shape is refused:
 - **A string or a list of strings, each kept whole**: `acceptance`, `body-append`,
   `body-replace-old` and `body-replace-new`. Each string is one value of the repeatable flag, commas
   and all.
+- **A mapping of keys to text**: `ext`. Each value is any scalar, taken as its text, so
+  `due: 2026-12-24` is the text `"2026-12-24"`; an empty or null value (`start:`, `start: ""`) is a
+  key to remove. A key given twice, a key that is no string and a value that is a mapping or a list
+  are refused.
 
 Every value is inline. `body-file` and `body-append-file`, which read their text from a file, are
 refused: put the text in the apply file itself.

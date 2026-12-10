@@ -27,6 +27,8 @@ An Issue that is closed or in the doing category cannot be marked.
 
 In a store below format 5, an update that leaves a standing line in the Issue fails, writes nothing and names capcom upgrade --format 5: whether to raise the store's format for everyone is the user's decision.
 
+--ext key=value sets a key of the Issue's ext map, text another program keeps on it that capcom never interprets, and --ext key= removes the key; it repeats, the last for a key winning, and every key it does not name stays as it is. In a store below format 8, --ext fails, writes nothing and names capcom upgrade.
+
 --if-match refuses the write when the file no longer has the etag show printed.
 
 capcom writes the frontmatter in canonical form, so comments in it are not kept; a write that drops one warns, naming the file.
@@ -47,6 +49,7 @@ capcom update <id|alias|prefix> [flags]
   capcom update login-timeout-race --body-replace-old "P2" --body-replace-new "P1" --body-replace-old "todo" --body-replace-new "done"   # pairs apply in order
   capcom update feature-requests --standing   # only groups its children: never Ready
   capcom update feature-requests --no-standing --status active   # clear the mark and claim it
+  capcom update renew-domain --ext due=2027-01-10 --ext start=   # set due, remove start
 ```
 
 ### Options
@@ -57,6 +60,7 @@ capcom update <id|alias|prefix> [flags]
       --body-append-file string        file to append to the body; - reads stdin
       --body-replace-new stringArray   text that replaces the --body-replace-old in the same position
       --body-replace-old stringArray   body text to replace; must occur exactly once; repeat with --body-replace-new for several pairs
+      --ext stringArray                set an ext map key, key=value; key= unsets it; repeat for more, the last for a key wins
   -h, --help                           help for update
       --if-match string                only write when the file's etag is this one (see show)
       --kv                             print KEY=VALUE lines ending in STATUS=

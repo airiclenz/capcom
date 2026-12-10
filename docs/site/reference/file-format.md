@@ -247,7 +247,9 @@ capcom stores, validates and writes back but never interprets. A key matches
 `[a-z0-9][a-z0-9_-]*`, a map holds at most 64 keys and a value at most 1 KiB; a nested value, a
 list, a null and a repeated key are errors citing their line. A value such as `2026-12-24` or
 `42` is read as its text, not as a date or a number, and an empty value is written `""`. Every
-write that does not change the map keeps it as it is.
+write that does not change the map keeps it as it is. `capcom create` and `capcom update` set a
+key with `--ext key=value`, repeatable, and `capcom update --ext key=` removes one; an apply
+file's `create` and `update` take an `ext` mapping (see [Apply file](apply-file.md)).
 
 ```yaml
 ext:

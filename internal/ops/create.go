@@ -50,6 +50,8 @@ type NewIssue struct {
 	Deps []string
 	// IsStanding marks it standing, so it only groups its children.
 	IsStanding bool
+	// Ext is its ext map (ADR 0023), copied; empty sets none.
+	Ext map[string]string
 	// Body returns the text the body starts with; nil gives none. It runs only once every check
 	// has passed, just before the file is encoded, so a body read from a file or stdin is read last.
 	Body func() (string, error)
@@ -74,7 +76,7 @@ type CreateResult struct {
 
 // CreateIssue writes the new issue spec describes through the issue tree's node store
 // (nodestore.Kind.Create), checking, in this order and stopping at the first failure: the plan,
-// status, type and priority values (each refusal a *ValueError); the deps, each resolved through
+// status, type, priority and ext values (each refusal a *ValueError); the deps, each resolved through
 // the Catalog to its canonical id, once each, in the order given (a dep naming no issue, the new
 // issue itself included, is the *reflist.Refusal of reflist.List.Add); then every check of
 // Kind.Create, with the issue built at its build step. The build refuses a status in a closed
@@ -119,8 +121,8 @@ func (o *Ops) MissingPlan(plan string) string {
 }
 
 // checkNewIssue refuses, as a *ValueError, a plan that is not a bare basename, an undeclared status
-// or type and a priority out of range, in that order. An empty status or type takes the default,
-// so it is not checked.
+// or type, a priority out of range and an ext map CheckExt refuses, in that order. An empty status
+// or type takes the default, so it is not checked.
 func checkNewIssue(cfg config.Config, spec NewIssue) error {
 	if err := CheckPlan(cfg, spec.Plan); err != nil {
 		return err
@@ -136,9 +138,11 @@ func checkNewIssue(cfg config.Config, spec NewIssue) error {
 		}
 	}
 	if spec.Priority != nil {
-		return CheckPriority(*spec.Priority)
+		if err := CheckPriority(*spec.Priority); err != nil {
+			return err
+		}
 	}
-	return nil
+	return CheckExt(spec.Ext, nil)
 }
 
 // resolveNewDeps returns the canonical ids of the issues refs name, in the order given and once
@@ -192,6 +196,7 @@ func buildIssue(cfg config.Config, spec NewIssue, deps []string) (issue.Issue, e
 		Labels:   edit.List(nil, spec.Labels, nil),
 		Plan:     spec.Plan,
 		Deps:     deps,
+		Ext:      editExt(nil, spec.Ext, nil),
 		Created:  spec.Created,
 	}
 	if spec.IsStanding {

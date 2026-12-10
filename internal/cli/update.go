@@ -38,6 +38,7 @@ type updateOptions struct {
 	ifMatch        string
 	isStanding     bool
 	isNotStanding  bool
+	ext            []string
 }
 
 // The help text of capcom update.
@@ -59,6 +60,10 @@ const (
 		"In a store below format 5, an update that leaves a standing line in the Issue fails, writes " +
 		"nothing and names capcom upgrade --format 5: whether to raise the store's format for " +
 		"everyone is the user's decision.\n\n" +
+		"--ext key=value sets a key of the Issue's ext map, text another program keeps on it that " +
+		"capcom never interprets, and --ext key= removes the key; it repeats, the last for a key " +
+		"winning, and every key it does not name stays as it is. In a store below format 8, --ext " +
+		"fails, writes nothing and names capcom upgrade.\n\n" +
 		"--if-match refuses the write when the file no longer has the etag show printed.\n\n" +
 		"capcom writes the frontmatter in canonical form, so comments in it are not kept; a write " +
 		"that drops one warns, naming the file.\n\n" +
@@ -69,7 +74,8 @@ const (
 		"  capcom update login-timeout-race --body-replace-old \"Safari only\" --body-replace-new \"Safari and Firefox\"\n" +
 		"  capcom update login-timeout-race --body-replace-old \"P2\" --body-replace-new \"P1\" --body-replace-old \"todo\" --body-replace-new \"done\"   # pairs apply in order\n" +
 		"  capcom update feature-requests --standing   # only groups its children: never Ready\n" +
-		"  capcom update feature-requests --no-standing --status active   # clear the mark and claim it"
+		"  capcom update feature-requests --no-standing --status active   # clear the mark and claim it\n" +
+		"  capcom update renew-domain --ext due=2027-01-10 --ext start=   # set due, remove start"
 )
 
 // newUpdateCommand changes the fields and body of one issue. Only the flags given change
@@ -88,7 +94,7 @@ func (a *app) newUpdateCommand() *cobra.Command {
 		RunE: runE(func(cmd *cobra.Command, args []string) error {
 			if !hasAnyFlag(cmd, flagTitle, flagStatus, flagType, flagPriority, flagPlan, flagAddLabel,
 				flagRemoveLabel, flagBodyAppend, flagBodyAppendFile, flagBodyReplaceOld, flagStanding,
-				flagNoStanding) {
+				flagNoStanding, flagExt) {
 				return output.UsageErrorf("update needs at least one flag that changes the issue")
 			}
 			if err := options.bodyEdits().checkPairs(); err != nil {
@@ -125,6 +131,7 @@ func (a *app) newUpdateCommand() *cobra.Command {
 	flags.StringVar(&options.ifMatch, flagIfMatch, "", "only write when the file's etag is this one (see show)")
 	flags.BoolVar(&options.isStanding, flagStanding, false, "mark the issue standing: it only groups its children")
 	flags.BoolVar(&options.isNotStanding, flagNoStanding, false, "clear the issue's standing mark")
+	flags.StringArrayVar(&options.ext, flagExt, nil, extFlagUsage)
 	cmd.MarkFlagsMutuallyExclusive(flagBodyAppend, flagBodyAppendFile)
 	cmd.MarkFlagsMutuallyExclusive(flagStanding, flagNoStanding)
 	cmd.MarkFlagsRequiredTogether(flagBodyReplaceOld, flagBodyReplaceNew)
@@ -134,9 +141,13 @@ func (a *app) newUpdateCommand() *cobra.Command {
 // updateIssue applies the changed flags to the issue arg names through ops.UpdateIssue, which
 // checks their values before arg resolves and reads --body-append-file only once they pass. A flag
 // that changes nothing, such as --no-standing=false, still passes hasAnyFlag, so an update the
-// flags leave empty rewrites the issue as it is rather than meet ops' no-change refusal.
+// flags leave empty rewrites the issue as it is rather than meet ops' no-change refusal. An --ext
+// that is no key=value fails before anything is read.
 func (a *app) updateIssue(cmd *cobra.Command, arg string, options *updateOptions) (nodestore.Written, error) {
-	change := issueUpdate(cmd, options)
+	change, err := issueUpdate(cmd, options)
+	if err != nil {
+		return nodestore.Written{}, err
+	}
 	if change.IsEmpty() {
 		return a.editIssue(arg, options.ifMatch, func(target issue.Issue) (issue.Issue, error) {
 			return target, nil
@@ -150,16 +161,23 @@ func (a *app) updateIssue(cmd *cobra.Command, arg string, options *updateOptions
 	return a.written(issueIDs, written, err)
 }
 
-// issueUpdate returns the ops.IssueUpdate the changed flags describe. --standing sets the mark it
-// gives, and --no-standing clears it unless given false; the two are mutually exclusive.
-func issueUpdate(cmd *cobra.Command, options *updateOptions) ops.IssueUpdate {
+// issueUpdate returns the ops.IssueUpdate the changed flags describe, refusing an --ext that is no
+// key=value. --standing sets the mark it gives, and --no-standing clears it unless given false; the
+// two are mutually exclusive.
+func issueUpdate(cmd *cobra.Command, options *updateOptions) (ops.IssueUpdate, error) {
 	flags := cmd.Flags()
 	edits := options.bodyEdits()
+	ext, err := parseExtFlags(options.ext)
+	if err != nil {
+		return ops.IssueUpdate{}, err
+	}
 	change := ops.IssueUpdate{
 		AddLabels:    options.addLabels,
 		RemoveLabels: options.removeLabels,
 		Replacements: edits.replacements(),
 		Appends:      edits.appends,
+		SetExt:       ext.set,
+		UnsetExt:     ext.unset,
 	}
 	if flags.Changed(flagTitle) {
 		change.Title = &options.title
@@ -188,7 +206,7 @@ func issueUpdate(cmd *cobra.Command, options *updateOptions) ops.IssueUpdate {
 			return readTextInput(cmd, flagBodyAppendFile, options.bodyAppendFile)
 		}
 	}
-	return change
+	return change, nil
 }
 
 // bodyEdits returns the --body-replace-old/--body-replace-new pairs and the --body-append texts

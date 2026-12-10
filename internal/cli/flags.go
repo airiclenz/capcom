@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/airiclenz/capcom/internal/cli/output"
 	"github.com/airiclenz/capcom/internal/config"
@@ -44,7 +45,11 @@ const (
 	flagID       = "id"
 	flagBodyFile = "body-file"
 	flagStanding = "standing"
+	flagExt      = "ext"
 )
+
+// extFlagUsage is the help of --ext, which create and update share.
+const extFlagUsage = "set an ext map key, key=value; key= unsets it; repeat for more, the last for a key wins"
 
 // Flags of the know subcommands that other commands share.
 const (
@@ -101,4 +106,35 @@ func checkCategory(category string) error {
 	failure := output.UsageErrorf("--%s %q: not a status category", flagCategory, category)
 	failure.Valid = valid
 	return failure
+}
+
+// extChange is the change of the ext map the --ext flags of one command give: the keys set and the
+// keys unset, apart from each other.
+type extChange struct {
+	set   map[string]string
+	unset []string
+}
+
+// parseExtFlags reads values, the --ext flags in the order given, each key=value setting key or
+// key= unsetting it; the last flag for a key wins. A value without = is refused as invalid. The
+// keys and values themselves are judged by ops.CheckExt.
+func parseExtFlags(values []string) (extChange, error) {
+	change := extChange{}
+	for _, flagValue := range values {
+		key, value, isPair := strings.Cut(flagValue, "=")
+		if !isPair {
+			return extChange{}, invalidErrorf("--%s %q: give key=value, or key= to unset the key", flagExt, flagValue)
+		}
+		change.unset = slices.DeleteFunc(change.unset, func(unset string) bool { return unset == key })
+		if value == "" {
+			delete(change.set, key)
+			change.unset = append(change.unset, key)
+			continue
+		}
+		if change.set == nil {
+			change.set = map[string]string{}
+		}
+		change.set[key] = value
+	}
+	return change, nil
 }

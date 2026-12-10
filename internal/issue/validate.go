@@ -63,13 +63,18 @@ func Validate(path string, issue Issue, cfg config.Config) []*Error {
 // extKeyPattern is what every key of the ext map matches (ADR 0023).
 var extKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
+// IsExtKey reports whether key is one the ext map accepts, matching [a-z0-9][a-z0-9_-]*.
+func IsExtKey(key string) bool {
+	return extKeyPattern.MatchString(key)
+}
+
 // extCountProblem words an ext map over MaxExtKeys keys: the key, the count and the bound.
 const extCountProblem = "%s: %d keys; at most %d are allowed"
 
 // extEntryProblem returns what is wrong with one ext map entry, a key outside the pattern or a
 // value over MaxExtValueBytes, or "" when nothing is.
 func extEntryProblem(key string, value string) string {
-	if !extKeyPattern.MatchString(key) {
+	if !IsExtKey(key) {
 		return fmt.Sprintf("%s: key %q must match [a-z0-9][a-z0-9_-]*", keyExt, key)
 	}
 	if len(value) > MaxExtValueBytes {

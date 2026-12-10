@@ -3,6 +3,7 @@ package ops
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/airiclenz/capcom/internal/config"
@@ -60,6 +61,10 @@ type IssueUpdate struct {
 	Replacements []Replacement
 	// Appends are added to the end of the body in order, after the replacements.
 	Appends []string
+	// SetExt sets each of its keys in the ext map (ADR 0023) to its value; UnsetExt removes each of
+	// its keys after, a key the map does not hold included. A map the change leaves empty is dropped.
+	SetExt   map[string]string
+	UnsetExt []string
 	// AppendText returns a text added to the end of the body after Appends; nil adds none. It runs
 	// once the value checks have passed and before the reference resolves, so a text read from a
 	// file or stdin is read after them; its error returns as it is.
@@ -70,15 +75,16 @@ type IssueUpdate struct {
 func (u IssueUpdate) IsEmpty() bool {
 	return u.Title == nil && u.Status == nil && u.Type == nil && u.Priority == nil && u.Plan == nil &&
 		u.IsStanding == nil && len(u.AddLabels) == 0 && len(u.RemoveLabels) == 0 &&
-		len(u.Replacements) == 0 && len(u.Appends) == 0 && u.AppendText == nil
+		len(u.Replacements) == 0 && len(u.Appends) == 0 && u.AppendText == nil && len(u.SetExt) == 0 &&
+		len(u.UnsetExt) == 0
 }
 
 // UpdateIssue applies u to the issue ref names (EditIssue). Before anything is read it refuses an
-// empty update with ErrNoChange and then a plan, status, type or priority value the issue does not
-// accept, in that order, as a *ValueError; both return unwrapped. Then AppendText runs, then ref
+// empty update with ErrNoChange and then a plan, status, type, priority or ext value the issue does
+// not accept, in that order, as a *ValueError; both return unwrapped. Then AppendText runs, then ref
 // resolves and the changes apply in this order: the standing mark, so a status change is judged on
-// the issue as marked or unmarked, the status, title, type, priority and plan, the labels, the
-// replacements, the appends and the AppendText text. A status rule's refusal is a *ChangeError
+// the issue as marked or unmarked, the status, title, type, priority and plan, the labels, the ext
+// map, the replacements, the appends and the AppendText text. A status rule's refusal is a *ChangeError
 // wrapping the *issue.StatusError, and a replacement's a *ChangeError wrapping a *ReplacementError;
 // either way nothing is written.
 func (o *Ops) UpdateIssue(ref string, ifMatch string, u IssueUpdate) (nodestore.Written, error) {
@@ -119,8 +125,8 @@ func EditBody(body string, replacements []Replacement, appends []string) (string
 }
 
 // checkUpdateValues refuses, as a *ValueError, a plan that is not a bare basename, an undeclared
-// status or type and a priority out of range, in that order. A declared status is judged by the
-// status rules when the update applies.
+// status or type, a priority out of range and an ext change CheckExt refuses, in that order. A
+// declared status is judged by the status rules when the update applies.
 func checkUpdateValues(cfg config.Config, u IssueUpdate) error {
 	if u.Plan != nil {
 		if err := CheckPlan(cfg, *u.Plan); err != nil {
@@ -138,9 +144,11 @@ func checkUpdateValues(cfg config.Config, u IssueUpdate) error {
 		}
 	}
 	if u.Priority != nil {
-		return CheckPriority(*u.Priority)
+		if err := CheckPriority(*u.Priority); err != nil {
+			return err
+		}
 	}
-	return nil
+	return CheckExt(u.SetExt, u.UnsetExt)
 }
 
 // applyUpdate applies the changes of u to target in the order UpdateIssue gives, its Appends
@@ -173,10 +181,32 @@ func applyUpdate(cfg config.Config, u IssueUpdate, target issue.Issue) (issue.Is
 		target.Plan = *u.Plan
 	}
 	target.Labels = edit.List(target.Labels, u.AddLabels, u.RemoveLabels)
+	target.Ext = editExt(target.Ext, u.SetExt, u.UnsetExt)
 	body, err := EditBody(target.Body, u.Replacements, u.Appends)
 	if err != nil {
 		return issue.Issue{}, err
 	}
 	target.Body = body
 	return target, nil
+}
+
+// editExt returns ext with every key of set set to its value and then every key of unset removed,
+// leaving ext itself unchanged; nil when the map left is empty. With no change at all it returns
+// ext as it is.
+func editExt(ext map[string]string, set map[string]string, unset []string) map[string]string {
+	if len(set) == 0 && len(unset) == 0 {
+		return ext
+	}
+	edited := maps.Clone(ext)
+	if edited == nil {
+		edited = make(map[string]string, len(set))
+	}
+	maps.Copy(edited, set)
+	for _, key := range unset {
+		delete(edited, key)
+	}
+	if len(edited) == 0 {
+		return nil
+	}
+	return edited
 }

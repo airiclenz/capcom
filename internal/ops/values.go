@@ -3,6 +3,7 @@ package ops
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,13 +16,14 @@ import (
 
 // The fields whose values the checks of this file refuse: each but FieldAuthor is the issue's
 // frontmatter key, which the CLI flag that sets it shares. FieldAuthor is the author a Log entry
-// records, which no flag sets.
+// records, which no flag sets. FieldExt is the ext map, whose ValueError names the key at fault.
 const (
 	FieldStatus   = "status"
 	FieldType     = "type"
 	FieldPriority = "priority"
 	FieldPlan     = "plan"
 	FieldAuthor   = "author"
+	FieldExt      = "ext"
 )
 
 // The reasons a ValueError gives for a value its field does not accept; a plan's reason is the
@@ -36,12 +38,17 @@ var (
 	// ErrLogAuthor refuses an author the first line of a Log entry, `- YYYY-MM-DD <author>: <text>`,
 	// cannot hold: a blank one, or one starting with a space or holding a colon or a line break.
 	ErrLogAuthor = errors.New("not an author a Log entry can hold")
+	// ErrExtKey refuses an ext map key outside the pattern issue.IsExtKey accepts.
+	ErrExtKey = errors.New("not an ext key: a key must match [a-z0-9][a-z0-9_-]*")
+	// ErrExtValueSize refuses an ext map value over issue.MaxExtValueBytes bytes.
+	ErrExtValueSize = fmt.Errorf("the value is over %d bytes", issue.MaxExtValueBytes)
 )
 
 // ValueError refuses a value its field does not accept, before anything is read or written.
-// Field is one of the Field constants, Value the value as given (a priority in decimal), Valid the
-// values the field accepts in the order config.yaml or the range gives them (nil for a plan or an
-// author, whose values are not a closed set) and Err the reason.
+// Field is one of the Field constants, Value the value as given (a priority in decimal, the key at
+// fault for the ext map), Valid the values the field accepts in the order config.yaml or the range
+// gives them (nil for a plan, an author or an ext key, whose values are not a closed set) and Err
+// the reason.
 type ValueError struct {
 	Field string
 	Value string
@@ -117,6 +124,27 @@ func CheckPlan(cfg config.Config, plan string) error {
 	}
 	if err := cfg.ValidatePlanName(plan); err != nil {
 		return &ValueError{Field: FieldPlan, Value: plan, Err: err}
+	}
+	return nil
+}
+
+// CheckExt refuses, as a *ValueError naming the key, an ext map change whose set or unset key is
+// not one issue.IsExtKey accepts, or whose set value is over issue.MaxExtValueBytes bytes. The keys
+// of set are checked in sorted order, then unset in the order given. The count of keys is judged on
+// the map the change leaves, when the issue is validated before it is written.
+func CheckExt(set map[string]string, unset []string) error {
+	for _, key := range slices.Sorted(maps.Keys(set)) {
+		if !issue.IsExtKey(key) {
+			return &ValueError{Field: FieldExt, Value: key, Err: ErrExtKey}
+		}
+		if len(set[key]) > issue.MaxExtValueBytes {
+			return &ValueError{Field: FieldExt, Value: key, Err: ErrExtValueSize}
+		}
+	}
+	for _, key := range unset {
+		if !issue.IsExtKey(key) {
+			return &ValueError{Field: FieldExt, Value: key, Err: ErrExtKey}
+		}
 	}
 	return nil
 }

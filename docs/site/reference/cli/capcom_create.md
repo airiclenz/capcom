@@ -21,6 +21,8 @@ The body comes from --body, or --body-file (- reads stdin); --why adds a "## Why
 
 In a store below format 5, --standing fails, writes nothing and names capcom upgrade --format 5: whether to raise the store's format for everyone is the user's decision.
 
+--ext key=value sets a key of the Issue's ext map, text another program keeps on it that capcom never interprets; it repeats, and key= leaves the key out. In a store below format 8, --ext fails, writes nothing and names capcom upgrade.
+
 It prints the new Issue's id, path and etag.
 
 ```
@@ -36,6 +38,7 @@ capcom create --id <slug> --title <title> [flags]
   capcom create --id cache-warmup --title "Warm the cache on deploy" --body "Deploys start cold." --why "The first request times out." --acceptance "Warm after deploy"
   capcom create --id cache-evict --title "Evict stale cache entries" --body-file - < body.md   # body from stdin
   capcom create --id feature-requests --title "Feature requests" --standing   # only groups its children: never Ready
+  capcom create --id renew-domain --title "Renew the domain" --ext due=2026-12-24   # a key another program reads
 ```
 
 ### Options
@@ -45,6 +48,7 @@ capcom create --id <slug> --title <title> [flags]
       --body string              the markdown body, taken literally
       --body-file string         file holding the markdown body; - reads stdin
       --dep strings              issues the new one depends on; repeat or separate with commas
+      --ext stringArray          set an ext map key, key=value; key= unsets it; repeat for more, the last for a key wins
   -h, --help                     help for create
       --id string                the new issue's id: a kebab slug of 1 to 4 words (required)
       --kv                       print KEY=VALUE lines ending in STATUS=

@@ -226,7 +226,13 @@ internal/cli/format_fixture_test.go — TestFormatFixture_Reads, TestFormatFixtu
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/config ./internal/nodestore ./internal/check ./internal/cli ./internal/clidoc`
 **Commit:** `feat(config): admit an issue's ext map at a new store format`
 
-## 10. Set ext from ops, the CLI and apply
+## 10. Set ext from ops, the CLI and apply — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): ops.IssueUpdate carries the change as SetExt (map) and UnsetExt (keys, applied after); ops.NewIssue carries only Ext (the keys set), since a new issue has nothing to unset: create's `--ext key=` and an apply create's empty value leave the key out (last flag for a key wins). A map an update leaves empty is dropped.
+NOTES (2026-12-10): ops.CheckExt (internal/ops/values.go, beside the other value checks) refuses a bad set/unset key or an over-1-KiB value as an unwrapped *ValueError{Field: "ext", Value: <key>} before anything is read, so the CLI and apply word it `--ext "<key>": ...` via valueFailure; the 64-key bound stays with issue.Validate at write time. It needs the key pattern, so internal/issue/validate.go exports IsExtKey (extEntryProblem now calls it) rather than duplicating the regexp.
+NOTES (2026-12-10): CLI tests live in a new internal/cli/ext_test.go; the ops create tests in internal/ops/create_test.go, where the CreateIssue tests live.
+NOTES (2026-12-10): consequential edit — internal/cli/testdata/help/create.txt: made necessary by the new --ext flag, help paragraph and example of capcom create (TestHelp_NodeVerbs_MatchGolden pins the whole help).
+NOTES (2026-12-10): consequential edit — docs/site/reference/file-format.md: made necessary by --ext and apply's ext (item 9 left the CLI wording of the ext paragraph to this item).
 
 **What:**
 **Goal:** `ops.NewIssue` and `ops.IssueUpdate` carry ext sets and unsets; `capcom create --ext key=value` and `capcom update --ext key=value` (repeatable; `key=` unsets) set them; apply `create`/`update` ops accept an `ext:` map, an empty value unsetting.

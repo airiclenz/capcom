@@ -131,3 +131,78 @@ func TestUpdateIssue_EveryField_WritesThemInOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateIssue_Ext_SetsThenUnsetsAndDropsAnEmptyMap(t *testing.T) {
+	o, s := newOps(t, config.Default(), map[string]string{"parser-fix": issueText("Fix the parser", "open")})
+	steps := []struct {
+		name   string
+		change IssueUpdate
+		want   string
+	}{
+		{
+			"set", IssueUpdate{SetExt: map[string]string{"start": "2026-12-20", "due": "2026-12-24"}},
+			"ext:\n  due: 2026-12-24\n  start: 2026-12-20\n---\n",
+		},
+		{
+			"overwrite and unset", IssueUpdate{SetExt: map[string]string{"due": "2027-01-10"}, UnsetExt: []string{"start"}},
+			"ext:\n  due: 2027-01-10\n---\n",
+		},
+		{"unset an absent key", IssueUpdate{UnsetExt: []string{"recur"}}, "ext:\n  due: 2027-01-10\n---\n"},
+		{"unset the last key", IssueUpdate{UnsetExt: []string{"due"}}, "created: 2026-10-11T09:00:00Z\n---\n"},
+	}
+
+	for _, step := range steps {
+		_, err := o.UpdateIssue("parser-fix", "", step.change)
+
+		after := readIssue(t, s, "parser-fix")
+		if err != nil || !strings.Contains(after, step.want) {
+			t.Errorf("%s: err = %v, file =\n%s\nwant it to hold\n%s", step.name, err, after, step.want)
+		}
+	}
+}
+
+func TestUpdateIssue_ExtOnly_IsNotEmpty(t *testing.T) {
+	tests := []struct {
+		name   string
+		change IssueUpdate
+	}{
+		{"a set", IssueUpdate{SetExt: map[string]string{"due": "2026-12-24"}}},
+		{"an unset", IssueUpdate{UnsetExt: []string{"due"}}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if test.change.IsEmpty() {
+				t.Errorf("IsEmpty() = true, want false")
+			}
+		})
+	}
+}
+
+func TestUpdateIssue_ExtNotAccepted_IsAnUnwrappedValueErrorNamingTheKey(t *testing.T) {
+	tests := []struct {
+		name    string
+		change  IssueUpdate
+		wantKey string
+		wantErr error
+	}{
+		{"a set key", IssueUpdate{SetExt: map[string]string{"Due": "2026-12-24"}}, "Due", ErrExtKey},
+		{"an unset key", IssueUpdate{UnsetExt: []string{"due date"}}, "due date", ErrExtKey},
+		{
+			"a value too long", IssueUpdate{SetExt: map[string]string{"due": strings.Repeat("x", issue.MaxExtValueBytes+1)}},
+			"due", ErrExtValueSize,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			o, _ := newOps(t, config.Default(), nil)
+
+			_, err := o.UpdateIssue("no-such-issue", "", test.change)
+
+			var refusal *ValueError
+			if !errors.As(err, &refusal) || refusal.Field != FieldExt || refusal.Value != test.wantKey ||
+				!errors.Is(err, test.wantErr) || errors.Is(err, tree.ErrNotFound) {
+				t.Errorf("err = %v, want an unwrapped *ValueError of ext key %q", err, test.wantKey)
+			}
+		})
+	}
+}

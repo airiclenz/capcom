@@ -119,6 +119,27 @@ func TestParse_OneValidFilePerOp_ReturnsTheTypedOperations(t *testing.T) {
 			data: "- op: update\n  id: requests\n  no-standing: false\n",
 			want: batch.Op{Kind: batch.KindUpdate, Position: 1, Line: 1, ID: "requests"},
 		},
+		{
+			name: "create ext leaves an empty value out",
+			data: "- op: create\n  id: pay\n  title: Pay\n  ext:\n    due: 2026-12-24\n    count: 42\n    start:\n",
+			want: batch.Op{
+				Kind: batch.KindCreate, Position: 1, Line: 1, ID: "pay",
+				Create: ops.NewIssue{ID: "pay", Title: "Pay", Ext: map[string]string{"due": "2026-12-24", "count": "42"}},
+			},
+		},
+		{
+			name: "update ext only sets and unsets",
+			data: "- op: update\n  id: pay\n  ext:\n    due: 2026-12-24\n    start: \"\"\n    recur: ~\n",
+			want: batch.Op{
+				Kind: batch.KindUpdate, Position: 1, Line: 1, ID: "pay",
+				Update: ops.IssueUpdate{SetExt: map[string]string{"due": "2026-12-24"}, UnsetExt: []string{"recur", "start"}},
+			},
+		},
+		{
+			name: "update ext empty changes nothing",
+			data: "- op: update\n  id: pay\n  ext: {}\n",
+			want: batch.Op{Kind: batch.KindUpdate, Position: 1, Line: 1, ID: "pay"},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -282,7 +303,7 @@ func TestParse_InvalidFile_IsRefusedAtThePositionAndLine(t *testing.T) {
 		{
 			"if-match on create", "", valid + "- op: create\n  id: a\n  title: b\n  if-match: e1\n", 2,
 			`batch.yaml:7: operation 2 (create): unknown key "if-match"; create takes op, id, title, body, ` +
-				`why, acceptance, dep, label, parent, plan, priority, standing, status, type`,
+				`why, acceptance, dep, label, parent, plan, priority, standing, status, type, ext`,
 		},
 		{
 			"body-file", "", valid + "- op: create\n  id: a\n  title: b\n  body-file: body.md\n", 2,
@@ -348,7 +369,7 @@ func TestParse_InvalidFile_IsRefusedAtThePositionAndLine(t *testing.T) {
 			"labels on update", "", valid + "- op: update\n  id: a\n  labels: c\n", 2,
 			`batch.yaml:6: operation 2 (update): unknown key "labels"; update takes op, id, if-match, title, ` +
 				`status, type, priority, plan, standing, no-standing, add-label, remove-label, body-append, ` +
-				`body-replace-old, body-replace-new`,
+				`body-replace-old, body-replace-new, ext`,
 		},
 		{
 			"labels a mapping", "", valid + "- op: create\n  id: a\n  title: b\n  labels: {c: d}\n", 2,
@@ -365,6 +386,22 @@ func TestParse_InvalidFile_IsRefusedAtThePositionAndLine(t *testing.T) {
 		{
 			"update with only id and if-match", "", valid + "- op: update\n  id: a\n  if-match: e1\n", 2,
 			"batch.yaml:4: operation 2 (update): update needs at least one flag that changes the issue",
+		},
+		{
+			"ext a list", "", valid + "- op: update\n  id: a\n  ext: [due]\n", 2,
+			"batch.yaml:6: operation 2 (update): ext is a list; give a mapping of keys to strings",
+		},
+		{
+			"ext value a mapping", "", valid + "- op: update\n  id: a\n  ext:\n    due:\n      day: 24\n", 2,
+			"batch.yaml:8: operation 2 (update): ext.due is a mapping; give a string",
+		},
+		{
+			"ext key a list", "", valid + "- op: create\n  id: a\n  title: b\n  ext:\n    [due]: x\n", 2,
+			"batch.yaml:8: operation 2 (create): a key of ext is a list; give a string",
+		},
+		{
+			"ext key repeated", "", valid + "- op: update\n  id: a\n  ext:\n    due: x\n    due: y\n", 2,
+			"batch.yaml:8: operation 2 (update): ext: due given twice; give it once",
 		},
 		{
 			"uneven replacement pairs", "", valid + "- op: update\n  id: a\n  body-replace-old: [x, y]\n  body-replace-new: z\n", 2,

@@ -213,3 +213,31 @@ func TestCreateIssue_DepNamingNoIssue_IsANotFoundRefusalAndWritesNothing(t *test
 		})
 	}
 }
+
+func TestCreateIssue_Ext_WritesTheMapSorted(t *testing.T) {
+	o, s := newOps(t, config.Default(), nil)
+	ext := map[string]string{"start": "2026-12-20", "due": "2026-12-24"}
+
+	_, err := o.CreateIssue(NewIssue{ID: "pay-invoice", Title: "Pay the invoice", Ext: ext, Created: createdAt})
+
+	if err != nil {
+		t.Fatalf("CreateIssue: %v", err)
+	}
+	if after := readIssue(t, s, "pay-invoice"); !strings.Contains(after, "ext:\n  due: 2026-12-24\n  start: 2026-12-20\n") {
+		t.Errorf("file =\n%s\nwant the ext map written sorted", after)
+	}
+}
+
+func TestCreateIssue_ExtKeyNotAccepted_IsAValueErrorAndWritesNothing(t *testing.T) {
+	o, _ := newOps(t, config.Default(), nil)
+
+	_, err := o.CreateIssue(NewIssue{ID: "pay-invoice", Title: "Pay", Ext: map[string]string{"Due": "x"}, Created: createdAt})
+
+	var refusal *ValueError
+	if !errors.As(err, &refusal) || refusal.Field != FieldExt || refusal.Value != "Due" || !errors.Is(err, ErrExtKey) {
+		t.Errorf("err = %v, want the *ValueError of ext key Due", err)
+	}
+	if newIssueFileExists(t, o, "pay-invoice") {
+		t.Error("the issue file was written")
+	}
+}

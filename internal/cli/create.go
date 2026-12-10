@@ -43,6 +43,7 @@ type createOptions struct {
 	acceptance []string
 	deps       []string
 	isStanding bool
+	ext        []string
 }
 
 // The help text of capcom create.
@@ -58,13 +59,17 @@ const (
 		"it is not claimed or closed while marked, so it cannot be created in the doing category.\n\n" +
 		"In a store below format 5, --standing fails, writes nothing and names capcom upgrade " +
 		"--format 5: whether to raise the store's format for everyone is the user's decision.\n\n" +
+		"--ext key=value sets a key of the Issue's ext map, text another program keeps on it that " +
+		"capcom never interprets; it repeats, and key= leaves the key out. In a store below format 8, " +
+		"--ext fails, writes nothing and names capcom upgrade.\n\n" +
 		"It prints the new Issue's id, path and etag."
 	createExample = "  capcom create --id login-timeout-race --title \"Session refresh races the login timeout\" --type bug\n" +
 		"  capcom create --id refresh-retry --title \"Retry a failed token refresh\" --dep login-timeout-race   # waits for it\n" +
 		"  capcom create --id login-copy --title \"Reword the login errors\" --parent login-flow --priority 1\n" +
 		"  capcom create --id cache-warmup --title \"Warm the cache on deploy\" --body \"Deploys start cold.\" --why \"The first request times out.\" --acceptance \"Warm after deploy\"\n" +
 		"  capcom create --id cache-evict --title \"Evict stale cache entries\" --body-file - < body.md   # body from stdin\n" +
-		"  capcom create --id feature-requests --title \"Feature requests\" --standing   # only groups its children: never Ready"
+		"  capcom create --id feature-requests --title \"Feature requests\" --standing   # only groups its children: never Ready\n" +
+		"  capcom create --id renew-domain --title \"Renew the domain\" --ext due=2026-12-24   # a key another program reads"
 )
 
 // newCreateCommand writes a new issue file. The id is always the caller's choice, never generated.
@@ -105,6 +110,7 @@ func (a *app) newCreateCommand() *cobra.Command {
 	flags.StringSliceVar(&options.deps, flagDep, nil, "issues the new one depends on; repeat or separate with commas")
 	a.completeFlag(cmd, flagDep, commaSeparated(completeIDValue(issueIDs)))
 	flags.BoolVar(&options.isStanding, flagStanding, false, "mark the issue standing: it only groups its children")
+	flags.StringArrayVar(&options.ext, flagExt, nil, extFlagUsage)
 	_ = cmd.MarkFlagRequired(flagID)    // fails only for an undefined flag
 	_ = cmd.MarkFlagRequired(flagTitle) // fails only for an undefined flag
 	cmd.MarkFlagsMutuallyExclusive(flagBody, flagBodyFile)
@@ -115,10 +121,14 @@ func (a *app) newCreateCommand() *cobra.Command {
 // tree problem that concerns neither the issue's file nor its parent's, unless the index refresh
 // already warned about it, then a warning when the new issue has no body or only whitespace, then
 // one when its --plan is in none of the plans directories, then one per git conflict marker its
-// body brought in (app.conflictMarkerWarnings). A --dep that resolves to no issue fails
-// the create before anything is written.
+// body brought in (app.conflictMarkerWarnings). A --dep that resolves to no issue, or an --ext
+// that is no key=value, fails the create before anything is written.
 func (a *app) create(cmd *cobra.Command, options *createOptions) (output.Result, error) {
-	created, err := a.ops().CreateIssue(newIssue(cmd, options))
+	spec, err := newIssue(cmd, options)
+	if err != nil {
+		return output.Result{}, err
+	}
+	created, err := a.ops().CreateIssue(spec)
 	if err != nil {
 		return output.Result{}, a.createFailure(err, options.id)
 	}
@@ -133,9 +143,14 @@ func (a *app) create(cmd *cobra.Command, options *createOptions) (output.Result,
 	return result, nil
 }
 
-// newIssue returns the ops.NewIssue the flags describe, created now. --body-file is read only when
-// ops.CreateIssue builds the issue, after every check has passed.
-func newIssue(cmd *cobra.Command, options *createOptions) ops.NewIssue {
+// newIssue returns the ops.NewIssue the flags describe, created now, refusing an --ext that is no
+// key=value; an --ext key= leaves the key out. --body-file is read only when ops.CreateIssue builds
+// the issue, after every check has passed.
+func newIssue(cmd *cobra.Command, options *createOptions) (ops.NewIssue, error) {
+	ext, err := parseExtFlags(options.ext)
+	if err != nil {
+		return ops.NewIssue{}, err
+	}
 	spec := ops.NewIssue{
 		ID:         options.id,
 		Parent:     options.parent,
@@ -147,6 +162,7 @@ func newIssue(cmd *cobra.Command, options *createOptions) ops.NewIssue {
 		Plan:       options.plan,
 		Deps:       options.deps,
 		IsStanding: options.isStanding,
+		Ext:        ext.set,
 		Why:        options.why,
 		Acceptance: options.acceptance,
 		Created:    time.Now().UTC().Truncate(time.Second),
@@ -157,7 +173,7 @@ func newIssue(cmd *cobra.Command, options *createOptions) ops.NewIssue {
 	case options.body != "":
 		spec.Body = func() (string, error) { return options.body, nil }
 	}
-	return spec
+	return spec, nil
 }
 
 // createFailure words a refusal of ops.CreateIssue: a value the flags do not accept, a closed
