@@ -1,11 +1,13 @@
 ---
 title: The public package reports which Issues and Notes changed outside it
-status: open
+status: done
 type: feature
 priority: 3
 deps: [public-read-api]
 plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
+closed: 2026-12-10T17:04:06Z
+reason: Store.Refresh reports outside changes; resolved by plan 2026-12-10 - 00 - embed-as-datastore-plan (archived b6e19cb)
 ---
 
 A program that keeps a store open for a long time is not the only writer of its files: a

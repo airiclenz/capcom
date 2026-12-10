@@ -1,10 +1,12 @@
 ---
 title: A write can name its author instead of the one git would record
-status: open
+status: done
 type: feature
 priority: 2
 plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
+closed: 2026-12-10T17:04:06Z
+reason: ops AppendLog and Reopen take an optional author; resolved by plan 2026-12-10 - 00 - embed-as-datastore-plan (archived b6e19cb)
 ---
 
 `ops.AppendLog` (`internal/ops/ops.go`) attributes every Log entry to `gitx.AuthorName`:

@@ -1,11 +1,13 @@
 ---
 title: The public package runs every Issue and Note write with an etag check
-status: open
+status: done
 type: feature
 priority: 2
 deps: [public-read-api, explicit-log-author]
 plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
+closed: 2026-12-10T17:04:06Z
+reason: store package Issue and Note writes with etag check and Apply batch; resolved by plan 2026-12-10 - 00 - embed-as-datastore-plan (archived b6e19cb)
 ---
 
 Make the writes of `internal/ops` (ADR 0012) reachable from the public package: create,

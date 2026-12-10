@@ -1,11 +1,13 @@
 ---
 title: The public package is safe to use from several goroutines in one process
-status: open
+status: done
 type: feature
 priority: 2
 deps: [public-write-api]
 plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
+closed: 2026-12-10T17:04:06Z
+reason: per-root mutex, concurrency doc and -race test; resolved by plan 2026-12-10 - 00 - embed-as-datastore-plan (archived b6e19cb)
 ---
 
 capcom runs today as one short-lived process per command. A server keeps a store open for

@@ -1,10 +1,12 @@
 ---
 title: Decide the shape and stability promise of a public Go API
-status: open
+status: done
 type: task
 priority: 2
 plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
+closed: 2026-12-10T17:04:06Z
+reason: ADR 0022 recorded, child scopes updated; resolved by plan 2026-12-10 - 00 - embed-as-datastore-plan (archived b6e19cb)
 ---
 
 capcom has no public Go API. Every package is under `internal/`, and the module root package

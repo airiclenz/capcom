@@ -1,10 +1,12 @@
 ---
 title: Issues can carry an extension map that capcom keeps but does not interpret
-status: open
+status: done
 type: feature
 priority: 2
 plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
+closed: 2026-12-10T17:04:06Z
+reason: ADR 0023, ext map in files, format, CLI, show and store package; resolved by plan 2026-12-10 - 00 - embed-as-datastore-plan (archived b6e19cb)
 ---
 
 An Issue file allows only the keys in the file format's Fields table; "any other key is an

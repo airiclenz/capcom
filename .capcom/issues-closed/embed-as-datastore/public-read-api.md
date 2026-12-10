@@ -1,11 +1,13 @@
 ---
 title: A public package opens or creates a store at a path and reads Issues and Notes
-status: open
+status: done
 type: feature
 priority: 2
 deps: [public-api-decision]
 plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
+closed: 2026-12-10T17:04:06Z
+reason: store package Open/Init and typed reads with example; resolved by plan 2026-12-10 - 00 - embed-as-datastore-plan (archived b6e19cb)
 ---
 
 A Go program outside this module cannot read a capcom store today. `store.Open(cwd)` and

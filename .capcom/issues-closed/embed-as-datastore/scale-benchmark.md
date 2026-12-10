@@ -1,10 +1,12 @@
 ---
 title: Measure capcom with 10,000 Issues and set a time budget
-status: open
+status: done
 type: task
 priority: 3
 plan: 2026-12-10 - 00 - embed-as-datastore-plan
 created: 2026-12-10T12:32:54Z
+closed: 2026-12-10T17:04:06Z
+reason: benchmark and Note store-layout-scale, scale-*-budget issues filed; resolved by plan 2026-12-10 - 00 - embed-as-datastore-plan (archived b6e19cb)
 ---
 
 capcom's own store holds a few hundred Issues. A personal task store grows by thousands of
