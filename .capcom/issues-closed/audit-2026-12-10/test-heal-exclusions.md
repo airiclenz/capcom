@@ -1,11 +1,13 @@
 ---
 title: check.Heal exclusions are untested
-status: open
+status: done
 type: task
 priority: 3
 labels: [tests]
 plan: 2026-12-10 - 00 - audit-2026-12-10-fixes-plan
 created: 2026-12-10T22:29:39Z
+closed: 2026-12-10T23:08:55Z
+reason: Resolved by plan 2026-12-10 - 00 - audit-2026-12-10-fixes-plan (archived in 30f324c)
 ---
 
 Heal (`internal/check/issues.go:31`), the one step in package `check` that moves files,

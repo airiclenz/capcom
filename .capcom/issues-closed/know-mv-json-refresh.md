@@ -1,10 +1,12 @@
 ---
 title: know mv --json omits the AGENTS.md refresh
-status: open
+status: done
 type: bug
 priority: 2
 plan: 2026-12-10 - 00 - audit-2026-12-10-fixes-plan
 created: 2026-12-10T22:29:39Z
+closed: 2026-12-10T23:08:55Z
+reason: Resolved by plan 2026-12-10 - 00 - audit-2026-12-10-fixes-plan (archived in 30f324c)
 ---
 
 `addSyncEffects` (`internal/cli/node_verbs.go:201-202`, `internal/cli/know_add.go:173-178`)

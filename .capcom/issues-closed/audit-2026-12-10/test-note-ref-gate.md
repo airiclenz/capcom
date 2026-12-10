@@ -1,11 +1,13 @@
 ---
 title: Note Ref git-directory gate and Unresolved refs are untested
-status: open
+status: done
 type: task
 priority: 3
 labels: [tests]
 plan: 2026-12-10 - 00 - audit-2026-12-10-fixes-plan
 created: 2026-12-10T22:29:39Z
+closed: 2026-12-10T23:08:55Z
+reason: Resolved by plan 2026-12-10 - 00 - audit-2026-12-10-fixes-plan (archived in 30f324c)
 ---
 
 `checkNewRefs` (`internal/ops/notes.go:319-334`) is the only gate keeping a Ref inside the git
