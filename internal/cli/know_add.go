@@ -158,9 +158,9 @@ func (a *app) syncAgents() (bool, error) {
 }
 
 // addSyncEffects renders the outcome of the block file sync hook a Note write ran (see notes) onto
-// result, a noteWriteResult or a noteRemoveResult. The Note is already written, so a failed refresh
-// is a warning, not a failed command; a refresh is reported in the text, naming the configured
-// block file, and as an agents key in the --json data.
+// result, a noteWriteResult, a noteRemoveResult or the moveResult of know mv. The Note is already
+// written, so a failed refresh is a warning, not a failed command; a refresh is reported in the
+// text, naming the configured block file, and as an agents key in the --json data.
 func (a *app) addSyncEffects(result *output.Result, effects nodestore.Effects) {
 	if effects.SyncFailure != nil {
 		warning := flatten(agentsFailure(effects.SyncFailure).Error()) + "; the capcom block was not refreshed"
@@ -174,6 +174,8 @@ func (a *app) addSyncEffects(result *output.Result, effects nodestore.Effects) {
 	case map[string]string:
 		data["agents"] = blockRefreshed
 	case *noteRemoveData:
+		data.Agents = blockRefreshed
+	case *moveData:
 		data.Agents = blockRefreshed
 	}
 	result.Text += "refreshed: " + a.store.Config.Agents.File + "\n"

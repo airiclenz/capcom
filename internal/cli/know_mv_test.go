@@ -205,6 +205,20 @@ func TestKnowMv_TopLevelChange_RefreshesTheAgentsBlock(t *testing.T) {
 	if output, _, exitCode := runCLI(t, root, "check"); exitCode != ExitOK {
 		t.Errorf("check after know mv = %d\n%s", exitCode, output)
 	}
+
+	jsonRoot := newKnowStore(t)
+	mustRun(t, jsonRoot, "agents")
+	jsonOut := mustRun(t, jsonRoot, "know", "mv", "--json", "release-flow", "--parent", "testing-rules")
+	if data, _ := decodeEnvelope(t, jsonOut)["data"].(map[string]any); data["agents"] != blockRefreshed {
+		t.Errorf("know mv --json = %s; want data.agents %q", jsonOut, blockRefreshed)
+	}
+
+	unchangedRoot := newKnowStore(t)
+	mustRun(t, unchangedRoot, "agents")
+	unchangedOut := mustRun(t, unchangedRoot, "know", "mv", "--json", "git-fixtures", "--parent", "cli-tests")
+	if data, _ := decodeEnvelope(t, unchangedOut)["data"].(map[string]any); data == nil || data["agents"] != nil {
+		t.Errorf("know mv --json below the top level = %s; want data without an agents key", unchangedOut)
+	}
 }
 
 func TestKnowMv_TangledAgentsMarkers_WarnsAndKeepsTheMove(t *testing.T) {
@@ -454,5 +468,12 @@ func TestKnowMv_BlockFile_NamesItInTheRefreshLine(t *testing.T) {
 
 	if !strings.HasSuffix(stdout, "refreshed: "+customBlockFile+"\n") {
 		t.Errorf("know mv = %q; want the refresh of %s", stdout, customBlockFile)
+	}
+
+	jsonRoot := newBlockFileStore(t, importingAgentsGuide)
+	mustRun(t, jsonRoot, "agents")
+	jsonOut := mustRun(t, jsonRoot, "know", "mv", "--json", "release-flow", "--parent", "testing-rules")
+	if data, _ := decodeEnvelope(t, jsonOut)["data"].(map[string]any); data["agents"] != blockRefreshed {
+		t.Errorf("know mv --json = %s; want data.agents %q", jsonOut, blockRefreshed)
 	}
 }

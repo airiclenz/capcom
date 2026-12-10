@@ -144,14 +144,16 @@ func movedPath(path string, oldDir string, newDir string) string {
 	return path
 }
 
-// moveData is the --json data of mv and know mv: the moved node's new id, path and etag, and the
-// ids of the Notes whose Refs the move rewrote, always present. Its keys are in the order a write
-// of either kind prints them.
+// moveData is the --json data of mv and know mv: the moved node's new id, path and etag, the ids
+// of the Notes whose Refs the move rewrote, always present, and whether the capcom block of
+// AGENTS.md was refreshed, set only by know mv on a refresh. Its keys are in the order a write of
+// either kind prints them.
 type moveData struct {
 	ETag          string   `json:"etag"`
 	ID            string   `json:"id"`
 	Path          string   `json:"path"`
 	RefsRewritten []string `json:"refs_rewritten"`
+	Agents        string   `json:"agents,omitempty"`
 }
 
 // moveResult is the result of mv or know mv: the moved node's new id, path and etag as a write of
@@ -164,7 +166,7 @@ func moveResult[T any](verbs nodeVerbs[T], moved nodestore.Moved) output.Result 
 		rewritten = append(rewritten, tree.IDOf(path))
 	}
 	result := verbs.writeResult(moved.ID, moved.Path, moved.ETag)
-	result.Data = moveData{ETag: moved.ETag, ID: moved.ID, Path: moved.Path, RefsRewritten: rewritten}
+	result.Data = &moveData{ETag: moved.ETag, ID: moved.ID, Path: moved.Path, RefsRewritten: rewritten}
 	if len(rewritten) > 0 {
 		result.Text += "refs_rewritten: " + flowList(rewritten) + "\n"
 	}
