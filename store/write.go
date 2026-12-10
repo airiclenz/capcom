@@ -121,27 +121,40 @@ func (s *Store) write(
 	ctx context.Context,
 	op func(writes *ops.Ops) (nodestore.Written, error),
 ) (WriteResult, error) {
+	return s.writeNaming(ctx, func(writes *ops.Ops) (nodestore.Written, []string, error) {
+		written, err := op(writes)
+		return written, []string{written.ID}, err
+	})
+}
+
+// writeNaming runs op as write runs it, op returning beside the Issue it wrote the ids the write
+// names for the Tree lock's warning: a move names the Issue's old id and its new one, as the
+// capcom command notes a move.
+func (s *Store) writeNaming(
+	ctx context.Context,
+	op func(writes *ops.Ops) (nodestore.Written, []string, error),
+) (WriteResult, error) {
 	var result WriteResult
 	err := s.read(ctx, func(shared *sharedRoot) error {
-		written, err := op(ops.New(shared.store, shared.index))
+		written, ids, err := op(ops.New(shared.store, shared.index))
 		if err != nil {
 			return fromWrite(err)
 		}
 		result = WriteResult{ID: written.ID, Path: written.Path, ETag: written.ETag}
 		if s.settings.isLockChecked {
-			result.Lock = lockWarning(shared.store, written.ID)
+			result.Lock = lockWarning(shared.store, ids)
 		}
 		return nil
 	})
 	return result, err
 }
 
-// lockWarning returns the warning of a write of the Issue whose id is id while another session
-// holds the worktree's Tree lock, or nil when the write stays silent: the lock is free or
-// orphaned, its purpose is id, or the process descends from its holder process. Unlike the
-// capcom command, it never renews the holder's heartbeat: the package never takes, renews or
+// lockWarning returns the warning of a write naming the Issues whose ids are ids while another
+// session holds the worktree's Tree lock, or nil when the write stays silent: the lock is free or
+// orphaned, its purpose is one of ids, or the process descends from its holder process. Unlike
+// the capcom command, it never renews the holder's heartbeat: the package never takes, renews or
 // breaks a lock. A record that cannot be read gives a warning carrying the failure.
-func lockWarning(opened *istore.Store, id string) *LockWarning {
+func lockWarning(opened *istore.Store, ids []string) *LockWarning {
 	worktree := lock.ForWorktree(opened)
 	_, err := worktree.Check("")
 	if err == nil {
@@ -152,7 +165,7 @@ func lockWarning(opened *istore.Store, id string) *LockWarning {
 		return &LockWarning{RecordPath: worktree.RecordPath(), Err: err}
 	}
 	record := held.Status.Record
-	if record.Purpose == id {
+	if slices.Contains(ids, record.Purpose) {
 		return nil
 	}
 	if record.Process != nil && held.Status.HeldBy(proc.Ancestry()) {

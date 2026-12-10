@@ -340,7 +340,13 @@ internal/cli/lock_warn_test.go — newLockWarnStore
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./store`
 **Commit:** `feat(store): create, update, claim, close, reopen and log issues`
 
-## 16. The public package writes deps, related links, moves and removes
+## 16. The public package writes deps, related links, moves and removes — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): store/write.go's write helper gains `writeNaming`, which `write` now calls, so Move can name both `moved.OldID` and `moved.ID` for the lock check as the guard asks; `lockWarning` takes the ids a write names and stays silent when the lock's purpose is any of them (the same rule as lock.writesOnly for one write). Item 15's writes still pass one id.
+NOTES (2026-12-10): re-derived from the assumption that internal/cli/related.go has `linkHolder`: item 4 moved it into ops.RemoveRelated, whose Written names the link's holder, so RemoveRelated's IfMatch and result name the holder (the first Issue, else the other).
+NOTES (2026-12-10): the new option and result types (LinkOptions, Destination, MoveOptions, MoveResult, RemoveOptions, RemoveResult) live in store/write_links.go beside the methods, keeping to the item's Files list rather than store/types.go. `*RefusalError` matches ErrNotFound for RefusalNotFound and ErrRefused for RefusalSelf/RefusalCycle; `*DependentsError` matches ErrRefused (ErrRefused's doc says so). A refusal of an ambiguous or duplicate name is left to fromResolve (an *AmbiguousError through the wrapped resolver error), not a RefusalError reason.
+NOTES (2026-12-10): Move refuses up front with ErrInvalidValue a Destination naming neither a new id nor a new parent, and checks a new id with ValidID (ErrInvalidID), since nodestore reports an invalid id only as a flat *FileError. The removal of an Issue with children, a parent inside the Issue's own subtree and the tree problems beside a move or removal still come back as nodestore's own *FileError/tree errors (no discriminator to map them on); MoveResult/RemoveResult leave out the tree problems and the comment-drop/left-in-place effects.
+NOTES (2026-12-10): consequential edit — store/doc.go: made necessary by the new writes and errors (the package doc listed only item 15's writes and its error types).
 
 **What:**
 **Goal:** `(*Store)` exports `AddDep`, `RemoveDep`, `AddRelated`, `RemoveRelated`, `Move` (rename and/or reparent) and `Remove` for Issues, with the same IfMatch/result/error contract as item 15.

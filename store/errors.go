@@ -12,6 +12,7 @@ import (
 	"github.com/airiclenz/capcom/internal/issue"
 	"github.com/airiclenz/capcom/internal/nodestore"
 	"github.com/airiclenz/capcom/internal/ops"
+	"github.com/airiclenz/capcom/internal/reflist"
 	istore "github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/tree"
 )
@@ -56,7 +57,8 @@ var ErrInvalidValue = errors.New("invalid value")
 // the status rules forbid, such as closing a closed Issue, reopening an open one, claiming or
 // closing a standing one or creating a closed one, a claim on a store whose config declares no
 // status in the doing category, or a body replacement whose old text is not in the body exactly
-// once.
+// once, a dependency or a related link of an Issue on itself, a dependency that would close a
+// cycle, and the removal of an Issue other Issues depend on.
 var ErrRefused = errors.New("refused by the rules of the issue")
 
 // ConflictError is the failure of a write whose file changed since it was read. It matches
@@ -102,6 +104,81 @@ type FormatError struct {
 func (e *FormatError) Error() string {
 	internal := istore.FormatError{Path: e.Path, Key: e.Key, Needed: e.Needed, Declared: e.Declared}
 	return internal.Error()
+}
+
+// RefusalReason is why a write of an Issue's deps or related links is refused.
+type RefusalReason int
+
+// The reasons a RefusalError gives.
+const (
+	// RefusalSelf refuses a dependency or a related link of an Issue on itself.
+	RefusalSelf RefusalReason = iota + 1
+	// RefusalCycle refuses a dependency that would close a cycle of dependencies.
+	RefusalCycle
+	// RefusalNotFound refuses a name that no Issue answers to on an addition, or a removal that
+	// matches no entry of the list.
+	RefusalNotFound
+)
+
+// RefusalError is the refusal of a write of an Issue's deps or related links, before anything is
+// written. One of reason RefusalNotFound matches ErrNotFound, every other ErrRefused.
+type RefusalError struct {
+	// Reason is why the write is refused.
+	Reason RefusalReason
+	// Holder is the id of the Issue whose list the write edits.
+	Holder string
+	// Name is the dependency or the related Issue as given.
+	Name string
+	// ID is the id of the Issue Name names; "" when it names none.
+	ID string
+	// Cycle is the cycle a RefusalCycle refusal would close, from Holder back to Holder; nil for
+	// every other reason.
+	Cycle []string
+	// Message says what was refused.
+	Message string
+}
+
+// Error renders the message.
+func (e *RefusalError) Error() string {
+	return e.Message
+}
+
+// Unwrap returns ErrNotFound for a refusal of reason RefusalNotFound and ErrRefused for any other,
+// so errors.Is matches it.
+func (e *RefusalError) Unwrap() error {
+	if e.Reason == RefusalNotFound {
+		return ErrNotFound
+	}
+	return ErrRefused
+}
+
+// DependentsError is the refusal of the removal of an Issue other Issues depend on; nothing is
+// removed. It matches ErrRefused.
+type DependentsError struct {
+	// Path is the Issue's file, relative to the working tree root with forward slashes.
+	Path string
+	// ID is the Issue's id and Dependents the ids of the Issues whose deps name it.
+	ID         string
+	Dependents []string
+	// Message names the Issue and its dependents.
+	Message string
+}
+
+// Error renders the file and the message.
+func (e *DependentsError) Error() string {
+	return e.Path + ": " + e.Message
+}
+
+// Unwrap returns ErrRefused, so errors.Is matches it.
+func (e *DependentsError) Unwrap() error {
+	return ErrRefused
+}
+
+// refusalReasons maps the reasons of reflist's refusals that RefusalError carries onto its own.
+var refusalReasons = map[reflist.Reason]RefusalReason{
+	reflist.ReasonSelf:     RefusalSelf,
+	reflist.ReasonCycle:    RefusalCycle,
+	reflist.ReasonNotFound: RefusalNotFound,
 }
 
 // AmbiguousError reports a name that is the prefix of several ids, or, for a Note, the title of
@@ -169,11 +246,16 @@ func fromResolve(err error) error {
 }
 
 // fromWrite maps a failure of a write onto this package's errors: a changed file onto a
-// *ConflictError, a format refusal onto a *FormatError, and a taken id, an invalid id, a refused
-// value and a refused change onto ErrExists, ErrInvalidID, ErrInvalidValue and ErrRefused, each
-// keeping the internal failure's text. A name that resolves to nothing or to several Issues maps
-// as fromResolve maps it; any other failure comes back unchanged.
+// *ConflictError, a format refusal onto a *FormatError, a refused edit of a deps or related list
+// onto a *RefusalError, a removal refused for its dependents onto a *DependentsError, and a taken
+// id, an invalid id, a refused value and a refused change onto ErrExists, ErrInvalidID,
+// ErrInvalidValue and ErrRefused, each keeping the internal failure's text. A name that resolves
+// to nothing or to several Issues maps as fromResolve maps it; any other failure comes back
+// unchanged.
 func fromWrite(err error) error {
+	if refused := fromLinkRefusal(err); refused != nil {
+		return refused
+	}
 	var conflict *nodestore.ConflictError
 	if errors.As(err, &conflict) {
 		return &ConflictError{
@@ -191,6 +273,38 @@ func fromWrite(err error) error {
 		return &mappedError{sentinel: sentinel, cause: err}
 	}
 	return fromResolve(err)
+}
+
+// fromLinkRefusal returns the *RefusalError of err when it is a refusal of reflist's with a
+// reason RefusalError carries, the *DependentsError of err when it refuses a removal for its
+// dependents, and nil otherwise. A refusal of an ambiguous or a duplicate name is left to
+// fromResolve, through the resolver's failure it wraps.
+func fromLinkRefusal(err error) error {
+	var refusal *reflist.Refusal
+	if errors.As(err, &refusal) {
+		reason, isCarried := refusalReasons[refusal.Reason]
+		if !isCarried {
+			return nil
+		}
+		return &RefusalError{
+			Reason:  reason,
+			Holder:  refusal.Holder,
+			Name:    refusal.Arg,
+			ID:      refusal.ID,
+			Cycle:   slices.Clone(refusal.Cycle),
+			Message: err.Error(),
+		}
+	}
+	var dependents *nodestore.DependentsError
+	if errors.As(err, &dependents) {
+		return &DependentsError{
+			Path:       dependents.Path,
+			ID:         dependents.ID,
+			Dependents: slices.Clone(dependents.Dependents),
+			Message:    dependents.Message,
+		}
+	}
+	return nil
 }
 
 // writeSentinel returns the sentinel of this package that err, the failure of a write, matches

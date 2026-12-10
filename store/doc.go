@@ -33,10 +33,14 @@
 // add. Each returns the Issue's new etag and, on a handle opened WithLockCheck, the Tree lock's
 // warning as data. A write that would put a key line in a file that the store's format does not
 // admit yet, such as an ext map, fails with a *FormatError naming capcom upgrade: the package never
-// raises the format.
+// raises the format. The links and the place of an Issue are written the same way: AddDep and
+// RemoveDep edit its dependencies, AddRelated and RemoveRelated its related links, Move renames it
+// or moves it below another Issue, and Remove deletes it; a refused dependency or link, such as
+// one that would close a cycle, fails with a *RefusalError, and the removal of an Issue others
+// depend on with a *DependentsError.
 //
 // The failures the package names are sentinel errors to match with errors.Is (ErrNotStoreRoot,
 // ErrFormatTooNew, ErrClosed, ErrNotFound, ErrInvalidID, ErrConflict, ErrExists, ErrInvalidValue
-// and ErrRefused) and the *AmbiguousError, *ConflictError and *FormatError to match with
-// errors.As.
+// and ErrRefused) and the *AmbiguousError, *ConflictError, *FormatError, *RefusalError and
+// *DependentsError to match with errors.As.
 package store
