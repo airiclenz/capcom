@@ -50,17 +50,23 @@ func addKeysFormatTooOld[T any](
 // naming another. So is each name of a file the walk found under two names, the walk keeping one
 // (tree.Tree.LinkedCopies), with a message saying so (linkedNameMessage). noun names one node of
 // the kind, "issue" or "Note", as tree.Load takes it.
-// aliases is called concurrently, on tree.LoadParallel's goroutines, so it must be safe for that;
-// loadTree records the load problems after it returns. aliasesLine returns the line of the aliases
-// key in the file at a path aliases parsed, or 0; an alias problem cites it, as the index's
-// warning does.
+// aliases is called concurrently, on tree.LoadParallelOnRetry's goroutines, so it must be safe for
+// that; loadTree records the load problems after it returns. aliasesLine returns the line of the
+// aliases key in the file at a path aliases parsed, or 0; an alias problem cites it, as the index's
+// warning does. When the load starts over, a node file gone at its read, the problems aliases
+// recorded in the first pass are dropped, so each problem is recorded once, at the path the
+// second pass read.
 func (c *checker) loadTree(
 	roots []string,
 	noun string,
 	aliases tree.AliasFunc,
 	aliasesLine func(path string) int,
 ) (*tree.Tree, error) {
-	loaded, err := tree.LoadParallel(roots, noun, aliases)
+	recorded := len(c.problems)
+	// The first pass's aliases calls have all returned before the second pass's begin, so the
+	// rewind needs no lock.
+	dropFirstPass := func() { c.problems = c.problems[:recorded] }
+	loaded, err := tree.LoadParallelOnRetry(roots, noun, aliases, dropFirstPass)
 	var problems tree.Errors
 	if err != nil && !errors.As(err, &problems) {
 		return loaded, err
@@ -135,13 +141,17 @@ func kindCode(kind diagnose.Kind) diagnose.Kind {
 	return kind
 }
 
+// readRegularFile is the read readFile makes, nodefile.ReadRegularFile; a test swaps it to change
+// the tree mid-load.
+var readRegularFile = nodefile.ReadRegularFile
+
 // readFile reads the issue or Note file at path through nodefile.ReadRegularFile. A file it refuses
 // unread, one no longer a regular file or grown past 1 MiB since the walk, is recorded as a
 // not-regular problem, as the walk records one, and isRead is false with no error. Any other
 // failed read is an error naming the file. It is safe to call concurrently: the read takes no lock,
 // and recording the refusal holds c.mu.
 func (c *checker) readFile(path string) (data []byte, isRead bool, err error) {
-	data, err = nodefile.ReadRegularFile(path)
+	data, err = readRegularFile(path)
 	if refusal := diagnose.ReadRefusal(err); refusal != nil {
 		c.mu.Lock()
 		defer c.mu.Unlock()

@@ -76,8 +76,8 @@ type checker struct {
 	store    *store.Store
 	problems []Problem
 	// mu guards problems, and the maps the issue and Note read callbacks fill, while
-	// tree.LoadParallel calls those callbacks concurrently. Every other step runs on one goroutine,
-	// before or after the load, and takes no lock.
+	// tree.LoadParallelOnRetry calls those callbacks concurrently. Every other step runs on one
+	// goroutine, before or after the load, and takes no lock.
 	mu sync.Mutex
 }
 

@@ -84,7 +84,13 @@ internal/check/check_test.go — linkFile; internal/check/issues.go — Heal
 **Commit:** `test(nodestore,tree): pin the concurrent-move paths no test held`
 Depends on item 1.
 
-## 3. check reports a problem once when its load retries
+## 3. check reports a problem once when its load retries — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the hook is `tree.LoadParallelOnRetry(roots, noun, aliases, onRetry func())`, a LoadParallel sibling (LoadParallel now calls it with nil); `load` takes the hook as a new last parameter, nil from Load and LoadContentFS.
+NOTES (2026-12-10): consequential edit — internal/tree/doc.go: made necessary by adding LoadParallelOnRetry to tree.go (the package map lists tree.go's entry points)
+NOTES (2026-12-10): consequential edit — internal/check/check.go: made necessary by check.loadTree now calling tree.LoadParallelOnRetry (the checker.mu comment named tree.LoadParallel)
+NOTES (2026-12-10): the moved-file check test creates .capcom/issues-closed/ first: a rename into a missing root fails ENOENT, which the load reads as the file gone and the bite never fires. Both new check tests fail without the rewind (two bad.md problems; one at each path).
+NOTES (2026-12-10): both test reads that remove a file once (retryingRead in check_test.go, removingRead in TestLoadParallelOnRetry_CallsTheHookOnceOnlyWhenTheLoadStartsOver) keep os.Remove's error from inside the sync.Once and return it from the read, so a failed removal fails the test.
 
 **What:**
 **Goal:** a `capcom check` whose tree load retried reports each problem once, and none at a path the final pass did not read.

@@ -146,7 +146,7 @@ type LinkedCopy struct {
 // name of a file with an alias CheckAliases rejects, and an alias only a file left out for a
 // repeated id lists.
 func Load(roots []string, noun string, aliases AliasFunc) (*Tree, error) {
-	return load(diskFS{}, roots, noun, aliasContent(aliases), aliases, 1)
+	return load(diskFS{}, roots, noun, aliasContent(aliases), aliases, 1, nil)
 }
 
 // LoadParallel is Load calling aliases for the node files the walk finds on at most
@@ -155,7 +155,16 @@ func Load(roots []string, noun string, aliases AliasFunc) (*Tree, error) {
 // tree, its order and every problem and error it returns are Load's. The node files below an
 // orphan directory, and Claimant later, call aliases one at a time.
 func LoadParallel(roots []string, noun string, aliases AliasFunc) (*Tree, error) {
-	return load(diskFS{}, roots, noun, aliasContent(aliases), aliases, readWorkers())
+	return LoadParallelOnRetry(roots, noun, aliases, nil)
+}
+
+// LoadParallelOnRetry is LoadParallel calling onRetry when the load starts over, a node file gone
+// at its read (see Load): once, after the first walk and read and before the second, and never
+// when the first pass found no file gone. Every aliases call of the first pass has returned by
+// then and none of the second has started, so onRetry may drop what aliases recorded in the first
+// pass without a lock; the tree returned is the second pass's alone. A nil onRetry is LoadParallel.
+func LoadParallelOnRetry(roots []string, noun string, aliases AliasFunc, onRetry func()) (*Tree, error) {
+	return load(diskFS{}, roots, noun, aliasContent(aliases), aliases, readWorkers(), onRetry)
 }
 
 // aliasContent returns the ContentFunc of aliases: every file parses and is usable, with the
@@ -192,7 +201,7 @@ func LoadContentFS(fsys nodefile.FS, roots []string, noun string, content Conten
 	if content != nil {
 		aliases = parsedAliases(content)
 	}
-	return load(fsys, roots, noun, content, aliases, 1)
+	return load(fsys, roots, noun, content, aliases, 1, nil)
 }
 
 // parsedAliases returns the AliasFunc of content: the Aliases of a file that parses, none for any
@@ -207,10 +216,11 @@ func parsedAliases(content ContentFunc) AliasFunc {
 	}
 }
 
-// load is Load, LoadParallel and LoadContentFS, reading the tree through fsys: noun names one node
-// of the kind in a message, content reads every node file, nil reading none, and aliases is the
-// AliasFunc the tree keeps for Claimant. workers is the most goroutines content reads the walked
-// node files on at once; 1 reads them one at a time, in walk order.
+// load is Load, LoadParallel, LoadParallelOnRetry and LoadContentFS, reading the tree through
+// fsys: noun names one node of the kind in a message, content reads every node file, nil reading
+// none, and aliases is the AliasFunc the tree keeps for Claimant. workers is the most goroutines
+// content reads the walked node files on at once; 1 reads them one at a time, in walk order.
+// onRetry, unless nil, is called once before a second walk and read.
 func load(
 	fsys nodefile.FS,
 	roots []string,
@@ -218,11 +228,15 @@ func load(
 	content ContentFunc,
 	aliases AliasFunc,
 	workers int,
+	onRetry func(),
 ) (*Tree, error) {
 	loaded, isGoneMet, err := loadOnce(fsys, roots, noun, content, aliases, workers)
 	if isGoneMet {
 		// A node file went between the walk and its read, most likely moved to another root by
 		// another session: a second walk finds it where it went.
+		if onRetry != nil {
+			onRetry()
+		}
 		loaded, _, err = loadOnce(fsys, roots, noun, content, aliases, workers)
 	}
 	return loaded, err

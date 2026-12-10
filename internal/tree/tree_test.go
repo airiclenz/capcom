@@ -534,6 +534,53 @@ func TestLoad_NodeFileGoneAtEveryRead_IsLeftOutWithTheNodesBelowIt(t *testing.T)
 	}
 }
 
+func TestLoadParallelOnRetry_CallsTheHookOnceOnlyWhenTheLoadStartsOver(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		gone      string
+		wantCalls int
+		wantIDs   []string
+	}{
+		{name: "no file gone", wantCalls: 0, wantIDs: []string{"auth-flow", "login-flow"}},
+		{name: "a file gone at its read", gone: "login-flow.md", wantCalls: 1, wantIDs: []string{"auth-flow"}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeNodes(t, dir, "auth-flow.md", "login-flow.md")
+			gone := filepath.Join(dir, testCase.gone)
+			// Removes the gone file at its first read, as another session's move would.
+			var removal sync.Once
+			removingRead := func(path string) ([]string, error) {
+				if testCase.gone != "" && path == gone {
+					var removeErr error
+					removal.Do(func() { removeErr = os.Remove(path) })
+					if removeErr != nil {
+						return nil, removeErr
+					}
+				}
+				_, err := os.ReadFile(path)
+				return nil, err
+			}
+			calls := 0
+
+			loaded, err := tree.LoadParallelOnRetry([]string{dir}, "issue", removingRead, func() { calls++ })
+
+			if err != nil {
+				t.Fatalf("LoadParallelOnRetry: %v", err)
+			}
+			if calls != testCase.wantCalls {
+				t.Errorf("hook calls = %d, want %d", calls, testCase.wantCalls)
+			}
+			if got := ids(loaded.Nodes()); !reflect.DeepEqual(got, testCase.wantIDs) {
+				t.Errorf("Nodes = %v, want %v", got, testCase.wantIDs)
+			}
+		})
+	}
+}
+
 func TestLoad_DuplicateAlias_NamesTheOtherFileApart(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

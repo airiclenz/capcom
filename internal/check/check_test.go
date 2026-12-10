@@ -11,12 +11,14 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/airiclenz/capcom/internal/check"
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/diagnose"
+	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/store"
 )
 
@@ -1319,5 +1321,75 @@ func TestHeal_NothingToMove_MovesNothing(t *testing.T) {
 				assertFile(t, root, name, true)
 			}
 		})
+	}
+}
+
+// badYAMLIssue is an issue file whose frontmatter is invalid YAML.
+const badYAMLIssue = "---\ntitle: [unclosed\nstatus: open\n---\n"
+
+// retryingRead returns a read for check.SetReadRegularFile that removes the file at the slash path
+// gone, relative to the working tree root, on its first read, so the load finds it gone and starts
+// over, and reads every other file as check does; a failed removal is the read's error. It is safe
+// to call concurrently.
+func retryingRead(gone string, read func(path string) ([]byte, error)) func(path string) ([]byte, error) {
+	var removal sync.Once
+	return func(path string) ([]byte, error) {
+		if strings.HasSuffix(filepath.ToSlash(path), gone) {
+			var removeErr error
+			removal.Do(func() { removeErr = os.Remove(path) })
+			if removeErr != nil {
+				return nil, removeErr
+			}
+		}
+		return read(path)
+	}
+}
+
+func TestRun_LoadRetried_ReportsEachProblemOnce(t *testing.T) {
+	root := newRepo(t)
+	writeFiles(t, root, map[string]string{
+		".capcom/config.yaml": closedRootConfig,
+		issues + "bad.md":     badYAMLIssue,
+		issues + "gone.md":    issueFile(""),
+	})
+	check.SetReadRegularFile(t, retryingRead(issues+"gone.md", nodefile.ReadRegularFile))
+
+	problems := runCheck(t, root)
+
+	want := []string{issues + "bad.md:2:frontmatter"}
+	if got := locations(t, problems); !reflect.DeepEqual(got, want) {
+		t.Errorf("problems = %v, want %v", got, want)
+	}
+}
+
+func TestRun_FileMovedDuringARetriedLoad_ReportsItsProblemAtTheNewPathOnly(t *testing.T) {
+	root := newRepo(t)
+	writeFiles(t, root, map[string]string{
+		".capcom/config.yaml": closedRootConfig,
+		issues + "bad.md":     badYAMLIssue,
+		issues + "gone.md":    issueFile(""),
+	})
+	moved := filepath.Join(root, filepath.FromSlash(issuesClosed+"bad.md"))
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	// Reads bad.md, then moves it to the closed root, as another session's close would after the
+	// read: the first pass records its problem at the old path, which the second pass no longer finds.
+	movingRead := func(path string) ([]byte, error) {
+		data, err := nodefile.ReadRegularFile(path)
+		if err == nil && strings.HasSuffix(filepath.ToSlash(path), issues+"bad.md") {
+			if renameErr := os.Rename(path, moved); renameErr != nil {
+				return nil, renameErr
+			}
+		}
+		return data, err
+	}
+	check.SetReadRegularFile(t, retryingRead(issues+"gone.md", movingRead))
+
+	problems := runCheck(t, root)
+
+	want := []string{issuesClosed + "bad.md:2:frontmatter"}
+	if got := locations(t, problems); !reflect.DeepEqual(got, want) {
+		t.Errorf("problems = %v, want %v", got, want)
 	}
 }

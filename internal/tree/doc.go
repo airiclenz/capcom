@@ -27,8 +27,8 @@
 //   - `relocate.go` — PlanRelocate: moves one node file to its mirrored path in another root
 //   - `remove.go` — PlanRemove: removes a node that has no children, and the emptied directories
 //   - `resolve.go` — Lookup and Resolve: an argument to its node by id, alias or id prefix
-//   - `tree.go` — Tree, Node, Load, LoadParallel, LoadContent, LoadContentFS and the accessors,
-//     and PathFor and PathIn
+//   - `tree.go` — Tree, Node, Load, LoadParallel, LoadParallelOnRetry, LoadContent, LoadContentFS
+//     and the accessors, and PathFor and PathIn
 //   - `walk.go` — Walk: the one directory walk of ADR 0001 across the roots of a tree and the
 //     entries it leaves out, and the Disk-backed FS the exported entry points read through
 package tree
