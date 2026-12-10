@@ -3,6 +3,7 @@ title: Search at 10,000 Issues takes over its 200 ms budget
 status: open
 type: task
 priority: 3
+plan: 2026-12-10 - 00 - store-scale-budgets-plan
 created: 2026-12-10T16:44:44Z
 ---
 
