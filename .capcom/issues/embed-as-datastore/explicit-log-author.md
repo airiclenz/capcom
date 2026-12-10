@@ -1,0 +1,28 @@
+---
+title: A write can name its author instead of the one git would record
+status: open
+type: feature
+priority: 2
+created: 2026-12-10T12:32:54Z
+---
+
+`ops.AppendLog` (`internal/ops/ops.go`) attributes every Log entry to `gitx.AuthorName`:
+`GIT_AUTHOR_NAME`, then `git config user.name`, then `USER`. These are settings of the whole
+process. A server that writes for different actors (the owner from the desktop app, an AI
+assistant acting for the owner, later perhaps a second person) cannot name the actor per
+write.
+
+Let the caller pass the author of a write. Without one, capcom keeps today's lookup. The same
+goes for any other place that records an author.
+
+## Why
+
+The task manager keeps "who acted" explicit in every operation, so that the history shows
+which changes the assistant made and which the person made.
+
+## Acceptance
+
+- `ops` takes an optional author on every write that records one, and the Log entry carries it.
+- The CLI is unchanged unless the decision in `public-api-decision` adds a flag such as
+  `--author`.
+- Tests cover a write with an author and one without.

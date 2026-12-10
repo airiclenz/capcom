@@ -1,0 +1,27 @@
+---
+title: The public package is safe to use from several goroutines in one process
+status: open
+type: feature
+priority: 2
+deps: [public-write-api]
+created: 2026-12-10T12:32:54Z
+---
+
+capcom runs today as one short-lived process per command. A server keeps a store open for
+days and handles requests from several clients at the same time, so reads and writes on one
+store run in parallel goroutines.
+
+State which parts of the public package are safe for concurrent use, make the write path
+safe for it, and keep the SQLite index consistent when two goroutines refresh it at once.
+Two writes to the same Issue must not both succeed when both name the same if-match etag.
+
+## Why
+
+A person edits a task on the phone while the assistant updates the same list on the hub.
+Wrong answers here lose data silently.
+
+## Acceptance
+
+- The package doc says what is safe for concurrent use.
+- A test runs parallel reads and writes on one store under `-race` and finds no race and no
+  lost write; two writes with the same etag end in one success and one conflict.

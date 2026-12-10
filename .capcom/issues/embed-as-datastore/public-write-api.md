@@ -1,0 +1,32 @@
+---
+title: The public package runs every Issue and Note write with an etag check
+status: open
+type: feature
+priority: 2
+deps: [public-read-api, explicit-log-author]
+created: 2026-12-10T12:32:54Z
+---
+
+Make the writes of `internal/ops` (ADR 0012) reachable from the public package: create,
+update (title, body, status, type, priority, labels, plan, standing), claim, close, reopen,
+append a Log entry, add and remove a dependency, add and remove a Related link, rename and
+move, remove; and the Note writes (add, update, move, retire, remove). Each write takes an
+optional if-match etag and an optional author (`explicit-log-author`) and returns a typed
+result: the new etag, and for a close the Issues it made Ready.
+
+A batch of Issue writes, all or none, as `capcom apply` runs it, is part of the API: a person
+or an assistant often changes several tasks in one step.
+
+## Why
+
+The task manager writes every change through capcom. With the CLI as the only way in, each
+change is a process start and a parse of the JSON envelope, and the binary's version must
+match the program's.
+
+## Acceptance
+
+- An external test creates, updates, closes and reopens an Issue, appends a Log entry with a
+  named author, adds a Note, and runs a batch that fails half-way and writes nothing.
+- A write with a stale etag fails with a conflict error the caller can test for with
+  `errors.Is` or `errors.As`.
+- The CLI calls the same functions, so the two cannot drift.

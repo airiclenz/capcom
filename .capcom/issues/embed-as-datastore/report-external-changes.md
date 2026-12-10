@@ -1,0 +1,25 @@
+---
+title: The public package reports which Issues and Notes changed outside it
+status: open
+type: feature
+priority: 3
+deps: [public-read-api]
+created: 2026-12-10T12:32:54Z
+---
+
+A program that keeps a store open for a long time is not the only writer of its files: a
+`git pull`, a merge or a hand edit changes them too. The index notices on its next refresh,
+but the program does not learn what changed.
+
+Let a refresh report the ids of the Issues and Notes added, changed (new etag) and removed
+since the last refresh in the same process.
+
+## Why
+
+The task manager pushes changes to its connected apps as events. Without this report it must
+compare the whole store after every refresh itself.
+
+## Acceptance
+
+- A test edits one Issue file, adds one and removes one behind the package's back; the next
+  refresh reports exactly those three ids with the right kind of change.
