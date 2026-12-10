@@ -229,7 +229,7 @@ func (x *Index) writeRefresh(
 	if report.walkClaimsChanged, err = r.replaceWalkClaims(); err != nil {
 		return Report{}, x.databaseError(err)
 	}
-	if err := r.persistMembership(); err != nil {
+	if err := r.persistMembership(report.parsed); err != nil {
 		return Report{}, x.databaseError(err)
 	}
 	if err := r.renewGeneration(); err != nil {
@@ -541,7 +541,7 @@ func (r *refresher) indexFile(file foundFile, isKnown bool) (isGone bool, err er
 
 	var problems []diagnose.Finding
 	var aliases []string
-	var insert func() error
+	var insert func(rowid int64) error
 	parse := tree.UnreadFile
 	refusal := diagnose.ReadRefusal(err)
 	switch {
@@ -554,11 +554,11 @@ func (r *refresher) indexFile(file foundFile, isKnown bool) (isGone bool, err er
 	case file.kind == kindNote:
 		reading := r.notes.Decode(file.path, data)
 		problems, aliases, parse = reading.Findings(), reading.Aliases, readingParse(reading)
-		insert = func() error { return r.insertNote(file, reading.Node) }
+		insert = func(rowid int64) error { return r.insertNote(file, rowid, reading.Node) }
 	default:
 		reading := r.issues.Decode(file.path, data)
 		problems, aliases, parse = reading.Findings(), reading.Aliases, readingParse(reading)
-		insert = func() error { return r.insertIssue(file, reading.Node) }
+		insert = func(rowid int64) error { return r.insertIssue(file, rowid, reading.Node) }
 	}
 	var stored sql.NullString
 	if len(problems) > 0 {
@@ -569,12 +569,16 @@ func (r *refresher) indexFile(file foundFile, isKnown bool) (isGone bool, err er
 		stored = sql.NullString{String: string(encoded), Valid: true}
 		r.warnings = append(r.warnings, problems...)
 	}
-	_, err = r.tx.ExecContext(
+	result, err := r.tx.ExecContext(
 		r.ctx,
 		`INSERT INTO files (path, kind, size, mtime, ctime, identity, refreshed, problems, etag)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		file.path, file.kind, file.size, file.mtime, file.ctime, file.identity, r.refreshed, stored, etag,
 	)
+	if err != nil {
+		return false, fmt.Errorf("index %s: %w", file.path, err)
+	}
+	rowid, err := result.LastInsertId()
 	if err != nil {
 		return false, fmt.Errorf("index %s: %w", file.path, err)
 	}
@@ -589,7 +593,7 @@ func (r *refresher) indexFile(file foundFile, isKnown bool) (isGone bool, err er
 	if len(problems) > 0 {
 		return false, r.insertClaims(file, claimedNames(file, aliases), parse)
 	}
-	return false, insert()
+	return false, insert(rowid)
 }
 
 // readingParse returns the parse state of reading as tree reads the same file: refused unread,
@@ -701,8 +705,9 @@ type statement struct {
 	args  []any
 }
 
-// insertIssue writes the rows of one valid issue.
-func (r *refresher) insertIssue(file foundFile, parsed issue.Issue) error {
+// insertIssue writes the rows of one valid issue, whose files row has rowid: its fts row takes the
+// same rowid, so forget drops it without a scan.
+func (r *refresher) insertIssue(file foundFile, rowid int64, parsed issue.Issue) error {
 	category, _ := r.config.CategoryOf(parsed.Status) // Validate has checked the status is declared
 	statements := []statement{{
 		`INSERT INTO issues (path, id, parent, status, category, type, priority, plan, created,
@@ -713,8 +718,8 @@ func (r *refresher) insertIssue(file foundFile, parsed issue.Issue) error {
 			parsed.Reason, parsed.Title, parsed.IsStanding,
 		},
 	}, {
-		`INSERT INTO fts (path, kind, id, title, body) VALUES (?, ?, ?, ?, ?)`,
-		[]any{file.path, kindIssue, file.id, parsed.Title, parsed.Body},
+		`INSERT INTO fts (rowid, path, kind, id, title, body) VALUES (?, ?, ?, ?, ?, ?)`,
+		[]any{rowid, file.path, kindIssue, file.id, parsed.Title, parsed.Body},
 	}}
 	statements = append(statements, sharedListStatements(file, parsed.Labels, parsed.Aliases)...)
 	for _, dep := range parsed.Deps {
@@ -757,16 +762,21 @@ func (r *refresher) exec(file foundFile, statements []statement) error {
 }
 
 // forget drops every row of one file. isKnown reports whether the index holds a files row for it.
-// fts rows exist only beside a files row (insertIssue, insertNote), and fts cannot find a path
-// through an index, so each delete from it scans the whole table: a file without a files row skips
-// it, which keeps a cold build linear in the store. The other tables are cleared either way, by
-// their path index: claims can still hold the claims an earlier walk recorded for a file it left
-// out (replaceWalkClaims spares a path once it has a files row).
+// An fts row exists only beside a files row and shares its rowid (insertIssue, insertNote), and
+// fts cannot find a path through an index, so the file's fts row is dropped by the rowid of its
+// files row, before that row goes: no delete scans fts, and a file without a files row has none.
+// The rowTables are cleared either way, by their path index: claims can still hold the claims an
+// earlier walk recorded for a file it left out (replaceWalkClaims spares a path once it has a
+// files row).
 func (r *refresher) forget(path string, isKnown bool) error {
-	for _, table := range rowTables {
-		if table == "fts" && !isKnown {
-			continue
+	if isKnown {
+		_, err := r.tx.ExecContext(r.ctx,
+			`DELETE FROM fts WHERE rowid = (SELECT rowid FROM files WHERE path = ?)`, path)
+		if err != nil {
+			return fmt.Errorf("drop %s from index: %w", path, err)
 		}
+	}
+	for _, table := range rowTables {
 		if _, err := r.tx.ExecContext(r.ctx, `DELETE FROM `+table+` WHERE path = ?`, path); err != nil {
 			return fmt.Errorf("drop %s from index: %w", path, err)
 		}

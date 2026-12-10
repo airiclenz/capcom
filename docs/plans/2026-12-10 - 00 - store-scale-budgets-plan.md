@@ -129,7 +129,15 @@ internal/ops/ops.go — Ops.IssueNodes
 **Closes:** scale-ready-budget
 **Commit:** `perf(briefing): judge readiness from narrow issue nodes`
 
-## 5. A write refresh rewrites only what changed
+## 5. A write refresh rewrites only what changed — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): agreement_test.go needed no change; the new rebuild-comparison test (TestRefresh_EditsRenamesAndRemovals_LeaveTheTablesOfAForcedRebuild) lives in refresh_test.go beside the other refresh tests, and compares every table but meta against a reference index in another git dir rebuilt with refresh(true) after each step.
+
+NOTES (2026-12-10): the fts row is dropped with one statement, DELETE FROM fts WHERE rowid = (SELECT rowid FROM files WHERE path = ?), before the files row goes; EXPLAIN QUERY PLAN shows an fts rowid lookup (INDEX 0:=) and a files path index search. "fts" left rowTables, since it is no longer cleared by path. schemaVersion 14 -> 15.
+
+NOTES (2026-12-10): the excluded flag is set with two UPDATE ... WHERE excluded <> ? AND path IN (SELECT value FROM json_each(?)) statements per kind over report.parsed plus the changed-verdict paths, so a cold build costs index lookups, not 10,000 statements. Scale benchmark, one run, 5x: cold-build 3.28 s, warm-refresh 151 ms, ready 182 ms, show 139 ms, search 200 ms, create 1.83 s, close 862 ms.
+
+NOTES (2026-12-10): index.go Issue body reads still use SELECT body FROM fts WHERE path = ? (an fts scan); left as is, outside this item's files.
 
 **What:**
 **Goal:** A refresh that re-indexes a few files writes membership verdict rows and `excluded` flags only where they differ from the stored ones, and drops a file's search row without scanning the search table; the index content after any refresh is the same as before this item. Depends on item 1.

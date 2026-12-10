@@ -14,7 +14,7 @@ import (
 
 // schemaVersion identifies the table layout below. Bump it whenever the layout or the meaning of a
 // column changes: an index recorded under another version is dropped and rebuilt.
-const schemaVersion = 14
+const schemaVersion = 15
 
 // Keys of the meta table.
 const (
@@ -51,15 +51,15 @@ var (
 // issues.standing is the issue's own standing mark; notes.retired is the Note's own
 // retired flag, never its ancestors'. labels, aliases and fts are shared by issues and Notes and
 // carry the kind of the file each row came from; fts holds the id, title and body of each node for
-// full-text search; related holds the related links of issues as written, in file order; refs
+// full-text search, each row with the rowid of its file's files row; related holds the related links of issues as written, in file order; refs
 // holds the Refs of Notes in file order; supersedes holds the superseded-by ids of Notes as
 // written, in file order; claims holds, by kind, every name a file with problems, a file the walk
 // leaves out unread, or a node file under a directory the walk leaves out claims (its id and its
 // aliases), in file order, for the membership verdicts to decide from, each row with the file's
 // parse state as tree reads it (one of parseStateNames).
 // file_verdicts and name_verdicts hold the membership verdicts of the latest refresh that wrote,
-// rebuilt whole by each refresh with changes to write, in the transaction that writes the rows they
-// are decided from; a refresh that finds nothing to write leaves them as they are, deciding them
+// brought to the verdicts decided again by each refresh with changes to write, row by row where
+// they differ, in the transaction that writes the rows they are decided from; a refresh that finds nothing to write leaves them as they are, deciding them
 // again only when they refuse a name or leave a file out, for their warnings. file_verdicts holds,
 // by kind, every node file the walk found, kept or left out for a repeated id it has or lies
 // below, and name_verdicts every name of a kind that must not be resolved, why, and the conflict
@@ -144,7 +144,8 @@ var schemaStatements = []string{
 }
 
 // rowTables are the tables holding one file's rows, cleared by path when the file changes or goes.
-var rowTables = []string{"files", "issues", "notes", "labels", "deps", "related", "aliases", "refs", "supersedes", "claims", "fts"}
+// fts holds one file's rows too, but is cleared by its files row's rowid (forget).
+var rowTables = []string{"files", "issues", "notes", "labels", "deps", "related", "aliases", "refs", "supersedes", "claims"}
 
 // configHash fingerprints the parts of the store the indexed rows depend on: the status map
 // (each status's category is stored, ADR 0003), the declared types (Validate decides which files

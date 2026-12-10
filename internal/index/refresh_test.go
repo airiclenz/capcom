@@ -508,3 +508,175 @@ func TestRefresh_IssueRootsChanged_Rebuilds(t *testing.T) {
 		t.Errorf("report = %+v, want a rebuild after the issue roots changed", report)
 	}
 }
+
+// tableQueries select the rows of every index table but meta, in a stable order and without the
+// columns a rebuild of the same tree writes anew: files.refreshed, and the rowids.
+var tableQueries = map[string]string{
+	"files":         `SELECT path, kind, size, mtime, ctime, identity, problems, etag FROM files ORDER BY path`,
+	"issues":        `SELECT * FROM issues ORDER BY path`,
+	"notes":         `SELECT * FROM notes ORDER BY path`,
+	"labels":        `SELECT * FROM labels ORDER BY path, rowid`,
+	"deps":          `SELECT * FROM deps ORDER BY path, rowid`,
+	"related":       `SELECT * FROM related ORDER BY path, rowid`,
+	"aliases":       `SELECT * FROM aliases ORDER BY path, rowid`,
+	"refs":          `SELECT * FROM refs ORDER BY path, rowid`,
+	"supersedes":    `SELECT * FROM supersedes ORDER BY path, rowid`,
+	"claims":        `SELECT * FROM claims ORDER BY path, rowid`,
+	"file_verdicts": `SELECT * FROM file_verdicts ORDER BY path`,
+	"name_verdicts": `SELECT * FROM name_verdicts ORDER BY kind, name`,
+	"fts":           `SELECT path, kind, id, title, body FROM fts ORDER BY path`,
+}
+
+// indexTables returns the rows of every table of x but meta, by table, each row spelled as one
+// string, as tableQueries selects them. It fails the test for a table tableQueries lacks.
+func indexTables(t *testing.T, x *Index) map[string][]string {
+	t.Helper()
+	tables := map[string][]string{}
+	var names []string
+	rows, err := x.db.Query(`SELECT name FROM sqlite_master WHERE type = 'table'
+		AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'fts_%' AND name <> 'meta'`)
+	if err != nil {
+		t.Fatalf("list index tables: %v", err)
+	}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatalf("list index tables: %v", err)
+		}
+		names = append(names, name)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatalf("list index tables: %v", err)
+	}
+	for _, name := range names {
+		query, isKnown := tableQueries[name]
+		if !isKnown {
+			t.Fatalf("table %s has no query in tableQueries", name)
+		}
+		tables[name] = tableRows(t, x, query)
+	}
+	return tables
+}
+
+// tableRows returns the rows query selects from x, each spelled as one string.
+func tableRows(t *testing.T, x *Index, query string) []string {
+	t.Helper()
+	rows, err := x.db.Query(query)
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	var spelled []string
+	for rows.Next() {
+		values := make([]any, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		spelled = append(spelled, fmt.Sprintf("%q", values))
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return spelled
+}
+
+// assertFtsRowidsMatchFiles fails the test unless every fts row of x has the rowid of its file's
+// files row.
+func assertFtsRowidsMatchFiles(t *testing.T, x *Index) {
+	t.Helper()
+	var mismatched int
+	err := x.db.QueryRow(`SELECT count(*) FROM fts
+		WHERE fts.path IS NOT (SELECT path FROM files WHERE files.rowid = fts.rowid)`).Scan(&mismatched)
+	if err != nil || mismatched != 0 {
+		t.Errorf("fts rows without the rowid of their files row = %d, %v; want 0", mismatched, err)
+	}
+}
+
+func TestRefresh_EditsRenamesAndRemovals_LeaveTheTablesOfAForcedRebuild(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeDuplicateIDWithChildren(t, s)
+	writeIssue(t, s, "keep.md", issueWith("Keep", "open", "labels: [stays]\n"))
+	writeIssue(t, s, "edit-me.md", issueText("Edit me", "open", "alphaword\n"))
+	writeIssue(t, s, "rename-me.md", issueWith("Rename me", "open", "deps: [keep]\n"))
+	writeIssue(t, s, "remove-me.md", issueText("Remove me", "open", ""))
+	writeNote(t, s, "guide.md", "---\ntitle: Guide\n---\nRead me.\n")
+	writeNote(t, s, "guide/tip.md", "---\ntitle: Tip\naliases: [hint]\n---\nA tip.\n")
+	x := openIndex(t, s, laterClock())
+	// The reference index lives in another git dir and is rebuilt from the same tree after each
+	// step.
+	gitDir := filepath.Join(t.TempDir(), ".git")
+	reference := openIndex(t, &store.Store{
+		Root:         s.Root,
+		WorktreeRoot: s.WorktreeRoot,
+		GitDir:       gitDir,
+		GitCommonDir: gitDir,
+		Config:       s.Config,
+	})
+	remove := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.Remove(filepath.Join(s.WorktreeRoot, filepath.FromSlash(path))); err != nil {
+			t.Fatalf("Remove: %v", err)
+		}
+	}
+	steps := []struct {
+		name string
+		edit func(t *testing.T)
+		// parsed is a file the step's refresh must read again.
+		parsed string
+	}{{
+		name: "edits a left-out duplicate and a file below a repeated id, renames and removes",
+		edit: func(t *testing.T) {
+			writeIssue(t, s, "a/x.md", issueText("X one", "open", "edited while repeated\n"))
+			writeIssue(t, s, "b/x/c2.md", issueWith("C2 edited", "open", "aliases: [old-c]\n"))
+			writeIssue(t, s, "edit-me.md", issueText("Edit me", "open", "bravoword after the edit\n"))
+			remove(t, ".capcom/issues/rename-me.md")
+			writeIssue(t, s, "renamed.md", issueWith("Rename me", "open", "deps: [keep]\n"))
+			remove(t, ".capcom/issues/remove-me.md")
+			writeNote(t, s, "guide/tip.md", "---\ntitle: Tip\naliases: [hint]\n---\nA longer tip.\n")
+		},
+		parsed: ".capcom/issues/a/x.md",
+	}, {
+		name: "fixes the repeated id and adds an alias clash",
+		edit: func(t *testing.T) {
+			remove(t, ".capcom/issues/a/x.md")
+			writeIssue(t, s, "d.md", issueWith("D", "open", "aliases: [old-c]\n"))
+		},
+		parsed: ".capcom/issues/d.md",
+	}, {
+		name: "repeats the id again and drops the clash and a Note",
+		edit: func(t *testing.T) {
+			writeIssue(t, s, "a/x.md", issueText("X one again", "open", ""))
+			remove(t, ".capcom/issues/d.md")
+			remove(t, ".capcom/knowledge/guide/tip.md")
+		},
+		parsed: ".capcom/issues/a/x.md",
+	}}
+	for _, step := range steps {
+		step.edit(t)
+
+		report := refresh(t, x)
+		if _, err := reference.refresh(true); err != nil {
+			t.Fatalf("%s: forced rebuild: %v", step.name, err)
+		}
+
+		if !slices.Contains(report.parsed, step.parsed) || slices.Contains(report.parsed, ".capcom/issues/keep.md") {
+			t.Errorf("%s: parsed %q, want %s and not keep.md", step.name, report.parsed, step.parsed)
+		}
+		got, want := indexTables(t, x), indexTables(t, reference)
+		for table, wantRows := range want {
+			if !slices.Equal(got[table], wantRows) {
+				t.Errorf("%s: table %s =\n%s\nwant the forced rebuild's\n%s",
+					step.name, table, strings.Join(got[table], "\n"), strings.Join(wantRows, "\n"))
+			}
+		}
+		assertFtsRowidsMatchFiles(t, x)
+	}
+}

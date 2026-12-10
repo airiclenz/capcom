@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -82,22 +83,18 @@ type kindFacts struct {
 	roots []string
 }
 
-// persistMembership replaces the stored membership verdicts with tree.DecideMembership's verdicts
-// on the files of each kind, as the rows of this refresh record them, and warns about every
-// repeated id and every alias two clean files claim (ADR 0002: names are unique across the tree).
-// It runs after replaceWalkClaims, once the files and claims rows are current, so a node comes back
-// once its rival is gone and a clean file is never read again for it. An issue and a Note never
-// clash. A refresh that finds nothing to write decides no membership when the stored verdicts
-// refuse nothing (hasRefusingVerdicts), since they then give no warning; otherwise it runs
+// persistMembership brings the stored membership verdicts to tree.DecideMembership's verdicts on
+// the files of each kind, as the rows of this refresh record them, and warns about every repeated
+// id and every alias two clean files claim (ADR 0002: names are unique across the tree). parsed
+// lists the files this refresh read and parsed again, whose node rows it inserted anew. It runs
+// after replaceWalkClaims, once the files and claims rows are current, so a node comes back once
+// its rival is gone and a clean file is never read again for it. An issue and a Note never clash.
+// A refresh that finds nothing to write decides no membership when the stored verdicts refuse
+// nothing (hasRefusingVerdicts), since they then give no warning; otherwise it runs
 // isMembershipStored instead, which gives the same warnings and writes nothing.
-func (r *refresher) persistMembership() error {
-	for _, table := range []string{"file_verdicts", "name_verdicts"} {
-		if _, err := r.tx.ExecContext(r.ctx, `DELETE FROM `+table); err != nil {
-			return fmt.Errorf("clear %s: %w", table, err)
-		}
-	}
+func (r *refresher) persistMembership(parsed []string) error {
 	for _, nodes := range []nodeTable{issueNodes, noteNodes} {
-		if err := r.persistMembershipOf(nodes); err != nil {
+		if err := r.persistMembershipOf(nodes, parsed); err != nil {
 			return err
 		}
 	}
@@ -106,12 +103,12 @@ func (r *refresher) persistMembership() error {
 
 // persistMembershipOf runs persistMembership over the files of one kind: decideMembership's
 // verdicts and warnings, then storeMembership.
-func (r *refresher) persistMembershipOf(nodes nodeTable) error {
+func (r *refresher) persistMembershipOf(nodes nodeTable, parsed []string) error {
 	read, membership, err := r.decideMembership(nodes.kind)
 	if err != nil {
 		return err
 	}
-	return r.storeMembership(nodes, read.facts, membership)
+	return r.storeMembership(nodes, read.facts, membership, parsed)
 }
 
 // isMembershipStored reports whether the membership verdicts decideMembership gives on the files of
@@ -181,25 +178,162 @@ func (r *refresher) decideMembership(kind string) (kindFacts, tree.Membership, e
 	return read, membership, nil
 }
 
-// storeMembership stores membership, the verdicts on facts, the files of the kind of nodes, and
-// marks each node row left out for a repeated id as excluded. persistMembership has cleared the
-// verdict tables first.
+// storeMembership stores membership, the verdicts on facts, the files of the kind of nodes,
+// writing only the verdict rows that differ from the stored ones, and keeps each node row's
+// excluded flag marking whether a repeated id leaves it out. A flag is set only where it can be
+// wrong: on the rows of parsed, the files this refresh parsed again, whose rows were inserted
+// anew, and on the rows whose verdict changed; every other row keeps the verdict its flag was set
+// from.
 func (r *refresher) storeMembership(
 	nodes nodeTable,
 	facts []tree.FileFact,
 	membership tree.Membership,
+	parsed []string,
 ) error {
-	if err := r.insertFileVerdicts(nodes.kind, fileVerdictsOf(facts, membership)); err != nil {
-		return err
-	}
-	if err := r.insertNameVerdicts(nodes.kind, nameVerdictsOf(membership)); err != nil {
-		return err
-	}
-	_, err := r.tx.ExecContext(r.ctx, `UPDATE `+nodes.table+` SET excluded = EXISTS (
-		SELECT 1 FROM file_verdicts AS stored
-		WHERE stored.path = `+nodes.table+`.path AND stored.verdict <> ?)`, verdictKept)
+	verdicts := fileVerdictsOf(facts, membership)
+	changed, err := r.updateFileVerdicts(nodes.kind, verdicts)
 	if err != nil {
-		return fmt.Errorf("exclude left-out %s: %w", nodes.table, err)
+		return err
+	}
+	if err := r.updateNameVerdicts(nodes.kind, nameVerdictsOf(membership)); err != nil {
+		return err
+	}
+	return r.updateExcluded(nodes, verdicts, append(slices.Clip(parsed), changed...))
+}
+
+// updateFileVerdicts makes verdicts, the verdicts of the walk files of kind, the file_verdicts rows
+// of kind: it drops each stored row that is not among them and inserts each of them that is not
+// stored. changed lists the path of every row it dropped or inserted.
+func (r *refresher) updateFileVerdicts(kind string, verdicts []fileVerdict) (changed []string, err error) {
+	stored, err := r.storedFileVerdicts(kind)
+	if err != nil {
+		return nil, err
+	}
+	storedByPath := make(map[string]fileVerdict, len(stored))
+	for _, verdict := range stored {
+		storedByPath[verdict.path] = verdict
+	}
+	var stale []string
+	var fresh []fileVerdict
+	for _, verdict := range verdicts {
+		previous, isStored := storedByPath[verdict.path]
+		delete(storedByPath, verdict.path)
+		if isStored && previous == verdict {
+			continue
+		}
+		if isStored {
+			stale = append(stale, verdict.path)
+		}
+		fresh = append(fresh, verdict)
+		changed = append(changed, verdict.path)
+	}
+	for _, verdict := range stored {
+		if _, isGone := storedByPath[verdict.path]; isGone {
+			stale = append(stale, verdict.path)
+			changed = append(changed, verdict.path)
+		}
+	}
+	if err := r.deleteRows(`DELETE FROM file_verdicts WHERE path = ?`, "file verdicts", stale); err != nil {
+		return nil, err
+	}
+	return changed, r.insertFileVerdicts(kind, fresh)
+}
+
+// updateNameVerdicts makes verdicts, the verdicts of the refused names of kind, the name_verdicts
+// rows of kind: it drops each stored row that is not among them and inserts each of them that is
+// not stored.
+func (r *refresher) updateNameVerdicts(kind string, verdicts []nameVerdict) error {
+	stored, err := r.storedNameVerdicts(kind)
+	if err != nil {
+		return err
+	}
+	storedByName := make(map[string]nameVerdict, len(stored))
+	for _, verdict := range stored {
+		storedByName[verdict.name] = verdict
+	}
+	var stale []string
+	var fresh []nameVerdict
+	for _, verdict := range verdicts {
+		previous, isStored := storedByName[verdict.name]
+		delete(storedByName, verdict.name)
+		if isStored && previous == verdict {
+			continue
+		}
+		if isStored {
+			stale = append(stale, verdict.name)
+		}
+		fresh = append(fresh, verdict)
+	}
+	for _, verdict := range stored {
+		if _, isGone := storedByName[verdict.name]; isGone {
+			stale = append(stale, verdict.name)
+		}
+	}
+	err = r.deleteRows(`DELETE FROM name_verdicts WHERE name = ? AND kind = ?`, "name verdicts", stale, kind)
+	if err != nil {
+		return err
+	}
+	return r.insertNameVerdicts(kind, fresh)
+}
+
+// deleteRows runs query, a DELETE, once for each of keys, with the key as its first parameter and
+// args as the rest; what names the rows it drops in its error.
+func (r *refresher) deleteRows(query, what string, keys []string, args ...any) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	remove, err := r.tx.PrepareContext(r.ctx, query)
+	if err != nil {
+		return fmt.Errorf("drop %s: %w", what, err)
+	}
+	defer remove.Close()
+	for _, key := range keys {
+		if _, err := remove.ExecContext(r.ctx, append([]any{key}, args...)...); err != nil {
+			return fmt.Errorf("drop the %s of %s: %w", what, key, err)
+		}
+	}
+	return nil
+}
+
+// updateExcluded sets the excluded flag of the node rows of nodes at paths: set where verdicts, the
+// verdicts of the walk files of their kind, leave the file out, and cleared otherwise. A flag that
+// already holds is not written, and a path with no row of nodes is passed over.
+func (r *refresher) updateExcluded(nodes nodeTable, verdicts []fileVerdict, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	isLeftOut := map[string]bool{}
+	for _, verdict := range verdicts {
+		if verdict.verdict != verdictKept {
+			isLeftOut[verdict.path] = true
+		}
+	}
+	var excluded, included []string
+	for _, path := range paths {
+		if isLeftOut[path] {
+			excluded = append(excluded, path)
+		} else {
+			included = append(included, path)
+		}
+	}
+	flags := []struct {
+		isExcluded bool
+		paths      []string
+	}{{false, included}, {true, excluded}}
+	for _, flag := range flags {
+		if len(flag.paths) == 0 {
+			continue
+		}
+		encoded, err := json.Marshal(flag.paths)
+		if err != nil {
+			return fmt.Errorf("exclude left-out %s: %w", nodes.table, err)
+		}
+		_, err = r.tx.ExecContext(r.ctx, `UPDATE `+nodes.table+` SET excluded = ?
+			WHERE excluded <> ? AND path IN (SELECT value FROM json_each(?))`,
+			flag.isExcluded, flag.isExcluded, string(encoded))
+		if err != nil {
+			return fmt.Errorf("exclude left-out %s: %w", nodes.table, err)
+		}
 	}
 	return nil
 }

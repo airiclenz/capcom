@@ -45,14 +45,15 @@ func retiredFilter(isRetiredIncluded bool) (with, condition string) {
 	return retiredSubtrees, ` AND notes.id NOT IN (SELECT id FROM hidden)`
 }
 
-// insertNote writes the rows of one valid Note.
-func (r *refresher) insertNote(file foundFile, note knowledge.Note) error {
+// insertNote writes the rows of one valid Note, whose files row has rowid: its fts row takes the
+// same rowid, so forget drops it without a scan.
+func (r *refresher) insertNote(file foundFile, rowid int64, note knowledge.Note) error {
 	statements := []statement{{
 		`INSERT INTO notes (path, id, parent, title, retired) VALUES (?, ?, ?, ?, ?)`,
 		[]any{file.path, file.id, file.parentID, note.Title, note.IsRetired},
 	}, {
-		`INSERT INTO fts (path, kind, id, title, body) VALUES (?, ?, ?, ?, ?)`,
-		[]any{file.path, kindNote, file.id, note.Title, note.Body},
+		`INSERT INTO fts (rowid, path, kind, id, title, body) VALUES (?, ?, ?, ?, ?, ?)`,
+		[]any{rowid, file.path, kindNote, file.id, note.Title, note.Body},
 	}}
 	statements = append(statements, sharedListStatements(file, note.Labels, note.Aliases)...)
 	for _, ref := range note.Refs {
