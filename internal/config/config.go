@@ -5,6 +5,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -211,12 +212,19 @@ type Agents struct {
 	Guides []string
 }
 
+// ErrFormatTooNew marks a config file whose format key declares a store format newer than
+// FormatVersion. The *Error Parse fails with on such a file wraps it, so a caller matches it with
+// errors.Is rather than by the message's text.
+var ErrFormatTooNew = errors.New("store format is newer than this capcom reads")
+
 // Error is a config file that cannot be used. Line is the 1-based line of the offending key or
-// value, or 0 when no single line is to blame.
+// value, or 0 when no single line is to blame. Err, when set, is the sentinel the failure matches
+// through errors.Is, such as ErrFormatTooNew; it adds nothing to the rendered text.
 type Error struct {
 	Path    string
 	Line    int
 	Message string
+	Err     error
 }
 
 // Error renders "path:line: message", or "path: message" when the line is unknown.
@@ -225,6 +233,11 @@ func (e *Error) Error() string {
 		return fmt.Sprintf("%s:%d: %s", e.Path, e.Line, e.Message)
 	}
 	return fmt.Sprintf("%s: %s", e.Path, e.Message)
+}
+
+// Unwrap exposes the sentinel the failure matches, or nil when it has none.
+func (e *Error) Unwrap() error {
+	return e.Err
 }
 
 // Default returns the configuration used for every key a config file leaves out, at the format a

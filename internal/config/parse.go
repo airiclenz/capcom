@@ -108,8 +108,10 @@ func (p parser) format(root *yaml.Node, config *Config) error {
 		return p.errorAt(value, "format: expected a whole number, 1 or more")
 	}
 	if version > FormatVersion {
-		return p.errorAt(key, "store format %d is newer than this capcom reads (up to %d); upgrade capcom",
+		failure := p.errorAt(key, "store format %d is newer than this capcom reads (up to %d); upgrade capcom",
 			version, FormatVersion)
+		failure.Err = ErrFormatTooNew
+		return failure
 	}
 	config.Format = version
 	return nil

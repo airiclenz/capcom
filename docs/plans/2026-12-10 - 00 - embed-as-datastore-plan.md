@@ -263,7 +263,12 @@ internal/ui/detail_test.go — TestIssueHeader_RendersEachSetKeyInOrder; interna
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/cli -run 'Golden|Search'`; `GOMEMLIMIT=2GiB go test -count=1 ./internal/ui -run Detail`
 **Commit:** `feat(cli): show an issue's ext map`
 
-## 12. The public store package opens, creates and closes stores
+## 12. The public store package opens, creates and closes stores — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): item 12 exports no handle method besides Close, so the "a call on the first handle fails with ErrFormatTooNew" half of the reload test goes through export_test's `Check`, which runs `(*Store).call`, the gate every later public method uses; the second-Open half goes through the public surface as the plan asks. Later items can switch it to their first read method.
+NOTES (2026-12-10): the registry reloads config.yaml by reading its bytes (guarded reader), comparing them with the last load, and on a change re-running internal store.Open and replacing the shared *istore.Store's Config in place (the index holds the same pointer); the first load of a root therefore runs store.Open twice (locate, then load after the byte read), so a change between the read and the load is caught by the next call. A failed reload keeps the old config and retries on every call.
+NOTES (2026-12-10): Open maps internal ErrNotInitialized, ErrNotGitRepository and gitx.ErrNotWorkTree to ErrNotStoreRoot (an unresolvable path wraps the fs error too); Init checks the exact root with gitx.Discover before istore.Init, under the root's mutex. The index opens with ModeRefresh; a corrupt index fails Open with index.ErrCorrupt's error (no automatic rebuild). export_test.go exposes HoldRoot, RootHandles, SharedIndex and Check.
+NOTES (2026-12-10): `make lint` fails on internal/cli/node_edit.go:208 (bodyEdits.apply unused, U1000), left by item 6's commit 588a80d; store/ itself is clean.
 
 **What:**
 Recast at the regression check (2026-12-10).

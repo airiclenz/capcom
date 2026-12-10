@@ -3,7 +3,9 @@
 capcom is a git-native issue tracker and knowledge store for coding agents, written in Go. Issues
 and knowledge notes are markdown files under `.capcom/`, versioned with the code; a disposable
 SQLite index lives under the git directory and is never committed. The binary is built from
-`cmd/capcom`; everything else is in `internal/`, and `cli.Run` drives every command in process.
+`cmd/capcom`; `store/` is the public Go package through which other programs use a store as their
+datastore (experimental); everything else is in `internal/`, and `cli.Run` drives every command in
+process.
 `cmd/release` (the release tool), `cmd/gendocs` (generates the CLI reference) and `cmd/agenteval`
 (the agent eval harness) are dev tools, never shipped.
 

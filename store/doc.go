@@ -1,0 +1,24 @@
+// Package store lets another Go program use a capcom store as its datastore: it opens the store
+// of a git working tree by its root, and reads and writes its Issues and Notes as the capcom
+// command does, without running the command.
+//
+// Experimental: the package's API may change in any release until a v1 is announced. Every
+// breaking change is listed in the CHANGELOG under an entry that starts "Go API (breaking):".
+//
+// Open takes the exact root of a git working tree that holds a .capcom directory and never walks
+// up from a directory below it; Init creates a bare store there first: config.yaml, issues/ and
+// knowledge/, with no git hooks, agent guides or seed Notes. The package writes files only and
+// never commits them: committing is the program's own decision. Once a program opened or created
+// a store, the git commands this package runs ignore the git location variables (GIT_DIR,
+// GIT_WORK_TREE and the like) the program inherited, so git finds the repository from the root.
+//
+// Concurrency: a *Store is safe for use by many goroutines. Every handle a process opens on one
+// working tree root shares a single mutex, so the calls on that root run one at a time, in any
+// handle; a call waiting for the mutex gives up with the context's error when its context ends.
+// Nothing locks across processes: two processes writing one store can interleave their writes, as
+// two capcom commands can. The Tree lock is not consulted unless the handle was opened with
+// WithLockCheck.
+//
+// Every failure the package names is a sentinel error to match with errors.Is: ErrNotStoreRoot,
+// ErrFormatTooNew and ErrClosed.
+package store

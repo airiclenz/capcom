@@ -1,5 +1,6 @@
 // Package capcom is the module root. It only embeds release metadata that the binary reports;
-// the program itself lives under cmd/ and internal/.
+// the program itself lives under cmd/ and internal/, and store/ is the public Go package through
+// which other programs use a capcom store as their datastore.
 package capcom
 
 import (
