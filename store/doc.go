@@ -19,6 +19,10 @@
 // two capcom commands can. The Tree lock is not consulted unless the handle was opened with
 // WithLockCheck.
 //
-// Every failure the package names is a sentinel error to match with errors.Is: ErrNotStoreRoot,
-// ErrFormatTooNew and ErrClosed.
+// Every read brings the store's index under the git directory up to date with the files first, so
+// a hand edit, a merge or a git pull is seen by the next read without a call.
+//
+// The failures the package names are sentinel errors to match with errors.Is (ErrNotStoreRoot,
+// ErrFormatTooNew, ErrClosed, ErrNotFound and ErrInvalidID) and the *AmbiguousError to match with
+// errors.As.
 package store

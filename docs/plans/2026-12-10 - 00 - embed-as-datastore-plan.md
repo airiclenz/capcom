@@ -284,7 +284,12 @@ internal/index/refresh.go — configHash(x.store.Config); internal/cli/output/er
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./store`; `go doc -all ./store | grep -c internal/` prints 0.
 **Commit:** `feat(store): add the public store package with open, init and close`
 
-## 13. The public package reads one Issue or Note and resolves names
+## 13. The public package reads one Issue or Note and resolves names — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): IDTaken needs an exact-name claim lookup over both kinds that the index did not export (Resolve also matches prefixes, and its refusal errors cannot tell an exact claim from a prefix one), so internal/index/query.go gains `(*Index).IsNameClaimed`, built on the existing snapshotNames.Match; covered through the store tests (closed alias, Note alias, unparsable file).
+NOTES (2026-12-10): ValidID is a package-level function `store.ValidID(text) error`, not a `(*Store)` method: it needs no store and takes no context.
+NOTES (2026-12-10): Resolve resolves an Issue name (the kind the CLI's id arguments name); a Note is resolved by `Note(ctx, ref)`, which also matches by title as `capcom know show` does (index.ResolveNoteByTitle); a title several Notes share is an *AmbiguousError. Config(ctx) reloads config.yaml but does not refresh the index (it reads no index); Issue, Note, Resolve and IDTaken refresh first.
+NOTES (2026-12-10): consequential edit — store/doc.go: made necessary by the new read errors and reads (its sentinel list named only ErrNotStoreRoot, ErrFormatTooNew and ErrClosed).
 
 **What:**
 **Goal:** `(*Store)` exports `Issue(ctx, ref)` and `Note(ctx, ref)` returning facade types with every field (ext included) and the etag, `Config(ctx)` (statuses with categories, types), `Resolve(ctx, name)` (id, alias, prefix as the CLI), `ValidID(text) error` and `IDTaken(ctx, id) (bool, error)` covering open and closed Issues, Notes and aliases.

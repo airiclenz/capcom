@@ -242,6 +242,27 @@ func (x *Index) names(nodes nodeTable) (names []string, err error) {
 	return names, err
 }
 
+// IsNameClaimed reports whether any file of the issue tree or the Knowledge tree claims name,
+// exactly as given, as its id or an Alias: a usable issue, open or closed, or Note, and a file the
+// index leaves out that still claims it, such as one with problems, one left out for a repeated
+// id, or one below an orphan directory. Both kinds are read from one read snapshot.
+func (x *Index) IsNameClaimed(name string) (isClaimed bool, err error) {
+	err = x.snapshot(func(q querier) error {
+		for _, nodes := range []nodeTable{issueNodes, noteNodes} {
+			match, err := (snapshotNames{x: x, q: q, nodes: nodes}).Match(name)
+			if err != nil {
+				return err
+			}
+			if match.ID != "" || match.Refusal != 0 {
+				isClaimed = true
+				return nil
+			}
+		}
+		return nil
+	})
+	return isClaimed, err
+}
+
 // snapshotNames is the tree.NameReader of one kind as a read snapshot of the index holds them: the
 // stored membership verdicts and the usable node rows.
 type snapshotNames struct {
