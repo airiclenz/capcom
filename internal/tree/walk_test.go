@@ -145,11 +145,18 @@ func TestLoad_TwoRoots_FileGoneFromTheOldRootBeforeItsRead_IsFoundInTheNewRoot(t
 	t.Parallel()
 	openRoot, closedRoot := twoRoots(t)
 	writeNodes(t, openRoot, "login-flow.md")
-	writeNodes(t, closedRoot, "login-flow.md")
+	if err := os.MkdirAll(closedRoot, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
 	oldPath := filepath.Join(openRoot, "login-flow.md")
-	// Removes the open root's copy between the walk's listing and its read, as a close ends its move.
-	removingRead := func(path string) ([]string, error) {
+	newPath := filepath.Join(closedRoot, "login-flow.md")
+	// Moves the file to the closed root after the walk listed that root empty, and before the
+	// open root's copy is read, as a close does: only a second walk finds it.
+	movingRead := func(path string) ([]string, error) {
 		if path == oldPath {
+			if err := os.WriteFile(newPath, []byte("moved\n"), 0o644); err != nil {
+				return nil, err
+			}
 			if err := os.Remove(path); err != nil {
 				return nil, err
 			}
@@ -158,14 +165,13 @@ func TestLoad_TwoRoots_FileGoneFromTheOldRootBeforeItsRead_IsFoundInTheNewRoot(t
 		return nil, err
 	}
 
-	loaded, err := tree.Load([]string{openRoot, closedRoot}, "issue", removingRead)
+	loaded, err := tree.Load([]string{openRoot, closedRoot}, "issue", movingRead)
 
 	if err != nil {
-		t.Fatalf("Load = %v, want no duplicate id", err)
+		t.Fatalf("Load = %v, want the file found where it went", err)
 	}
-	node, err := loaded.Resolve("login-flow")
-	if want := filepath.Join(closedRoot, "login-flow.md"); err != nil || node.Path != want {
-		t.Errorf("Resolve(login-flow) = %+v, %v; want the node at %s", node, err, want)
+	if node, err := loaded.Resolve("login-flow"); err != nil || node.Path != newPath {
+		t.Errorf("Resolve(login-flow) = %+v, %v; want the node at %s", node, err, newPath)
 	}
 }
 

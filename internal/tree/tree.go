@@ -99,9 +99,9 @@ type Tree struct {
 }
 
 // LinkedCopy is a node file the walk left out because it is the same file, by their Lstats, as
-// another node file of its id that the walk kept: one file under two names, as a move between roots
-// (nodefile.MoveFileExclusive) leaves it for an instant after its link and before its removal, and
-// for good when it is killed in between.
+// another node file of its id that the walk kept: one file under two names, as a move, between
+// roots or within one (nodefile.MoveFileExclusive), leaves it for an instant after its link and
+// before its removal, and for good when it is killed in between.
 type LinkedCopy struct {
 	// Node is the node file left out.
 	Node Node

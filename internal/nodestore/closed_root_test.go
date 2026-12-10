@@ -316,6 +316,22 @@ func TestRemove_ClosedRootInUse_DependentMovedOrRemovedAfterTheLoad(t *testing.T
 	})
 }
 
+func TestRemove_ClosedRootInUse_ApplyFailsOnTheDependentMovedAfterTheLoad_NamesItWhereItWent(t *testing.T) {
+	t.Parallel()
+	issues, moved := dependentMovedAfterTheLoad(t, "fix-parser", false)
+	issues.applyRemoval = func(*tree.Removal) ([]error, error) {
+		return nil, &fs.PathError{Op: "write", Path: moved, Err: fs.ErrPermission}
+	}
+
+	_, _, err := issues.Remove("fix-parser", "", true)
+
+	var failure *FileError
+	if !errors.As(err, &failure) || failure.Path != ".capcom/issues-closed/session-work.md" ||
+		errors.Is(err, tree.ErrChanged) {
+		t.Errorf("err = %v, want a *FileError at .capcom/issues-closed/session-work.md", err)
+	}
+}
+
 // brokenNote is the content of a Note file that does not parse.
 const brokenNote = "---\ntitle: [\n---\n"
 

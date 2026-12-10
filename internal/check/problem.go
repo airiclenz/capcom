@@ -69,8 +69,8 @@ func (c *checker) loadTree(
 	// problems at the same line.
 	for _, linked := range loaded.LinkedCopies() {
 		name, other := c.store.Relative(linked.Node.Path), c.store.Relative(linked.Of)
-		c.add(name, 0, diagnose.Duplicate, linkedNameMessage(linked.Node.ID, other))
-		c.add(other, 0, diagnose.Duplicate, linkedNameMessage(linked.Node.ID, name))
+		c.add(name, 0, diagnose.Duplicate, linkedNameMessage(noun, linked.Node.ID, other))
+		c.add(other, 0, diagnose.Duplicate, linkedNameMessage(noun, linked.Node.ID, name))
 	}
 	var conflicts []tree.Conflict
 	var others tree.Errors
@@ -116,13 +116,14 @@ func isRepeatedID(problem *tree.Error) bool {
 }
 
 // linkedNameMessage words the problem of one name of a node file the walk found under two names,
-// one file, the node id, whose other name is other: a move between roots of the tree stopped
-// between its link and its removal leaves it so, and removing the name in the wrong root ends the
-// move.
-func linkedNameMessage(id string, other string) string {
-	return fmt.Sprintf("%v id %q: the same file as %s, under a second name, as a move between roots "+
-		"stopped after its link leaves it; remove the name in the root its status does not belong in",
-		tree.ErrDuplicate, id, other)
+// one file, the node id, whose other name is other; noun names one node of the kind, "issue" or
+// "Note". A move stopped after its link (a close, reopen or mv, of an issue or a Note) leaves it
+// so, the two names in two roots or in one, and removing the name that is not at the node's own
+// path ends the move.
+func linkedNameMessage(noun string, id string, other string) string {
+	return fmt.Sprintf("%v id %q: the same file as %s, under a second name, as a move stopped after "+
+		"its link leaves it; remove the name that is not at the %s's own path",
+		tree.ErrDuplicate, id, other, noun)
 }
 
 // kindCode is the Problem code of a problem of kind: a repeated alias is a duplicate, and every

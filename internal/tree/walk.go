@@ -53,17 +53,17 @@ func (diskFS) ReadDir(dir string) ([]fs.DirEntry, error) {
 // back unchanged, with no nodes and no problems. A child directory gone since its parent was read
 // walks as empty. The same id in two roots is no problem of the walk: Load reports it. A node file
 // that is the same file as an earlier node file of its id, by their Lstats, and holds the same
-// bytes, read with the guarded reader, is left out without a problem: a move between roots links
-// the file at its new path before it removes the old one, and a walk in that instant lists the one
-// file under both names. Load's Tree names such files in LinkedCopies. Once every root's copy of a
-// directory is listed, the copies in every root but the last are listed again: a node file that
-// appeared in one meanwhile makes the walk start over, once, since a move from a later root into
-// an earlier one (a reopen) can land between their listings and so be in neither. An earlier
-// root's copy that did not exist when its parent was listed, under a directory a later root
-// holds, is listed then too, so a reopen that creates the directory in the earlier root, at one
-// level or several, makes the walk start over as well. Each directory's node files are stat'ed
-// on a few goroutines at once before the walk takes them in order, so the nodes, the problems and
-// the error are those of statting them one at a time.
+// bytes, read with the guarded reader, is left out without a problem: a move, between roots or
+// within one, links the file at its new path before it removes the old one, and a walk in that
+// instant lists the one file under both names. Load's Tree names such files in LinkedCopies. Once
+// every root's copy of a directory is listed, the copies in every root but the last are listed
+// again: a node file that appeared in one meanwhile makes the walk start over, once, since a move
+// from a later root into an earlier one (a reopen) can land between their listings and so be in
+// neither. An earlier root's copy that did not exist when its parent was listed, under a directory
+// a later root holds, is listed then too, so a reopen that creates the directory in the earlier
+// root, at one level or several, makes the walk start over as well. Each directory's node files are
+// stat'ed on a few goroutines at once before the walk takes them in order, so the nodes, the
+// problems and the error are those of statting them one at a time.
 func Walk(roots []string) ([]Node, Errors, error) {
 	walker, err := walkTree(diskFS{}, roots)
 	if err != nil {
@@ -109,9 +109,9 @@ func walkRoots(fsys nodefile.FS, present []rootDir) (*treeWalker, error) {
 // dropLinkedCopies leaves out of the walk every node file that is the same file as an earlier node
 // file of its id, by their Lstats through the walk's FS and by their bytes, recording each in
 // linkedCopies: one file listed under two names, the old and the new, while
-// nodefile.MoveFileExclusive moves it between roots. Comparing the bytes too keeps two distinct
-// files apart on a file system that gives no file a unique id. The earliest in walk order stays. A
-// file whose Lstat or read fails is compared with none and stays.
+// nodefile.MoveFileExclusive moves it, between roots or within one. Comparing the bytes too keeps
+// two distinct files apart on a file system that gives no file a unique id. The earliest in walk
+// order stays. A file whose Lstat or read fails is compared with none and stays.
 func (w *treeWalker) dropLinkedCopies() {
 	filesOf := map[string][]int{}
 	for i, node := range w.nodes {

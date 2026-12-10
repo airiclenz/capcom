@@ -61,7 +61,11 @@ internal/tree/export_test.go — SetReadDir; store/bench_test.go — BenchmarkSc
 **Closes:** walk-reopen-new-dir
 **Commit:** `fix(tree): start the walk over when a reopen creates the directory in an earlier root`
 
-## 2. Pin the concurrent-move fix's untested paths and word the linked pair for one root
+## 2. Pin the concurrent-move fix's untested paths and word the linked pair for one root — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the CHANGELOG text above REPLACES the existing Unreleased line that begins "On a format 7 store, a command no longer fails when another session closes" (only "the hint to remove the name in the wrong folder" changes); it is not a new entry.
+NOTES (2026-12-10): linkedNameMessage takes the kind's noun, so the hint reads "the issue's own path" for issues (the plan's text) and "the Note's own path" for a Note pair, which check words with the same function.
+NOTES (2026-12-10): internal/cli/check_test.go listed in Files needed no change: no CLI test pins the old hint; the existing check test asserts only "the same file as".
 
 **What:**
 **Goal:** reverting `removal.rewritten = append(..., rewrite.Path)` in `planNodeRemoval` (`internal/nodestore/refs.go`) to the pre-move path fails a nodestore test; `TestLoad_TwoRoots_FileGoneFromTheOldRootBeforeItsRead_IsFoundInTheNewRoot` fails with `load`'s second `loadOnce` removed; every comment and message about a linked copy holds for two names within one root.

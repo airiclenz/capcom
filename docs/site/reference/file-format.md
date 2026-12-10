@@ -111,7 +111,8 @@ issue whose file another session moves or removes while a command reads the stor
 once at its new place, or else left out with the issues below it. A move that stopped between its
 link and its remove leaves both names behind: `capcom check` reports each name as a `duplicate id`
 problem (`duplicate id "<id>": the same file as <other>, under a second name, ...`) and moves
-neither. Remove the name in the root the issue's status does not belong in.
+neither. Remove the name that is not at the issue's own path: the one in the root its status does
+not place it in, or, after a stopped `capcom mv`, the name it had before.
 
 One such case check does resolve, while the merge is still in progress. A close on one branch and an
 edit of the same issue on the other leave it in both roots when git does not pair the close's move

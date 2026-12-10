@@ -291,7 +291,8 @@ A move links the file into its new directory, then removes the old name. A comma
 store while another session closes, reopens or removes an Issue does not fail: a file that went
 away while it read is read again once, or else left out. A move that stopped between its two
 steps leaves one file under both names; `capcom check` reports it as `duplicate id "<id>": the same file as <other>, under a second name`,
-moves neither, and asks you to remove the name in the directory its status does not belong in.
+moves neither, and asks you to remove the name that is not at the Issue's own path: the one in the
+directory its status does not place it in, or, after a stopped `capcom mv`, the name it had before.
 
 This holds from store format 7 on, so in every store `capcom init` creates. A store at
 format 6 or below keeps every Issue under `.capcom/issues/`; `capcom upgrade` raises it to format 7

@@ -1215,8 +1215,8 @@ func TestHeal_MisplacedIssues_MovesEachToTheRootItBelongsIn(t *testing.T) {
 	}
 }
 
-// linkFile gives the file from, below root, the second name to, as a move between roots does
-// before it removes the old name, skipping the test where the file system has no hard links.
+// linkFile gives the file from, below root, the second name to, as a move, in two roots or in one,
+// does before it removes the old name, skipping the test where the file system has no hard links.
 func linkFile(t *testing.T, root string, from string, to string) {
 	t.Helper()
 	target := filepath.Join(root, filepath.FromSlash(to))
@@ -1263,6 +1263,26 @@ func TestHealAndRun_MoveStoppedAfterItsLink_MovesNothingAndReportsBothNames(t *t
 			assertFile(t, root, test.from, true)
 			assertFile(t, root, test.to, true)
 		})
+	}
+}
+
+func TestRun_MoveStoppedAfterItsLinkInOneRoot_TellsToRemoveTheNameNotAtTheIssuesOwnPath(t *testing.T) {
+	root := newRepo(t)
+	writeFiles(t, root, map[string]string{issues + "epic.md": issueFile(""), issues + "task.md": issueFile("")})
+	linkFile(t, root, issues+"task.md", issues+"epic/task.md")
+
+	problems := runCheck(t, root)
+
+	want := []string{issues + "epic/task.md:0:duplicate", issues + "task.md:0:duplicate"}
+	if got := locations(t, problems); !reflect.DeepEqual(got, want) {
+		t.Fatalf("problems = %v, want %v", got, want)
+	}
+	for i, other := range []string{issues + "task.md", issues + "epic/task.md"} {
+		wantMessage := `duplicate id "task": the same file as ` + other + ", under a second name, " +
+			"as a move stopped after its link leaves it; remove the name that is not at the issue's own path"
+		if problems[i].Message != wantMessage {
+			t.Errorf("message = %q, want %q", problems[i].Message, wantMessage)
+		}
 	}
 }
 
