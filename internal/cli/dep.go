@@ -117,9 +117,10 @@ func (a *app) newDepRmCommand() *cobra.Command {
 	})
 }
 
-// depWritten types the outcome of ops.AddDep or ops.RemoveDep for dep add or dep rm: a refusal of
-// reflist's, whether of the argument or of the edit, is typed by refusalFailure with words at the
-// dependent's file, and every other outcome as written types it.
+// depWritten types the outcome of ops.AddDep or ops.RemoveDep for dep add or dep rm, and of
+// ops.AddRelated or ops.RemoveRelated for related add or related rm: a refusal of reflist's,
+// whether of the argument or of the edit, is typed by refusalFailure with words at the file of the
+// Issue written names, and every other outcome as written types it.
 func (a *app) depWritten(written nodestore.Written, err error, words refusalWords) (nodestore.Written, error) {
 	var refusal *reflist.Refusal
 	if errors.As(err, &refusal) {

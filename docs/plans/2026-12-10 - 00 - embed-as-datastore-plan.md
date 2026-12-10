@@ -117,7 +117,12 @@ internal/batch/run.go — AppendLog op; internal/stage/staged_test.go — the st
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/ops ./internal/batch ./internal/cli ./internal/ui ./internal/stage`
 **Commit:** `feat(ops): let a write name its author`
 
-## 4. Move related-link writes into ops
+## 4. Move related-link writes into ops — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): consequential edit — internal/cli/dep.go: made necessary by related add/rm now typing their result through depWritten (its doc comment named dep add and dep rm only)
+NOTES (2026-12-10): consequential edit — internal/index/depgraph.go: made necessary by related add/rm no longer reading EntryGraph (its doc comment listed related among its readers)
+NOTES (2026-12-10): AddRelated also re-checks the file in the edit before appending, as AddDep does, so a stale Catalog cannot write a duplicate entry; with a fresh index the outcome is unchanged.
+NOTES (2026-12-10): RemoveRelated returns a link neither issue holds as a bare NotFound *reflist.Refusal (Holder = other issue, ID = first) beside the first issue's located Written, and an edit-time drop as a *ChangeError at the holder; the CLI's relatedRmWritten words the two pinned not-found messages from these, re-resolving args[0] through the index only on the edit-time path, where the holder may be the other issue.
 
 **What:**
 **Goal:** `internal/ops` has `AddRelated` and `RemoveRelated` (ref, ifMatch, other ref → `nodestore.Written`); `capcom related add/rm` call them and behave byte-for-byte as before.

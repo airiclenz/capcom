@@ -3,8 +3,9 @@ package index
 import "github.com/airiclenz/capcom/internal/issue"
 
 // EntryGraph is the Dependency graph of every usable indexed issue, Closed ones included, with
-// each issue's index entry by id and in tree order. It is what dep graph, dep list, related and
-// context read; dep add and dep rm decide their edits on the graph of ops.DepGraph instead.
+// each issue's index entry by id and in tree order. It is what dep graph, dep list and context
+// read; dep add, dep rm, related add and related rm decide their edits on the graph of ops.DepGraph
+// instead.
 type EntryGraph struct {
 	graph   issue.DepGraph
 	entries map[string]Entry

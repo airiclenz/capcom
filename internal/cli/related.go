@@ -1,13 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/spf13/cobra"
 
-	"github.com/airiclenz/capcom/internal/index"
-	"github.com/airiclenz/capcom/internal/issue"
+	"github.com/airiclenz/capcom/internal/nodestore"
 	"github.com/airiclenz/capcom/internal/ops"
 	"github.com/airiclenz/capcom/internal/reflist"
 )
@@ -74,27 +73,8 @@ func (a *app) newRelatedAddCommand() *cobra.Command {
 		ValidArgsFunction: completeIssueIDs(2),
 		Annotations:       map[string]string{annotationIndex: indexRefresh},
 		RunE: runE(func(cmd *cobra.Command, args []string) error {
-			holder, err := a.resolveIssue(args[0])
-			if err != nil {
-				return err
-			}
-			graph, err := a.issueIndex.EntryGraph()
-			if err != nil {
-				return err
-			}
-			addition, err := a.ops().ReferenceList(graph.DepGraph(), holder.ID, holder.Related).Add(args[1])
-			if err != nil {
-				return a.refusalFailure(err, issueIDs, holder.Path, refusalWords{self: relatedSelfFormat})
-			}
-			isLinked := addition.IsPresent ||
-				slices.ContainsFunc(graph.Entry(addition.ID).Related, graph.Names(holder.ID))
-			written, err := a.editIssue(holder.ID, ifMatch, func(target issue.Issue) (issue.Issue, error) {
-				if isLinked {
-					return target, nil
-				}
-				target.Related = append(slices.Clone(target.Related), addition.ID)
-				return target, nil
-			})
+			written, err := a.ops().AddRelated(args[0], ifMatch, args[1])
+			written, err = a.depWritten(written, err, refusalWords{self: relatedSelfFormat})
 			if err != nil {
 				return err
 			}
@@ -121,30 +101,8 @@ func (a *app) newRelatedRmCommand() *cobra.Command {
 		ValidArgsFunction: completeIssueIDs(2),
 		Annotations:       map[string]string{annotationIndex: indexRefresh},
 		RunE: runE(func(cmd *cobra.Command, args []string) error {
-			first, err := a.resolveIssue(args[0])
-			if err != nil {
-				return err
-			}
-			graph, err := a.issueIndex.EntryGraph()
-			if err != nil {
-				return err
-			}
-			holder, removal, err := a.linkHolder(graph, first, args[1])
-			if err != nil {
-				return err
-			}
-			notRelated := refusalWords{
-				notFound:     fmt.Sprintf("%s is not related to %s", first.ID, args[1]),
-				notFoundHint: relatedListHint(first.ID),
-			}
-			written, err := a.editIssue(holder.ID, ifMatch, func(target issue.Issue) (issue.Issue, error) {
-				dropped, err := removal.Drop(target.Related)
-				if err != nil {
-					return issue.Issue{}, a.refusalFailure(err, issueIDs, "", notRelated)
-				}
-				target.Related = ops.WithoutEntries(target.Related, dropped)
-				return target, nil
-			})
+			written, err := a.ops().RemoveRelated(args[0], ifMatch, args[1])
+			written, err = a.relatedRmWritten(written, err, args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -161,29 +119,36 @@ func relatedListHint(id string) string {
 	return "capcom show " + id
 }
 
-// linkHolder finds the issue holding the link between first and the issue arg names, and reflist's
-// removal of the link from it. first holds it when arg is matched by its text or one of first's
-// entries names that issue, else that issue holds it when one of its entries names first; neither
-// is not_found at first's file.
-func (a *app) linkHolder(graph index.EntryGraph, first index.Entry, arg string) (index.Entry, reflist.Removal, error) {
-	removal, err := a.ops().ReferenceList(graph.DepGraph(), first.ID, first.Related).Remove(arg)
-	if err != nil {
-		return index.Entry{}, reflist.Removal{}, a.refusalFailure(err, issueIDs, "", refusalWords{})
+// relatedRmWritten types the outcome of ops.RemoveRelated for related rm, whose arguments were
+// firstArg and otherArg, as depWritten does. A link neither issue holds is not_found at the first
+// issue's file, naming both issues; a removal that drops no entry of the holder's file is not_found
+// naming otherArg as given. Both hint at the issues the first one is related to.
+func (a *app) relatedRmWritten(
+	written nodestore.Written,
+	err error,
+	firstArg string,
+	otherArg string,
+) (nodestore.Written, error) {
+	var refusal *reflist.Refusal
+	if !errors.As(err, &refusal) || refusal.Reason != reflist.ReasonNotFound || refusal.Err != nil {
+		return a.depWritten(written, err, refusalWords{})
 	}
-	if _, err := removal.Drop(first.Related); removal.ID == "" || err == nil {
-		return first, removal, nil
+	var change *ops.ChangeError
+	if !errors.As(err, &change) {
+		// Neither issue holds the link: written is the first issue and the refusal's holder the other.
+		return a.depWritten(written, err, refusalWords{
+			notFound:     fmt.Sprintf("%s and %s are not related", written.ID, refusal.Holder),
+			notFoundHint: relatedListHint(written.ID),
+		})
 	}
-	other := graph.Entry(removal.ID)
-	reverse, err := a.ops().ReferenceList(graph.DepGraph(), other.ID, other.Related).Remove(first.ID)
-	if err != nil {
-		return index.Entry{}, reflist.Removal{}, a.refusalFailure(err, issueIDs, "", refusalWords{})
+	// written is the holder, which may be the other issue, so the index names the first one again;
+	// it resolved once already, and should it fail now the holder stands in for the wording only.
+	firstID := written.ID
+	if first, resolveErr := a.issueIndex.Resolve(firstArg); resolveErr == nil {
+		firstID = first.ID
 	}
-	if _, err := reverse.Drop(other.Related); err != nil {
-		notRelated := refusalWords{
-			notFound:     fmt.Sprintf("%s and %s are not related", first.ID, removal.ID),
-			notFoundHint: relatedListHint(first.ID),
-		}
-		return index.Entry{}, reflist.Removal{}, a.refusalFailure(err, issueIDs, first.Path, notRelated)
-	}
-	return other, reverse, nil
+	return a.depWritten(written, err, refusalWords{
+		notFound:     fmt.Sprintf("%s is not related to %s", firstID, otherArg),
+		notFoundHint: relatedListHint(firstID),
+	})
 }
