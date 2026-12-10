@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/airiclenz/capcom/internal/config"
+	"github.com/airiclenz/capcom/internal/diagnose"
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/nodestore"
 	"github.com/airiclenz/capcom/internal/reflist"
@@ -203,6 +205,20 @@ func readNote(t *testing.T, s *store.Store, path string) string {
 	return string(data)
 }
 
+// initGitRepo makes root a git repository, with git run hermetically for the rest of the test: no
+// global or system config, and no repository found above root.
+func initGitRepo(t *testing.T, root string) {
+	t.Helper()
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(root))
+	command := exec.Command("git", "init", "-q")
+	command.Dir = root
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, output)
+	}
+}
+
 // noteWrite runs one Note write and returns the Effects of the write that landed.
 type noteWrite func(n *Notes) (nodestore.Effects, error)
 
@@ -320,6 +336,52 @@ func TestNotesAdd_MalformedRef_IsRefusedBeforeTheID(t *testing.T) {
 	}
 }
 
+func TestNotesAdd_RefInsideTheGitDir_FailsAndWritesNoNote(t *testing.T) {
+	n, s := newNotes(t, nil)
+
+	_, err := n.Add(NewNote{ID: "git-config", Title: "Git config", Refs: []string{".git/config#x"}})
+
+	var gitDir *GitDirRefError
+	if !errors.As(err, &gitDir) || gitDir.Ref != ".git/config#x" {
+		t.Fatalf("Add = %v, want a *GitDirRefError naming .git/config#x", err)
+	}
+	if _, err := os.Stat(filepath.Join(s.KnowledgeDir(), "git-config.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Stat of the Note file = %v, want it absent", err)
+	}
+}
+
+func TestNotesAdd_MissingAndIgnoredRefs_WritesTheNoteAndReportsBothUnresolved(t *testing.T) {
+	n, s := newNotes(t, nil)
+	initGitRepo(t, s.WorktreeRoot)
+	writeIssueFile(t, s.WorktreeRoot, ".gitignore", "*.log\n")
+	writeIssueFile(t, s.WorktreeRoot, "build.log", "built\n")
+
+	written, err := n.Add(NewNote{
+		ID:    "build-output",
+		Title: "Build output",
+		Refs:  []string{"docs/missing.md", "build.log"},
+	})
+
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if written.Path != ".capcom/knowledge/build-output.md" {
+		t.Errorf("written at %s, want .capcom/knowledge/build-output.md", written.Path)
+	}
+	want := []struct {
+		ref  string
+		code diagnose.Kind
+	}{{"docs/missing.md", diagnose.BrokenRef}, {"build.log", diagnose.UnsharedRef}}
+	if len(written.Unresolved) != len(want) {
+		t.Fatalf("Unresolved = %+v, want %d entries", written.Unresolved, len(want))
+	}
+	for i, finding := range written.Unresolved {
+		if finding.Ref != want[i].ref || finding.Code != want[i].code {
+			t.Errorf("Unresolved[%d] = %s %s, want %s %s", i, finding.Ref, finding.Code, want[i].ref, want[i].code)
+		}
+	}
+}
+
 func TestNotesUpdate_EveryField_WritesThemAndUnretireClearsTheMark(t *testing.T) {
 	n, s := newNotes(t, nil)
 	title := "Cutting a release"
@@ -378,6 +440,37 @@ func TestNotesUpdate_SuccessorEditOnAnUnknownNote_FailsNotFoundUnlocated(t *test
 
 	if !errors.Is(err, tree.ErrNotFound) || written.ID != "" {
 		t.Errorf("Update = %+v, %v; want an unlocated tree.ErrNotFound", written.Written, err)
+	}
+}
+
+func TestNotesUpdate_RefInsideTheGitDir_IsAChangeErrorAndLeavesTheFile(t *testing.T) {
+	n, s := newNotes(t, nil)
+
+	_, err := n.Update("release-steps", "", NoteUpdate{AddRefs: []string{".git/config#x"}})
+
+	var change *ChangeError
+	var gitDir *GitDirRefError
+	if !errors.As(err, &change) || !errors.As(err, &gitDir) || gitDir.Ref != ".git/config#x" {
+		t.Fatalf("Update = %v, want a *ChangeError wrapping a *GitDirRefError naming .git/config#x", err)
+	}
+	if got := readNote(t, s, "release-steps.md"); got != noteText("How a release is cut") {
+		t.Errorf("Note file changed:\n%s", got)
+	}
+}
+
+func TestNotesUpdate_AddAndRemoveTheSameUnresolvedRef_ReportsNothingUnresolved(t *testing.T) {
+	n, _ := newNotes(t, nil)
+
+	written, err := n.Update("release-steps", "", NoteUpdate{
+		AddRefs:    []string{"docs/missing.md"},
+		RemoveRefs: []string{"docs/missing.md"},
+	})
+
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if len(written.Unresolved) != 0 {
+		t.Errorf("Unresolved = %+v, want none", written.Unresolved)
 	}
 }
 
