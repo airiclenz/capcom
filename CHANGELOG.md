@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Listing the ready issues is faster on a large store: at 10,000 issues it takes about 180 ms on a Raspberry Pi 5, down from about 330 ms, since it reads only what the ready rules need of each issue and the full details of only the issues it can list.
 - Closing an issue is faster on a large store: at 10,000 issues it takes about 290 ms on a Raspberry Pi 5, down from about 1.3 s. The index no longer rewrites itself on the first read after a write when nothing changed, and after a write it updates only what the write changed.
 - Reads and writes through the store package and the CLI are faster on large stores. At 10,000 Issues on a Raspberry Pi 5, creating an Issue takes about 0.24 s instead of 2.1 s, closing one 0.28 s instead of 1.3 s, and listing the ready Issues 0.18 s instead of 0.48 s; show and search take 0.13 s and 0.19 s instead of 0.28 s and 0.34 s.
+- `--kv` output now writes control characters in a value (escape sequences, BEL, DEL, C1 controls and invalid UTF-8) as visible `\xHH` escapes, as text output does, in every record, `WARNING=` line and failure record with its hint lines; TAB stays as is and a line break still reads as a space. Before, a hostile title, ext value, plan, label, warning or error text reached the terminal raw and could clear the screen or set the window title. `--json` output is unchanged.
+- `capcom know mv --json` now reports `"agents": "refreshed"` in `data` when the move refreshed the capcom block of the block file, as its text output and `know rm --json` already did.
 
 ## [0.18.0] - 2026-12-09
 
