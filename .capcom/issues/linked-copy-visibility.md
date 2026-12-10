@@ -3,6 +3,7 @@ title: A move stopped after its link is reported only by check
 status: open
 type: task
 priority: 3
+plan: 2026-12-10 - 00 - concurrent-move-followups-plan
 created: 2026-12-09T20:30:08Z
 ---
 

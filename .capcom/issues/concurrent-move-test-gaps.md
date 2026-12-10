@@ -3,6 +3,7 @@ title: Pin the untested paths of the concurrent-move fix
 status: open
 type: task
 priority: 4
+plan: 2026-12-10 - 00 - concurrent-move-followups-plan
 created: 2026-12-09T20:30:08Z
 ---
 
