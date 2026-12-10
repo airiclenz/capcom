@@ -55,11 +55,11 @@ func (diskFS) ReadDir(dir string) ([]fs.DirEntry, error) {
 // that is the same file as an earlier node file of its id, by their Lstats, and holds the same
 // bytes, read with the guarded reader, is left out without a problem: a move, between roots or
 // within one, links the file at its new path before it removes the old one, and a walk in that
-// instant lists the one file under both names. Load's Tree names such files in LinkedCopies. Once
-// every root's copy of a directory is listed, the copies in every root but the last are listed
-// again: a node file that appeared in one meanwhile makes the walk start over, once, since a move
-// from a later root into an earlier one (a reopen) can land between their listings and so be in
-// neither. An earlier root's copy that did not exist when its parent was listed, under a directory
+// instant lists the one file under both names. WalkLinked returns such files, and Load's Tree names
+// them in LinkedCopies, for a caller that must not hide them. Once every root's copy of a directory
+// is listed, the copies in every root but the last are listed again: a node file that appeared in
+// one meanwhile makes the walk start over, once, since a move from a later root into an earlier one
+// (a reopen) can land between their listings and so be in neither. An earlier root's copy that did not exist when its parent was listed, under a directory
 // a later root holds, is listed then too, so a reopen that creates the directory in the earlier
 // root, at one level or several, makes the walk start over as well. Each directory's node files are
 // stat'ed on a few goroutines at once before the walk takes them in order, so the nodes, the
@@ -70,6 +70,17 @@ func Walk(roots []string) ([]Node, Errors, error) {
 		return nil, nil, err
 	}
 	return walker.nodes, walker.problems, nil
+}
+
+// WalkLinked walks the tree stored across roots as Walk does, and also returns the node files
+// the walk left out as a second name of a node file it kept, in walk order: what a Tree's
+// LinkedCopies holds after Load. A failed walk returns no linked copies either.
+func WalkLinked(roots []string) ([]Node, []LinkedCopy, Errors, error) {
+	walker, err := walkTree(diskFS{}, roots)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return walker.nodes, walker.linkedCopies, walker.problems, nil
 }
 
 // walkTree walks the tree stored across roots, reading through fsys, and returns the walker that

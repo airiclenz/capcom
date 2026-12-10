@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/diagnose"
@@ -153,5 +154,74 @@ func TestList_ClosedRootInUse_PutsAClosedIssueInTreeOrder(t *testing.T) {
 		if want := []string{"epic", "closed-task", "open-task", "later"}; !slices.Equal(ids, want) {
 			t.Errorf("%s: List ids = %v, want %v", name, ids, want)
 		}
+	}
+}
+
+// linkedPairWarning is the warning the index refresh gives about the issue file at path under a
+// second name, other.
+func linkedPairWarning(path, other string) string {
+	return path + ": the same file as " + other + ", under a second name, as a move stopped after its link " +
+		"leaves it; run capcom check"
+}
+
+func TestRefresh_ClosedRootInUse_MoveStoppedAfterItsLink_WarnsOnceTheChangeTimeIsFiveSecondsOld(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		offset   time.Duration
+		warnings []string
+	}{
+		{"a pair linked now, as a move under way leaves it", 0, nil},
+		{
+			"a pair linked ten seconds before the refresh", 10 * time.Second,
+			[]string{linkedPairWarning(".capcom/issues-closed/task.md", ".capcom/issues/task.md")},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			s := newClosedRootStore(t)
+			from := writeIssue(t, s, "task.md", issueText("Task", "open", ""))
+			if err := os.MkdirAll(s.IssuesClosedDir(), 0o755); err != nil {
+				t.Fatalf("MkdirAll: %v", err)
+			}
+			// A close killed between its link and its removal leaves the file under both names.
+			if err := os.Link(from, filepath.Join(s.IssuesClosedDir(), "task.md")); err != nil {
+				t.Skipf("no hard links here: %v", err)
+			}
+			x := openIndex(t, s, withClock(func() time.Time { return time.Now().Add(test.offset) }))
+
+			report := refresh(t, x)
+
+			if warnings := warningStrings(report); !slices.Equal(warnings, test.warnings) {
+				t.Errorf("warnings = %q, want %q", warnings, test.warnings)
+			}
+			if !isIndexed(t, x, "task") {
+				t.Error("task not indexed, want the file indexed once, under the name the walk kept")
+			}
+		})
+	}
+}
+
+func TestRefresh_NoteMoveStoppedAfterItsLink_GivesNoWarning(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeNote(t, s, "testing-rules.md", "---\ntitle: Testing rules\n---\nTests use real temp dirs.\n")
+	writeNote(t, s, "no-parallel-cli.md", "---\ntitle: No parallel CLI tests\n---\nrunCLI swaps globals.\n")
+	from := filepath.Join(s.KnowledgeDir(), "no-parallel-cli.md")
+	to := filepath.Join(s.KnowledgeDir(), "testing-rules", "no-parallel-cli.md")
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	// A know mv killed between its link and its removal leaves the Note under both names.
+	if err := os.Link(from, to); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+	x := openIndex(t, s, laterClock())
+
+	report := refresh(t, x)
+
+	if len(report.Warnings) != 0 {
+		t.Errorf("warnings = %q, want none: a Note's second name is not the index's to warn about", warningStrings(report))
 	}
 }

@@ -293,6 +293,9 @@ away while it read is read again once, or else left out. A move that stopped bet
 steps leaves one file under both names; `capcom check` reports it as `duplicate id "<id>": the same file as <other>, under a second name`,
 moves neither, and asks you to remove the name that is not at the Issue's own path: the one in the
 directory its status does not place it in, or, after a stopped `capcom mv`, the name it had before.
+Until then, every command that reads the index warns about the pair once the file has not changed
+for 5 seconds: `<path>: the same file as <other>, under a second name, as a move stopped after its
+link leaves it; run capcom check`.
 
 This holds from store format 7 on, so in every store `capcom init` creates. A store at
 format 6 or below keeps every Issue under `.capcom/issues/`; `capcom upgrade` raises it to format 7

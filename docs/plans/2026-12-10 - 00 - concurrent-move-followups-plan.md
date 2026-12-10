@@ -125,7 +125,14 @@ internal/cli/export.go — exportHTML; internal/cli/close.go — beforeCloseEdit
 **Closes:** export-moved-body
 **Commit:** `fix(export): read an issue moved during the export from its other root`
 
-## 5. The index refresh warns about a linked pair that outlived its move
+## 5. The index refresh warns about a linked pair that outlived its move — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): re-derived from the assumption that walkIssues walks the Issues only: walkStore (internal/index/refresh.go) calls it for the issue tree and the Knowledge tree alike, so walkIssues now returns the walk's linked copies and walkStore warns about them (warnLinkedPairs) for the issue tree only.
+NOTES (2026-12-10): consequential edit — internal/index/index_test.go: made necessary by walkIssues returning the linked copies (TestWalkIssues_StatWorkers_OneOrEight_FindTheSame's two calls take the new value as _).
+NOTES (2026-12-10): consequential edit — docs/site/concepts/issues.md: made necessary by the new warning, which the passage saying capcom check reports a stopped move now names.
+NOTES (2026-12-10): consequential edit — docs/site/reference/file-format.md: made necessary by the new warning, which the passage saying capcom check reports a stopped move now names.
+NOTES (2026-12-10): the CLI test asserts the warning on stdout, not stderr as the item's Tests line says: capcom renders index warnings as `warning: ` lines on stdout in text mode, as every other index warning.
+NOTES (2026-12-10): the 5 s threshold is the named constant linkedPairAge in internal/index/walk.go; the CLI test sleeps linkedPairWait (6 s) past it, adding about 6 s to the cli package's run. Added TestRefresh_NoteMoveStoppedAfterItsLink_GivesNoWarning to pin the Issues-only guard.
 
 **What:**
 **Goal:** every index refresh warns about each Issue file found under two names whose change time is ≥ 5 s old (or unknown), naming both paths: `<path>: the same file as <other>, under a second name, as a move stopped after its link leaves it; run capcom check`. A pair younger than 5 s gives no warning. Part of `linked-copy-visibility` (item 6 closes it).

@@ -434,7 +434,8 @@ func (t *Tree) LeftOut() []Node {
 
 // LinkedCopies returns the node files the walk left out as a second name of a node file it kept, in
 // walk order. Neither Nodes nor LeftOut holds them, and no problem names them: a reader sees the
-// node once, under the name kept. A caller that must not hide them, capcom check, reads them here.
+// node once, under the name kept. A caller that must not hide them reads them here, as capcom
+// check does, or from WalkLinked, as the index refresh does.
 func (t *Tree) LinkedCopies() []LinkedCopy {
 	return append([]LinkedCopy(nil), t.linkedCopies...)
 }

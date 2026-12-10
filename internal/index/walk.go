@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/airiclenz/capcom/internal/diagnose"
 	"github.com/airiclenz/capcom/internal/nodestore"
@@ -20,6 +21,11 @@ import (
 // lstat stats a node file the walk found, on several goroutines at once (statNodes). It is a
 // variable so a test can remove the file between the walk and its stat.
 var lstat = os.Lstat
+
+// linkedPairAge is how old the change time of a file under two names must be before the index
+// refresh warns about the pair (warnLinkedPairs): a move links the file at its new path before it
+// removes the old one, so a younger pair is most likely a move still under way.
+const linkedPairAge = 5 * time.Second
 
 // statWorkers is the most goroutines walkIssues stats the walked node files on at once; a test sets
 // it to 1 to stat them one at a time, in walk order.
@@ -39,16 +45,18 @@ var statWorkers = min(runtime.GOMAXPROCS(0), 8)
 // worktreeRoot.
 // It also returns the names the files the walk leaves out claim, as tree.ClaimOnlyFacts, the one
 // builder tree.Load claims through, finds them with content, the ContentFunc of the tree's kind,
-// over the walk problems, without their kind.
+// over the walk problems, without their kind, and the node files the walk left out as a second
+// name of a file it kept, as tree.WalkLinked gives them, for the caller to warn about
+// (warnLinkedPairs).
 func walkIssues(
 	worktreeRoot string,
 	roots []string,
 	content tree.ContentFunc,
 	r *refresher,
-) ([]foundFile, []claim, error) {
-	nodes, problems, err := tree.Walk(roots)
+) ([]foundFile, []claim, []tree.LinkedCopy, error) {
+	nodes, linked, problems, err := tree.WalkLinked(roots)
 	if err != nil {
-		return nil, nil, relativePathError(worktreeRoot, err)
+		return nil, nil, nil, relativePathError(worktreeRoot, err)
 	}
 	for _, problem := range problems {
 		// A walk reports only invalid ids, entries left out unread and orphan directories, each
@@ -70,7 +78,7 @@ func walkIssues(
 			continue
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", path, err)
+			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
 		}
 		ctime, identity := changeStamp(node.Path, info)
 		found = append(found, foundFile{
@@ -88,7 +96,34 @@ func walkIssues(
 	if !slices.IsSortedFunc(found, byPath) {
 		slices.SortFunc(found, byPath)
 	}
-	return found, claims, nil
+	return found, claims, linked, nil
+}
+
+// warnLinkedPairs warns through r, as a duplicate, about each of linked, a node file the walk left
+// out as a second name of a file it kept, naming both paths relative to worktreeRoot, once the
+// file's change time is linkedPairAge before the refresh start or more, or unknown (changeStamp
+// gives 0): a move stopped after its link left it, and capcom check reports it. A younger pair is
+// most likely a move still under way, and a copy gone before its stat a move that finished: neither
+// is warned about. Any other stat failure leaves the age unknown.
+func warnLinkedPairs(worktreeRoot string, linked []tree.LinkedCopy, r *refresher) {
+	for _, pair := range linked {
+		var ctime int64
+		info, err := lstat(pair.Node.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			ctime, _ = changeStamp(pair.Node.Path, info)
+		}
+		if ctime != 0 && r.refreshed-ctime < linkedPairAge.Nanoseconds() {
+			continue
+		}
+		path, _ := store.RelativePath(worktreeRoot, pair.Node.Path)
+		other, _ := store.RelativePath(worktreeRoot, pair.Of)
+		r.warn(diagnose.Duplicate, path, 0, fmt.Sprintf(
+			"the same file as %s, under a second name, as a move stopped after its link leaves it; "+
+				"run capcom check", other))
+	}
 }
 
 // relativeBelow returns path relative to worktreeRoot with forward slashes, as store.RelativePath

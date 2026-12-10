@@ -112,7 +112,10 @@ once at its new place, or else left out with the issues below it. A move that st
 link and its remove leaves both names behind: `capcom check` reports each name as a `duplicate id`
 problem (`duplicate id "<id>": the same file as <other>, under a second name, ...`) and moves
 neither. Remove the name that is not at the issue's own path: the one in the root its status does
-not place it in, or, after a stopped `capcom mv`, the name it had before.
+not place it in, or, after a stopped `capcom mv`, the name it had before. Until then, every command
+that reads the index warns about the pair once the file's change time is 5 seconds old (`<path>: the
+same file as <other>, under a second name, as a move stopped after its link leaves it; run capcom
+check`); a younger pair is taken for a move still under way.
 
 One such case check does resolve, while the merge is still in progress. A close on one branch and an
 edit of the same issue on the other leave it in both roots when git does not pair the close's move

@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/airiclenz/capcom/internal/config"
 )
@@ -627,6 +628,32 @@ func TestCheck_ClosedRootInUse_MoveStoppedAfterItsLink_ReportsBothNamesAndMovesN
 				}
 			}
 		})
+	}
+}
+
+// linkedPairWait is how long TestList_ClosedRootInUse_MoveStoppedAfterItsLink_Warns waits after it
+// links a pair: past the five seconds after which the index refresh warns about one.
+const linkedPairWait = 6 * time.Second
+
+func TestList_ClosedRootInUse_MoveStoppedAfterItsLink_Warns(t *testing.T) {
+	root := newClosedRootStore(t, map[string]string{"task.md": readIssue("Task", "open", "", "")}, nil)
+	from := filepath.Join(root, ".capcom", "issues", "task.md")
+	to := filepath.Join(root, ".capcom", "issues-closed", "task.md")
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A close killed between its link and its removal leaves the file under both names.
+	if err := os.Link(from, to); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+	time.Sleep(linkedPairWait)
+
+	stdout, _, exitCode := runCLI(t, root, "list")
+
+	want := "warning: .capcom/issues-closed/task.md: the same file as .capcom/issues/task.md, under a second " +
+		"name, as a move stopped after its link leaves it; run capcom check"
+	if exitCode != ExitOK || strings.Count(stdout, want) != 1 || !strings.Contains(stdout, "task  open  P2  Task") {
+		t.Errorf("list = %d, stdout:\n%s\nwant 0, the warning %q once and the task listed", exitCode, stdout, want)
 	}
 }
 

@@ -202,6 +202,31 @@ func TestWalk_TwoRoots_OneFileLinkedIntoBoth_IsListedOnceAndNoDuplicate(t *testi
 	}
 }
 
+func TestWalkLinked_TwoRoots_OneFileLinkedIntoBoth_ReturnsTheSecondName(t *testing.T) {
+	t.Parallel()
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "login-flow.md", "search.md")
+	oldPath := filepath.Join(openRoot, "login-flow.md")
+	newPath := filepath.Join(closedRoot, "login-flow.md")
+	if err := os.MkdirAll(closedRoot, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	// A move between roots links the file at its new path before it removes the old one.
+	if err := os.Link(oldPath, newPath); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+
+	nodes, linked, problems, err := tree.WalkLinked([]string{openRoot, closedRoot})
+
+	if err != nil || problems != nil || len(nodes) != 2 {
+		t.Fatalf("WalkLinked = %v, %v, %v; want the two nodes and no problem", nodes, problems, err)
+	}
+	if len(linked) != 1 || linked[0].Node.Path != newPath || linked[0].Node.ID != "login-flow" ||
+		linked[0].Of != oldPath {
+		t.Errorf("linked copies = %+v, want %s, a second name of %s", linked, newPath, oldPath)
+	}
+}
+
 func TestLoad_TwoRoots_FileMovedBetweenTheWalkAndItsRead_IsFoundWhereItWent(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

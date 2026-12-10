@@ -1376,9 +1376,9 @@ func TestWalkIssues_StatWorkers_OneOrEight_FindTheSame(t *testing.T) {
 	t.Cleanup(func() { statWorkers = original })
 
 	statWorkers = 1
-	oneFound, oneClaims, oneErr := walkIssues(s.WorktreeRoot, s.IssueRoots(), nil, &refresher{})
+	oneFound, oneClaims, _, oneErr := walkIssues(s.WorktreeRoot, s.IssueRoots(), nil, &refresher{})
 	statWorkers = 8
-	found, claims, err := walkIssues(s.WorktreeRoot, s.IssueRoots(), nil, &refresher{})
+	found, claims, _, err := walkIssues(s.WorktreeRoot, s.IssueRoots(), nil, &refresher{})
 
 	if err != nil || oneErr != nil {
 		t.Fatalf("walkIssues = %v, one worker %v; want no error", err, oneErr)

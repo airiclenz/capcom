@@ -328,7 +328,9 @@ func (x *Index) recordReport(report Report, r *refresher) Report {
 
 // walkStore lists the node files of the issue tree, across every root it is stored in, and then of
 // the Knowledge tree, each in path order and marked with its kind, and keeps on r the claims of the files each walk leaves out,
-// marked with the same kind.
+// marked with the same kind. It warns through r about each Issue file the walk found under a second
+// name (warnLinkedPairs); a Note's second name, left by a stopped capcom know mv, is not warned
+// about.
 func walkStore(s *store.Store, r *refresher) ([]foundFile, error) {
 	trees := []struct {
 		roots   []string
@@ -340,9 +342,12 @@ func walkStore(s *store.Store, r *refresher) ([]foundFile, error) {
 	}
 	var found []foundFile
 	for _, current := range trees {
-		files, claims, err := walkIssues(s.WorktreeRoot, current.roots, current.content, r)
+		files, claims, linked, err := walkIssues(s.WorktreeRoot, current.roots, current.content, r)
 		if err != nil {
 			return nil, err
+		}
+		if current.kind == kindIssue {
+			warnLinkedPairs(s.WorktreeRoot, linked, r)
 		}
 		for i := range files {
 			files[i].kind = current.kind
