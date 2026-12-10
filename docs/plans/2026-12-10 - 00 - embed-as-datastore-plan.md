@@ -173,7 +173,7 @@ internal/cli/create.go — newIssue (lazy Body precedent)
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/ops ./internal/cli`
 **Commit:** `refactor(ops): move Note writes into ops`
 
-## 7. gitx can isolate git from location variables
+## 7. gitx can isolate git from location variables — ✅ DONE (2026-12-10)
 
 **What:**
 **Goal:** after `gitx.IsolateLocation()` is called, every git subprocess the process starts runs without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES` and `GIT_NAMESPACE`; without the call the environment passes as today.

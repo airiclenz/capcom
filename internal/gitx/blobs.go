@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -75,7 +74,7 @@ func readBatch(
 	args := []string{"cat-file", "--batch"}
 	command := exec.Command(gitProgram, args...)
 	command.Dir = dir
-	command.Env = append(os.Environ(), optionalLocksOff)
+	command.Env = commandEnvironment()
 	var stderr strings.Builder
 	command.Stderr = &stderr
 	input, err := command.StdinPipe()

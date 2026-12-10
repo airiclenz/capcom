@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 const (
@@ -25,6 +27,22 @@ const (
 	userNameKey        = "user.name"
 	userVariable       = "USER"
 )
+
+// locationVariables are the environment variables that point git at a repository other than the one
+// its working directory belongs to; IsolateLocation drops them from every git command.
+var locationVariables = []string{
+	"GIT_DIR",
+	"GIT_WORK_TREE",
+	"GIT_INDEX_FILE",
+	"GIT_COMMON_DIR",
+	"GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	"GIT_NAMESPACE",
+}
+
+// isLocationIsolated records that IsolateLocation was called; each git command reads it as it
+// starts.
+var isLocationIsolated atomic.Bool
 
 // ErrNoAuthor reports that no author name is configured anywhere AuthorName looks.
 var ErrNoAuthor = errors.New("no author name: set GIT_AUTHOR_NAME, git config user.name or USER")
@@ -105,7 +123,7 @@ func run(dir string, args ...string) (string, error) {
 func runWithInput(dir string, input []byte, args ...string) (string, error) {
 	command := exec.Command(gitProgram, args...)
 	command.Dir = dir
-	command.Env = append(os.Environ(), optionalLocksOff)
+	command.Env = commandEnvironment()
 	if input != nil {
 		command.Stdin = bytes.NewReader(input)
 	}
@@ -121,6 +139,35 @@ func runWithInput(dir string, input []byte, args ...string) (string, error) {
 		return "", fmt.Errorf("run git %s: %w", strings.Join(args, " "), err)
 	}
 	return stdout.String(), nil
+}
+
+// IsolateLocation makes every git command the process starts from now on run without git's
+// location variables (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_COMMON_DIR, GIT_OBJECT_DIRECTORY,
+// GIT_ALTERNATE_OBJECT_DIRECTORIES and GIT_NAMESPACE), so git finds the repository from the
+// directory it runs in and never from variables the hosting process inherited. It cannot be
+// undone, is safe to call from many goroutines and more than once, and changes no variable of the
+// process itself. Until it is called, git runs with the process's environment as is.
+func IsolateLocation() {
+	isLocationIsolated.Store(true)
+}
+
+// commandEnvironment returns the environment a git command runs with: the process's own plus
+// GIT_OPTIONAL_LOCKS=0, without the location variables once IsolateLocation was called.
+func commandEnvironment() []string {
+	environment := os.Environ()
+	if isLocationIsolated.Load() {
+		environment = slices.DeleteFunc(environment, isLocationVariable)
+	}
+	return append(environment, optionalLocksOff)
+}
+
+// isLocationVariable reports whether a NAME=value environment entry sets a location variable. The
+// name compares without case because Windows variable names ignore case.
+func isLocationVariable(entry string) bool {
+	name, _, _ := strings.Cut(entry, "=")
+	return slices.ContainsFunc(locationVariables, func(variable string) bool {
+		return strings.EqualFold(name, variable)
+	})
 }
 
 // AuthorName returns the name a capcom write records as its author: the first non-empty of the

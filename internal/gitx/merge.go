@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 )
@@ -33,7 +32,7 @@ func MergeFile(basePath, oursPath, theirsPath string, labels MergeLabels) ([]byt
 		oursPath, basePath, theirsPath,
 	}
 	command := exec.Command(gitProgram, args...)
-	command.Env = append(os.Environ(), optionalLocksOff)
+	command.Env = commandEnvironment()
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
 	command.Stderr = &stderr

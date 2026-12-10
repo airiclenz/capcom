@@ -99,6 +99,43 @@ func TestDiscover_OutsideRepository_FailsNotWorkTree(t *testing.T) {
 	}
 }
 
+// Under GIT_DIR, --show-toplevel prints the working directory either way, so the test tells the
+// repositories apart by their git directories.
+func TestDiscover_GitDirSet_IsolateLocationDecidesWhichRepository(t *testing.T) {
+	tests := []struct {
+		name           string
+		isIsolated     bool
+		wantsOwnGitDir bool
+	}{
+		{name: "without isolation git follows GIT_DIR", isIsolated: false, wantsOwnGitDir: false},
+		{name: "with isolation git finds the directory's own repository", isIsolated: true, wantsOwnGitDir: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			other := newRepo(t)
+			root := newRepo(t)
+			t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+			t.Cleanup(func() { isLocationIsolated.Store(false) })
+			if tt.isIsolated {
+				IsolateLocation()
+			}
+
+			paths, err := Discover(root)
+
+			if err != nil {
+				t.Fatalf("Discover: %v", err)
+			}
+			want := filepath.Join(other, ".git")
+			if tt.wantsOwnGitDir {
+				want = filepath.Join(root, ".git")
+			}
+			if paths.GitDir != want {
+				t.Errorf("GitDir = %s, want %s", paths.GitDir, want)
+			}
+		})
+	}
+}
+
 func TestRun_FailingCommand_ReturnsGitStderr(t *testing.T) {
 	root := newRepo(t)
 
