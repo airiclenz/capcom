@@ -136,32 +136,24 @@ func ReadyHidden(x *index.Index, cfg config.Config, options ReadyOptions) (Hidde
 // every one the label and plan filters of options keep, whatever its verdict and whether or not it
 // is hidden; a Ready item carries what it unblocks. The rules judge every issue, Closed ones and
 // those the filters leave out included, so a filter never changes a verdict; it also returns that
-// Judgement. It fails only when the index cannot be read.
+// Judgement. The rules read every issue's Node, and only the todo issues the label filters select
+// are read in full, all from one read snapshot. It fails only when the index cannot be read.
 func judgeFiltered(x *index.Index, cfg config.Config, options ReadyOptions) ([]ReadyItem, Judgement, error) {
-	entries, err := x.List(index.Filter{IsClosedIncluded: true})
+	nodes, selected, err := x.IssueNodesAndList(options.filter())
 	if err != nil {
 		return nil, Judgement{}, err
 	}
-	selectedIDs, err := x.ListIDs(options.filter())
-	if err != nil {
-		return nil, Judgement{}, err
-	}
-	selected := make(map[string]bool, len(selectedIDs))
-	for _, id := range selectedIDs {
-		selected[id] = true
-	}
-
-	nodes := index.Nodes(entries)
-	byID := make(map[string]index.Entry, len(entries))
-	for _, entry := range entries {
+	byID := make(map[string]index.Entry, len(selected))
+	for _, entry := range selected {
 		byID[entry.ID] = entry
 	}
+
 	judgement := Judgement{Verdicts: issue.Ready(nodes, cfg), Deps: issue.NewDepGraph(nodes)}
 	unblocks := unblocksByCloser(judgement.Verdicts, judgement.Deps)
 	var candidates []ReadyItem
 	for _, verdict := range judgement.Verdicts {
-		entry := byID[verdict.ID]
-		if !selected[verdict.ID] || !options.keepsPlan(cfg, entry) {
+		entry, isSelected := byID[verdict.ID]
+		if !isSelected || !options.keepsPlan(cfg, entry) {
 			continue
 		}
 		item := ReadyItem{Entry: entry, Readiness: verdict}
@@ -218,11 +210,12 @@ func soleCloser(verdict issue.Readiness, graph issue.DepGraph) (string, bool) {
 	return closer, closer != ""
 }
 
-// filter is the index filter for the label options. It includes Closed issues so that only the
-// ready rules decide which categories a list holds. The plan option is not the index's: whether a
-// plan resolves to a file is known only on disk (keepsPlan).
+// filter is the index filter for the label options over the issues in the todo category, the only
+// ones the ready rules give a verdict, so no other issue is read in full. The plan option is not
+// the index's: whether a plan resolves to a file is known only on disk (keepsPlan).
 func (o ReadyOptions) filter() index.Filter {
 	return index.Filter{
+		Categories:       []config.Category{config.CategoryTodo},
 		Labels:           o.Labels,
 		NoLabels:         o.NoLabels,
 		IsClosedIncluded: true,

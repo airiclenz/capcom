@@ -466,3 +466,96 @@ func TestReadyHidden_IndexClosed_Fails(t *testing.T) {
 		t.Errorf("ReadyHidden = %+v, %v; want an error", got, err)
 	}
 }
+
+// judgedFromEveryEntry is what judgeFiltered returns for options, judged as it judged before it
+// read narrow nodes: from every usable issue of x read in full, keeping the ids the label filters
+// select from a second read.
+func judgedFromEveryEntry(t *testing.T, x *index.Index, cfg config.Config, options ReadyOptions) ([]ReadyItem, Judgement) {
+	t.Helper()
+	entries, err := x.List(index.Filter{IsClosedIncluded: true})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	selectedIDs, err := x.ListIDs(index.Filter{Labels: options.Labels, NoLabels: options.NoLabels, IsClosedIncluded: true})
+	if err != nil {
+		t.Fatalf("ListIDs: %v", err)
+	}
+	byID := make(map[string]index.Entry, len(entries))
+	for _, entry := range entries {
+		byID[entry.ID] = entry
+	}
+	nodes := index.Nodes(entries)
+	judgement := Judgement{Verdicts: issue.Ready(nodes, cfg), Deps: issue.NewDepGraph(nodes)}
+	unblocks := unblocksByCloser(judgement.Verdicts, judgement.Deps)
+	var candidates []ReadyItem
+	for _, verdict := range judgement.Verdicts {
+		entry := byID[verdict.ID]
+		if !slices.Contains(selectedIDs, verdict.ID) || !options.keepsPlan(cfg, entry) {
+			continue
+		}
+		item := ReadyItem{Entry: entry, Readiness: verdict}
+		if verdict.IsReady {
+			item.Unblocks = unblocks[verdict.ID]
+		}
+		candidates = append(candidates, item)
+	}
+	return candidates, judgement
+}
+
+// treeShapeFixture indexes a tree in a temp dir whose config hides hiddenLabel. In tree order, each
+// id ending in -task: abandoned (dropped), epic (standing, auth) with its child (todo, blocked by
+// missing, its dependency on old done through finished's alias), finished (done, alias old) with
+// its open child follow (Ready, ui, its dropped dependency on abandoned) and waiting (parked, ui).
+func treeShapeFixture(t *testing.T) (*index.Index, config.Config, string) {
+	t.Helper()
+	dropped := "closed: 2026-10-12T09:00:00Z\nreason: not needed\n"
+	return indexIssueFiles(t, map[string]string{
+		"abandoned-task.md":            readyIssue("dropped", 2, dropped),
+		"epic-task.md":                 readyIssue("open", 2, "standing: true\nlabels: [auth]\n"),
+		"epic-task/child-task.md":      readyIssue("open", 1, "deps: [old-task, missing-task]\n"),
+		"finished-task.md":             readyIssue("done", 2, "aliases: [old-task]\n"),
+		"finished-task/follow-task.md": readyIssue("open", 2, "labels: [ui]\ndeps: [abandoned-task]\n"),
+		"waiting-task.md":              readyIssue("parked", 3, "labels: [ui]\n"),
+	})
+}
+
+func TestJudgeFiltered_NarrowNodes_JudgeAsEveryEntryDoes(t *testing.T) {
+	t.Parallel()
+	fixtures := map[string]func(t *testing.T) (*index.Index, config.Config, string){
+		"ready": readyFixture, "unblock": unblockFixture, "hidden": hiddenFixture, "tree shape": treeShapeFixture,
+	}
+	optionSets := map[string]ReadyOptions{
+		"default":            {},
+		"label":              {Labels: []string{"auth"}},
+		"no label":           {NoLabels: []string{"ui"}},
+		"planned":            {Plan: index.PlanSet},
+		"unplanned":          {Plan: index.PlanUnset},
+		"not ready, hidden":  {IsNotReadyIncluded: true, IsHiddenIncluded: true},
+		"label and no label": {Labels: []string{"ui"}, NoLabels: []string{hiddenLabel}},
+	}
+	for fixtureName, fixture := range fixtures {
+		t.Run(fixtureName, func(t *testing.T) {
+			t.Parallel()
+			x, cfg, root := fixture(t)
+			for optionsName, options := range optionSets {
+				options.Root = root
+				wantCandidates, wantJudgement := judgedFromEveryEntry(t, x, cfg, options)
+				if optionsName == "default" && len(wantCandidates) == 0 {
+					t.Fatalf("default: no candidate, want the fixture's Ready issues")
+				}
+
+				candidates, judgement, err := judgeFiltered(x, cfg, options)
+
+				if err != nil {
+					t.Fatalf("%s: judgeFiltered: %v", optionsName, err)
+				}
+				if !reflect.DeepEqual(candidates, wantCandidates) {
+					t.Errorf("%s: candidates = %+v\nwant %+v", optionsName, candidates, wantCandidates)
+				}
+				if !reflect.DeepEqual(judgement, wantJudgement) {
+					t.Errorf("%s: judgement = %+v\nwant %+v", optionsName, judgement, wantJudgement)
+				}
+			}
+		})
+	}
+}

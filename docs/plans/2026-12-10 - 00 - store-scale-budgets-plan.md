@@ -108,7 +108,13 @@ internal/index/query.go — issues, beforeEntryRead; internal/index/index.go —
 **Closes:** scale-show-budget; scale-search-budget
 **Commit:** `perf(store): show and search within budget at 10,000 Issues`
 
-## 4. Ready judges from narrow issue nodes
+## 4. Ready judges from narrow issue nodes — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the exported one-snapshot method the regression guard asks for is `index.(*Index).IssueNodesAndList(filter)` (nodes plus `List(filter)` from one `x.snapshot`); `judgeFiltered` calls it with the label filter narrowed to category todo (`ReadyOptions.filter` now sets `Categories: [todo]`), so full entries are read only for the todo Issues the label filters select, and an Issue removed meanwhile can never give a missing or zero entry.
+
+NOTES (2026-12-10): beyond the plan's Approach, narrow nodes alone left `ready` at ~207 ms, so `readIssueNodes` reads the rows unsorted and sorts them in Go by `issueOrderKey` (the same order as SQL `issueOrder`, tested against `List` on a closed-root fixture), reads each list table whole (by kind) rather than joined on `issues`, and the Index keeps the nodes per index generation (as item 1 keeps the files rows), handing each caller a deep copy; every write refresh renews the generation in its own transaction, so an outside edit is still seen by the next read.
+
+NOTES (2026-12-10): two full `-bench . -benchtime 5x ./store` runs at 37c80d4 plus this change: ready 184/182 ms (each 5x includes the one cache-filling read); search measured 199/204 ms in the same runs, the 2-3 ms margin item 3 noted, untouched by this item.
 
 **What:**
 **Goal:** `briefing.ReadyListJudged` returns the same list and the same `Judgement` as before for every store, while reading full entries only for the todo Issues the label filters select; `BenchmarkScale/ready` is within 200 ms. Depends on item 2.

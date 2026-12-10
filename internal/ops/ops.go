@@ -302,8 +302,18 @@ func (o *Ops) logAuthor(author string) (string, error) {
 	return gitx.AuthorName(o.store.WorktreeRoot)
 }
 
+// nodeCatalog is a Catalog that also reads the Node of every usable issue, Closed ones included,
+// in tree order, without the rest of each entry: *index.Index is one, and a staged Catalog that is
+// not one is read through List.
+type nodeCatalog interface {
+	IssueNodes() ([]issue.Node, error)
+}
+
 // IssueNodes returns the Node of every usable issue in the Catalog, Closed ones included.
 func (o *Ops) IssueNodes() ([]issue.Node, error) {
+	if catalog, isNodeCatalog := o.catalog.(nodeCatalog); isNodeCatalog {
+		return catalog.IssueNodes()
+	}
 	entries, err := o.catalog.List(index.Filter{IsClosedIncluded: true})
 	if err != nil {
 		return nil, err

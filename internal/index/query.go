@@ -58,19 +58,50 @@ type Filter struct {
 // usable issue reads them without first reading their ids.
 func (x *Index) List(filter Filter) (entries []Entry, err error) {
 	err = x.snapshot(func(q querier) error {
-		if filter.isEveryUsableIssue() {
-			beforeAllIssuesRead()
-			entries, err = x.loadAllIssues(q)
-			return err
-		}
-		ids, err := x.listIDs(q, filter)
-		if err != nil {
-			return err
-		}
-		entries, err = x.issues(q, ids)
+		entries, err = x.list(q, filter)
 		return err
 	})
 	return entries, err
+}
+
+// list reads the issues List returns for filter through q.
+func (x *Index) list(q querier, filter Filter) ([]Entry, error) {
+	if filter.isEveryUsableIssue() {
+		beforeAllIssuesRead()
+		return x.loadAllIssues(q)
+	}
+	ids, err := x.listIDs(q, filter)
+	if err != nil {
+		return nil, err
+	}
+	return x.issues(q, ids)
+}
+
+// IssueNodes returns the Node of every usable issue, Closed ones included, in tree order: what
+// Nodes returns for List(Filter{IsClosedIncluded: true}), read from one read snapshot without the
+// columns and lists a Node leaves out. The Index keeps the nodes it read, so a later call while the
+// index is still at the same generation reads no issue row; every call returns its own copy.
+func (x *Index) IssueNodes() (nodes []issue.Node, err error) {
+	err = x.snapshot(func(q querier) error {
+		nodes, err = x.loadIssueNodes(q)
+		return err
+	})
+	return nodes, err
+}
+
+// IssueNodesAndList returns what IssueNodes returns and what List returns for filter, both from
+// one read snapshot, so every entry is the issue of one of the nodes, however another process
+// changes the index meanwhile.
+func (x *Index) IssueNodesAndList(filter Filter) (nodes []issue.Node, entries []Entry, err error) {
+	err = x.snapshot(func(q querier) error {
+		nodes, err = x.loadIssueNodes(q)
+		if err != nil {
+			return err
+		}
+		entries, err = x.list(q, filter)
+		return err
+	})
+	return nodes, entries, err
 }
 
 // isEveryUsableIssue reports whether f selects every usable issue: Closed ones included, and
@@ -98,7 +129,8 @@ func (x *Index) listIDs(q querier, filter Filter) ([]string, error) {
 // arguments: by path, a file below the closed issues' root taken at the path it mirrors below the
 // issues directory, so a closed issue sorts among its open siblings and below its parent; then by
 // path, so the two files of an id held in both roots keep one order. Below the store format that
-// keeps closed issues apart, it is the path alone.
+// keeps closed issues apart, it is the path alone. issueOrderKey gives the same order in Go, so
+// the two change together.
 func (x *Index) issueOrder() (string, []any) {
 	if !x.store.ClosedRootInUse() {
 		return "path", nil
@@ -108,6 +140,24 @@ func (x *Index) issueOrder() (string, []any) {
 	// substr counts characters, not bytes.
 	rest := utf8.RuneCountInString(closed) + 1
 	return "CASE WHEN instr(path, ?) = 1 THEN ? || substr(path, ?) ELSE path END, path", []any{closed, open, rest}
+}
+
+// issueOrderKey returns what issueOrder sorts the issue at a path by before the path itself: the
+// path, and a closed issue's taken at the path it mirrors below the issues directory. Go compares
+// strings bytewise, as SQLite's BINARY collation does, so sorting by the key and then by the path
+// gives issueOrder's order.
+func (x *Index) issueOrderKey() func(path string) string {
+	if !x.store.ClosedRootInUse() {
+		return func(path string) string { return path }
+	}
+	roots := relativeRoots(x.store.WorktreeRoot, x.store.IssueRoots())
+	open, closed := roots[0]+"/", roots[1]+"/"
+	return func(path string) string {
+		if rest, isClosed := strings.CutPrefix(path, closed); isClosed {
+			return open + rest
+		}
+		return path
+	}
 }
 
 // sql builds the query selecting the ids filter keeps, ordered by order with its arguments

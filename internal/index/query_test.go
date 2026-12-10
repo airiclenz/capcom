@@ -984,3 +984,153 @@ func TestIssues_MissingID_FailsNotFound(t *testing.T) {
 		t.Errorf("issues = %v, want a tree.ErrNotFound naming gone-issue", err)
 	}
 }
+
+// nodesFixtures index the trees IssueNodes is checked against: every list field with an Alias, a
+// Closed issue and two files repeating one id, which leaves both out; and, in the store format that
+// keeps closed issues apart, a standing parent, a closed parent with an open child, a dependency on
+// an Alias of a closed issue, one on a dropped issue and one naming no issue.
+var nodesFixtures = []struct {
+	name    string
+	fixture func(t *testing.T) (*store.Store, *Index)
+}{
+	{"every list field", everyIssueFixture},
+	{"closed root", func(t *testing.T) (*store.Store, *Index) {
+		s := newClosedRootStore(t)
+		writeIssue(t, s, "epic.md", issueWith("Epic", "open", "standing: true\nlabels: [home]\n"))
+		writeIssue(t, s, "epic/open-task.md", issueWith("Open task", "open", "deps: [old-name, missing-issue]\n"))
+		writeClosedIssue(t, s, "epic/finished.md", issueWith("Finished", "done", "aliases: [old-name]\n"))
+		writeClosedIssue(t, s, "shipped.md", issueWith("Shipped", "done", ""))
+		writeIssue(t, s, "shipped/follow-up.md", issueWith("Follow-up", "open", "deps: [abandoned]\nlabels: [work, home]\n"))
+		writeClosedIssue(t, s, "abandoned.md", issueWith("Abandoned", "dropped", ""))
+		x := openIndex(t, s, laterClock())
+		refresh(t, x)
+		return s, x
+	}},
+}
+
+func TestIssueNodes_EqualsTheNodesOfEveryUsableIssue(t *testing.T) {
+	t.Parallel()
+	for _, current := range nodesFixtures {
+		t.Run(current.name, func(t *testing.T) {
+			t.Parallel()
+			_, x := current.fixture(t)
+			entries, err := x.List(Filter{IsClosedIncluded: true})
+			if err != nil {
+				t.Fatalf("List: %v", err)
+			}
+			want := Nodes(entries)
+			if len(want) < 4 {
+				t.Fatalf("List = %v, want at least 4 usable issues", ids(entries))
+			}
+
+			// The second read takes the nodes the first one kept.
+			for _, read := range []string{"first", "second"} {
+				got, err := x.IssueNodes()
+
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Errorf("%s IssueNodes = %+v, %v\nwant %+v", read, got, err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestIssueNodesAndList_EqualsIssueNodesAndList(t *testing.T) {
+	t.Parallel()
+	_, x := everyIssueFixture(t)
+	filter := Filter{Labels: []string{"auth"}, IsClosedIncluded: true}
+	wantNodes, err := x.IssueNodes()
+	if err != nil {
+		t.Fatalf("IssueNodes: %v", err)
+	}
+	wantEntries, err := x.List(filter)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+
+	nodes, entries, err := x.IssueNodesAndList(filter)
+
+	if err != nil || !reflect.DeepEqual(nodes, wantNodes) || !reflect.DeepEqual(entries, wantEntries) {
+		t.Errorf("IssueNodesAndList = %+v, %+v, %v\nwant %+v, %+v", nodes, entries, err, wantNodes, wantEntries)
+	}
+}
+
+func TestIssueNodes_ChangedByTheCaller_LeavesTheNextReadAsItWas(t *testing.T) {
+	t.Parallel()
+	_, x := everyIssueFixture(t)
+	want, err := x.IssueNodes()
+	if err != nil {
+		t.Fatalf("IssueNodes: %v", err)
+	}
+	changed, err := x.IssueNodes()
+	if err != nil {
+		t.Fatalf("IssueNodes: %v", err)
+	}
+	for position := range changed {
+		changed[position].ID = "changed"
+		for _, list := range [][]string{changed[position].Labels, changed[position].Deps, changed[position].Aliases} {
+			for value := range list {
+				list[value] = "changed"
+			}
+		}
+	}
+
+	got, err := x.IssueNodes()
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("IssueNodes = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestIssueNodes_AfterARefreshThatWrote_ReadsTheNewRows(t *testing.T) {
+	t.Parallel()
+	s, x := everyIssueFixture(t)
+	if _, err := x.IssueNodes(); err != nil {
+		t.Fatalf("IssueNodes: %v", err)
+	}
+	writeIssue(t, s, "release-notes/changelog.md", issueWith("Changelog", "open", "deps: [notes]\n"))
+	refresh(t, x)
+	entries, err := x.List(Filter{IsClosedIncluded: true})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+
+	got, err := x.IssueNodes()
+
+	if want := Nodes(entries); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("IssueNodes = %+v, %v\nwant %+v", got, err, want)
+	}
+	if !slices.Contains(ids(entries), "changelog") {
+		t.Errorf("List = %v, want changelog among them", ids(entries))
+	}
+}
+
+// TestIssueNodesAndList_RowsDeletedMidRead_ReturnsOneSnapshot swaps the package's beforeEntryRead
+// seam, so it never runs in parallel.
+func TestIssueNodesAndList_RowsDeletedMidRead_ReturnsOneSnapshot(t *testing.T) {
+	s, x := everyIssueFixture(t)
+	filter := Filter{Categories: []config.Category{config.CategoryTodo}, IsClosedIncluded: true}
+	wantNodes, err := x.IssueNodes()
+	if err != nil {
+		t.Fatalf("IssueNodes: %v", err)
+	}
+	wantEntries, err := x.List(filter)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	deleteOnFirstEntryRead(t, s, "issues", "login-flow")
+
+	nodes, entries, err := x.IssueNodesAndList(filter)
+
+	if err != nil {
+		t.Fatalf("IssueNodesAndList: %v", err)
+	}
+	if !reflect.DeepEqual(nodes, wantNodes) || !reflect.DeepEqual(entries, wantEntries) {
+		t.Errorf("IssueNodesAndList = %+v, %+v\nwant %+v, %+v", nodes, entries, wantNodes, wantEntries)
+	}
+	for _, entry := range entries {
+		if entry.Path == "" {
+			t.Errorf("entry %q has an empty Path", entry.ID)
+		}
+	}
+}

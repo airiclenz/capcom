@@ -8,6 +8,7 @@
 package index
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/diagnose"
+	"github.com/airiclenz/capcom/internal/issue"
 	"github.com/airiclenz/capcom/internal/store"
 )
 
@@ -126,6 +128,16 @@ type Index struct {
 	// kept are the files rows as the latest refresh of this Index read or wrote them, so the next
 	// refresh reads none while the index is still at the generation they belong to.
 	kept keptFiles
+	// keptNodes are the issue nodes as this Index last read them, so the next read of them reads no
+	// issue row while the index is still at the generation they belong to.
+	keptNodes keptIssueNodes
+}
+
+// keptIssueNodes are the Nodes of the usable issues of the index at one generation, in tree order.
+type keptIssueNodes struct {
+	// generation is the generation token the nodes belong to; "" matches no index.
+	generation string
+	nodes      []issue.Node
 }
 
 // keptFiles are the files rows of the index at one generation, by path.
@@ -446,6 +458,114 @@ func (x *Index) loadAllIssues(q querier) ([]Entry, error) {
 		entries = append(entries, *byPath[path])
 	}
 	return entries, nil
+}
+
+// issueNodeLists are the list fields of an issue a Node holds, each with the table and column it
+// is stored in, as issueLists gives them.
+var issueNodeLists = []struct {
+	table, column, where string
+	target               func(node *issue.Node) *[]string
+}{
+	{"labels", "label", " WHERE kind = '" + kindIssue + "'", func(node *issue.Node) *[]string { return &node.Labels }},
+	{"deps", "to_id", "", func(node *issue.Node) *[]string { return &node.Deps }},
+	{"aliases", "alias", " WHERE kind = '" + kindIssue + "'", func(node *issue.Node) *[]string { return &node.Aliases }},
+}
+
+// loadIssueNodes returns the Node of every usable issue as q reads them, in tree order: the nodes
+// x keeps when they belong to the generation q reads, reading no issue row, and otherwise the nodes
+// readIssueNodes reads, which x then keeps. Every write to the index renews the generation in the
+// transaction that writes, so equal tokens mean equal rows; a generation of "" names no state of
+// the index, so its nodes are read. The caller gets its own copy, lists included.
+func (x *Index) loadIssueNodes(q querier) ([]issue.Node, error) {
+	generation, err := readGeneration(q)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", Path(x.store), err)
+	}
+	if generation != "" && generation == x.keptNodes.generation {
+		return cloneNodes(x.keptNodes.nodes), nil
+	}
+	nodes, err := x.readIssueNodes(q)
+	if err != nil {
+		return nil, err
+	}
+	x.keptNodes = keptIssueNodes{generation: generation, nodes: nodes}
+	return cloneNodes(nodes), nil
+}
+
+// cloneNodes returns a copy of nodes that shares no slice with them.
+func cloneNodes(nodes []issue.Node) []issue.Node {
+	cloned := make([]issue.Node, 0, len(nodes))
+	for _, node := range nodes {
+		node.Labels = slices.Clone(node.Labels)
+		node.Deps = slices.Clone(node.Deps)
+		node.Aliases = slices.Clone(node.Aliases)
+		cloned = append(cloned, node)
+	}
+	return cloned
+}
+
+// readIssueNodes reads the Node of every usable issue through q, in tree order, in one row query
+// plus one query per list field a Node holds. The rows are put in tree order by issueOrderKey
+// rather than by the query, and each list's rows are read whole, their kind's alone where the table
+// holds Notes' too, and matched to the usable issues by path: SQLite would sort and join them more
+// slowly than this does.
+func (x *Index) readIssueNodes(q querier) ([]issue.Node, error) {
+	ctx := context.Background()
+	rows, err := q.QueryContext(ctx, `SELECT id, path, parent, category, standing FROM issues WHERE excluded = 0`)
+	if err != nil {
+		return nil, fmt.Errorf("%s: read issues: %w", Path(x.store), err)
+	}
+	nodes, indexByPath, err := x.scanIssueNodes(rows)
+	if err != nil || len(nodes) == 0 {
+		return nodes, err
+	}
+
+	for _, list := range issueNodeLists {
+		values, err := x.pathValues(ctx, q, `SELECT path, `+list.column+` FROM `+list.table+list.where+` ORDER BY rowid`)
+		if err != nil {
+			return nil, err
+		}
+		for path, listed := range values {
+			if position, isFound := indexByPath[path]; isFound {
+				*list.target(&nodes[position]) = listed
+			}
+		}
+	}
+	return nodes, nil
+}
+
+// scanIssueNodes reads the node rows readIssueNodes selects and returns them in tree order, as
+// issueOrder sorts them, with the position of each path among them, and closes rows.
+func (x *Index) scanIssueNodes(rows *sql.Rows) ([]issue.Node, map[string]int, error) {
+	defer rows.Close()
+	type pathNode struct {
+		node      issue.Node
+		path, key string
+	}
+	orderKey := x.issueOrderKey()
+	var scanned []pathNode
+	for rows.Next() {
+		var row pathNode
+		if err := rows.Scan(&row.node.ID, &row.path, &row.node.ParentID, &row.node.Category, &row.node.IsStanding); err != nil {
+			return nil, nil, fmt.Errorf("%s: read issues: %w", Path(x.store), err)
+		}
+		row.key = orderKey(row.path)
+		scanned = append(scanned, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("%s: read issues: %w", Path(x.store), err)
+	}
+
+	slices.SortFunc(scanned, func(first, second pathNode) int {
+		return cmp.Or(strings.Compare(first.key, second.key), strings.Compare(first.path, second.path))
+	})
+	nodes := make([]issue.Node, 0, len(scanned))
+	indexByPath := make(map[string]int, len(scanned))
+	for _, row := range scanned {
+		indexByPath[row.path] = len(nodes)
+		nodes = append(nodes, row.node)
+	}
+	return nodes, indexByPath, nil
 }
 
 // readIssueLists fills in every list field of the issues in byPath, keyed by path, through q: one

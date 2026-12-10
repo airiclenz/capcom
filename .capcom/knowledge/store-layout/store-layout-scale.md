@@ -18,7 +18,7 @@ Model B Rev 1.1 (4 cores, 8 GB RAM), Linux 6.18 arm64, go1.26.11, the store in a
 |---|---|---|---|---|---|
 | cold index build | `Open` with no index | 10 s | 6.38 s | 3.59 s | within |
 | warm refresh | `Refresh`, nothing changed | 300 ms | 213 ms | 142 ms | within |
-| ready | `Ready` | 200 ms | 868 ms | 616 ms | over: `scale-ready-budget` |
+| ready | `Ready` | 200 ms | 184 ms | 182 ms | within |
 | show | `Issue`, one in full | 200 ms | 142 ms | 139 ms | within |
 | search | `Search`, one word in ~5% of Issues | 200 ms | 197 ms | 198 ms | within |
 | create | `Create`, one top-level Issue | 300 ms | 2.28 s | 2.24 s | over: `scale-create-budget` |
@@ -32,6 +32,12 @@ Re-measured on 2026-12-10 at commit c1af9e2, after the unchanged refresh stopped
 already knows and the walk began statting concurrently, two runs of the full benchmark on the
 same machine: the show and search rows. Neither read path changed; the faster refresh inside
 every read brought both within budget.
+
+Re-measured on 2026-12-10 at commit 37c80d4 with ready judging from narrow issue nodes
+(`perf(briefing): judge readiness from narrow issue nodes`), two runs of the full benchmark on the
+same machine: the ready row. Ready reads every Issue's id, parent, category, standing mark, labels,
+dependencies and aliases, and the full entry of only the todo Issues its filters select; the index
+keeps the nodes it read until its generation changes, so a handle's later ready reads none again.
 
 Every read refreshes the index first, so the warm refresh (140 to 210 ms since) is in every
 read's time and takes most of the 200 ms read budget. A CPU profile of `create` puts about half of a
