@@ -58,9 +58,10 @@ func (diskFS) ReadDir(dir string) ([]fs.DirEntry, error) {
 // file under both names. Load's Tree names such files in LinkedCopies. Once every root's copy of a
 // directory is listed, the copies in every root but the last are listed again: a node file that
 // appeared in one meanwhile makes the walk start over, once, since a move from a later root into
-// an earlier one (a reopen) can land between their listings and so be in neither. Only a
-// directory some earlier root already held is listed again: a reopen that creates the directory
-// in the earlier root can still be missed by this walk. Each directory's node files are stat'ed
+// an earlier one (a reopen) can land between their listings and so be in neither. An earlier
+// root's copy that did not exist when its parent was listed, under a directory a later root
+// holds, is listed then too, so a reopen that creates the directory in the earlier root, at one
+// level or several, makes the walk start over as well. Each directory's node files are stat'ed
 // on a few goroutines at once before the walk takes them in order, so the nodes, the problems and
 // the error are those of statting them one at a time.
 func Walk(roots []string) ([]Node, Errors, error) {
@@ -175,6 +176,9 @@ type rootDir struct {
 	root string
 	// path is the directory.
 	path string
+	// isProbe reports whether the copy did not exist when its parent was listed: walk does not
+	// list it, and only gainsNodeFile looks into it, for a node file moved there since.
+	isProbe bool
 }
 
 // treeWalker collects the nodes and the problems of one Walk, reading through fsys.
@@ -187,23 +191,27 @@ type treeWalker struct {
 	// linkedCopies are the node files dropLinkedCopies left out, in walk order.
 	linkedCopies []LinkedCopy
 	// isChanged reports whether a node file appeared in a root's copy of a directory, other than
-	// the last root's, while the walk listed the later roots' copies (gainsNodeFile).
+	// the last root's, while the walk listed the later roots' copies (gainsNodeFile): in a copy
+	// the walk listed, or in one created since its parent was listed.
 	isChanged bool
 }
 
 // walk collects the nodes of dirs, one directory of the tree in each root that holds it, all
 // children of parentID, and recurses into the child directories that have their node file in some
 // root, adding every entry left out — an invalid id, an entry that is not a regular file, a node
-// file over 1 MiB, an orphan directory in each root that holds it — to problems. A child directory
-// gone since its parent was read walks as empty; any other failure to read one of dirs is returned
-// unchanged.
+// file over 1 MiB, an orphan directory in each root that holds it — to problems. A probe among dirs
+// (rootDir.isProbe) is not listed. A child directory gone since its parent was read walks as
+// empty; any other failure to read one of dirs is returned unchanged.
 func (w *treeWalker) walk(dirs []rootDir, parentID string) error {
 	validIDs := map[string]bool{}
 	leftOutIDs := map[string]string{}
-	childDirs := map[string][]rootDir{}
+	childHolders := map[string][]int{}
 	var childNames []string
 	listed := make([]map[string]bool, len(dirs))
 	for index, dir := range dirs {
+		if dir.isProbe {
+			continue
+		}
 		entries, err := w.fsys.ReadDir(dir.path)
 		if errors.Is(err, fs.ErrNotExist) && parentID != rootParentID {
 			continue
@@ -219,11 +227,10 @@ func (w *treeWalker) walk(dirs []rootDir, parentID string) error {
 				continue
 			}
 			if entry.IsDir() {
-				if childDirs[name] == nil {
+				if childHolders[name] == nil {
 					childNames = append(childNames, name)
 				}
-				childDir := rootDir{root: dir.root, path: filepath.Join(dir.path, name)}
-				childDirs[name] = append(childDirs[name], childDir)
+				childHolders[name] = append(childHolders[name], index)
 				continue
 			}
 			if err := w.addFile(dir, entry, parentID, validIDs, leftOutIDs); err != nil {
@@ -238,11 +245,31 @@ func (w *treeWalker) walk(dirs []rootDir, parentID string) error {
 
 	slices.Sort(childNames)
 	for _, name := range childNames {
-		if err := w.walkChild(name, childDirs[name], validIDs, leftOutIDs); err != nil {
+		copies := childCopies(dirs, listed, name, childHolders[name])
+		if err := w.walkChild(name, copies, validIDs, leftOutIDs); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// childCopies returns the copies of the child directory name of dirs, in root order: one in each
+// root whose copy of dirs listed it as a directory, holders by index, and a probe in each earlier
+// root than the last of holders whose copy of dirs listed nothing by that name, or was not listed:
+// the copy a reopen creates when it moves a node file there from a later root. A root whose copy
+// of dirs listed an entry of that name that is not a directory gets none.
+func childCopies(dirs []rootDir, listed []map[string]bool, name string, holders []int) []rootDir {
+	last := holders[len(holders)-1]
+	copies := make([]rootDir, 0, last+1)
+	for index, dir := range dirs[:last+1] {
+		isHeld := slices.Contains(holders, index)
+		if !isHeld && listed[index][name] {
+			continue
+		}
+		childCopy := rootDir{root: dir.root, path: filepath.Join(dir.path, name), isProbe: !isHeld}
+		copies = append(copies, childCopy)
+	}
+	return copies
 }
 
 // statEntries returns entries with the Info of each node file by its name, a regular file whose
@@ -297,8 +324,9 @@ func (e *stattedEntry) Info() (fs.FileInfo, error) {
 // gainsNodeFile lists dirs, the copies of one directory of the tree in every root but the last,
 // again, and reports whether one of them now holds a node file, by its name, that listed, the
 // names each held when walk first listed it, by index, does not: a file moved into it from a later
-// root between that listing and the later root's, which neither listing holds. A copy that cannot
-// be listed now gains nothing.
+// root between that listing and the later root's, which neither listing holds. A copy walk did not
+// list, a probe or one gone at its listing, holds no names in listed, so any node file in it is
+// new. A copy that cannot be listed now, missing or not a directory, gains nothing.
 func (w *treeWalker) gainsNodeFile(dirs []rootDir, listed []map[string]bool) bool {
 	for index, dir := range dirs {
 		entries, err := w.fsys.ReadDir(dir.path)
@@ -344,9 +372,10 @@ func (w *treeWalker) addFile(
 	return nil
 }
 
-// walkChild walks dirs, the child directory name in each root that holds it, when some root holds
-// its node file the walk kept, and otherwise adds a problem for each of dirs: left out with its node
-// file when that was left out in some root, an orphan directory when no root has one.
+// walkChild walks dirs, the copies of the child directory name (childCopies), when some root holds
+// its node file the walk kept, and otherwise adds a problem for each of dirs but the probes: left
+// out with its node file when that was left out in some root, an orphan directory when no root has
+// one.
 func (w *treeWalker) walkChild(
 	name string,
 	dirs []rootDir,
@@ -357,6 +386,9 @@ func (w *treeWalker) walkChild(
 		return w.walk(dirs, name)
 	}
 	for _, dir := range dirs {
+		if dir.isProbe {
+			continue
+		}
 		if reason := leftOutIDs[name]; reason != "" {
 			w.problems = append(w.problems, &Error{
 				Path: dir.path,

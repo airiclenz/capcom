@@ -10,19 +10,23 @@ on a generated store the size of a personal task store after about five years: 1
 committed. Run it with
 `GOMEMLIMIT=2GiB go test -count=1 -run '^$' -bench . -benchtime 5x ./store`.
 
-Measured on 2026-12-10 at commit e1ec795, two consecutive runs of 5 iterations each, on a
+Measured on 2026-12-10 on commit 7ece481 with the `walk-reopen-new-dir` fix, two consecutive runs of 5 iterations each, on a
 Raspberry Pi 5 Model B Rev 1.1 (4 cores, 8 GB RAM), Linux 6.18 arm64, go1.26.11, the store in a
 tmpfs temp dir (RAM-backed: slower storage only adds to these times).
 
 | Operation | Call | Budget | Run 1 | Run 2 | Verdict |
 |---|---|---|---|---|---|
-| cold index build | `Open` with no index | 10 s | 3.20 s | 3.22 s | within |
-| warm refresh | `Refresh`, nothing changed | 300 ms | 133 ms | 131 ms | within |
-| ready | `Ready` | 200 ms | 176 ms | 178 ms | within |
-| show | `Issue`, one in full | 200 ms | 132 ms | 133 ms | within |
-| search | `Search`, one word in ~5% of Issues | 200 ms | 190 ms | 191 ms | within |
-| create | `Create`, one top-level Issue | 300 ms | 245 ms | 240 ms | within |
-| close | `CloseIssue`, one open leaf Issue | 300 ms | 276 ms | 276 ms | within |
+| cold index build | `Open` with no index | 10 s | 3.25 s | 3.25 s | within |
+| warm refresh | `Refresh`, nothing changed | 300 ms | 139 ms | 140 ms | within |
+| ready | `Ready` | 200 ms | 187 ms | 188 ms | within |
+| show | `Issue`, one in full | 200 ms | 140 ms | 146 ms | within |
+| search | `Search`, one word in ~5% of Issues | 200 ms | 203 ms | 198 ms | at the budget |
+| create | `Create`, one top-level Issue | 300 ms | 255 ms | 254 ms | within |
+| close | `CloseIssue`, one open leaf Issue | 300 ms | 294 ms | 290 ms | within |
+
+At commit e1ec795, before the walk probed an earlier root for a directory only a later root
+held, the same benchmark measured cold index build 3.20 s, warm refresh 133 ms, ready 176 ms,
+show 132 ms, search 190 ms, create 245 ms and close 276 ms.
 
 At commit 3c13ce9, before the reads and writes below were reworked, the same benchmark measured
 warm refresh 276 ms, ready 475 ms, show 276 ms, search 341 ms, create 2.12 s and close 1.26 s.
@@ -46,6 +50,12 @@ write changed. When the index's latest refresh found both trees clean, a create 
 against the index's live holder of the name and resolves its parent through the index, loading no
 issue tree; any problem in either tree sends it back to loading the tree.
 
-Search is the closest to its budget: 190 to 201 ms across four runs at commit e1ec795. When a
-change touches the refresh, the walk or the index, rerun the benchmark on the same machine and
-update this table.
+Every walk now lists, once, the missing open-root copy of each directory only `issues-closed/`
+holds, so that a reopen creating that directory is seen: one failing directory listing, about 2 µs
+on this machine, per such directory; the warm refresh went from 131 to 133 ms to 139 to 140 ms.
+
+Search is the closest to its budget: 190 to 201 ms across four runs at commit e1ec795, and 198
+to 203 ms across five runs with the walk's probe; the benchmark at commit 7ece481, without the
+probe, measured search at 208 and 272 ms in the same session, on a busier machine. When a change
+touches the refresh, the walk or the index, rerun the benchmark on the same machine and update
+this table.

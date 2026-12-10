@@ -40,7 +40,10 @@
 - 6: recast (Notes in scope: `capcom know rm`); guard folded
 - 6 (re-check): guard folded (a copy's own children directories, one cleanup per copy directory, copy paths on `Removal`; the failed-apply test moves to `internal/tree/remove_test.go`)
 
-## 1. A walk starts over when a reopen creates the directory in an earlier root
+## 1. A walk starts over when a reopen creates the directory in an earlier root — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): a probe copy (rootDir.isProbe) is never listed by walk itself, only by gainsNodeFile, so a closed-only directory costs one failing listing (any error there, ENOTDIR included, gains nothing); the padded list reaches walkChild, which skips probes when it reports orphan and left-out directory problems.
+NOTES (2026-12-10): BenchmarkScale puts search at its 200 ms budget (198 to 203 ms over five runs, against 190 to 201 ms at e1ec795); a baseline run at 7ece481 in the same session measured 208 and 272 ms on a busier machine. The Note records the pair and calls search "at the budget".
 
 **What:**
 **Goal:** `tree.Walk` and every `tree.Load*` find a child issue reopened into an earlier root's copy of a directory that did not exist when that root was listed (closed parent `p` with no `issues/p/`, child `c` moved to `issues/p/c.md` between the listing of `issues/` and of `issues-closed/p`): the walk starts over once and returns `c` at its open path. The `Walk` doc no longer states the limit.

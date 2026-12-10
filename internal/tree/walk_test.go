@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/airiclenz/capcom/internal/nodefile"
@@ -319,6 +320,162 @@ func TestWalk_TwoRoots_ReopenBetweenTheRootListings_StartsOverAndFindsIt(t *test
 	}
 	if got, want := ids(nodes), []string{"login-flow", "other"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Walk ids = %v, want %v: the reopened issue found in the open root", got, want)
+	}
+}
+
+// reopenCreatingDirCases are reopens that create the directory of the moved file in the open
+// root, at one level and at two: the closed tree's files and the reopened child's relative path.
+var reopenCreatingDirCases = []struct {
+	name   string
+	closed []string
+	child  string
+}{
+	{name: "one new level", closed: []string{"parent.md", "parent/child.md"}, child: "parent/child.md"},
+	{
+		name:   "two new levels",
+		closed: []string{"grand.md", "grand/parent.md", "grand/parent/child.md"},
+		child:  "grand/parent/child.md",
+	},
+}
+
+// reopenOnChildDirListing writes the open root's other.md and the closed tree, and swaps the
+// walk's listing so that the first listing of the closed root's copy of child's directory first
+// moves child to the open root, creating the directories it needs there, as a reopen does.
+func reopenOnChildDirListing(t *testing.T, openRoot string, closedRoot string, closed []string, child string) {
+	t.Helper()
+	writeNodes(t, openRoot, "other.md")
+	writeNodes(t, closedRoot, closed...)
+	closedPath := filepath.Join(closedRoot, filepath.FromSlash(child))
+	openPath := filepath.Join(openRoot, filepath.FromSlash(child))
+	isMoved := false
+	tree.SetReadDir(t, func(path string) ([]fs.DirEntry, error) {
+		if path == filepath.Dir(closedPath) && !isMoved {
+			isMoved = true
+			if err := os.MkdirAll(filepath.Dir(openPath), 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.Rename(closedPath, openPath); err != nil {
+				return nil, err
+			}
+		}
+		return os.ReadDir(path)
+	})
+}
+
+func TestWalk_TwoRoots_ReopenCreatesTheDirectoryInTheOpenRoot_StartsOverAndFindsIt(t *testing.T) {
+	for _, test := range reopenCreatingDirCases {
+		t.Run(test.name, func(t *testing.T) {
+			openRoot, closedRoot := twoRoots(t)
+			reopenOnChildDirListing(t, openRoot, closedRoot, test.closed, test.child)
+
+			nodes, problems, err := tree.Walk([]string{openRoot, closedRoot})
+
+			if err != nil || problems != nil {
+				t.Fatalf("Walk = %v, %v; want no failure and no problem", problems, err)
+			}
+			want := filepath.Join(openRoot, filepath.FromSlash(test.child))
+			index := slices.IndexFunc(nodes, func(node tree.Node) bool { return node.ID == "child" })
+			if index < 0 || nodes[index].Path != want || nodes[index].ParentID != "parent" {
+				t.Errorf("Walk nodes = %v, want child of parent at %s", nodes, want)
+			}
+			if got := len(nodes); got != len(test.closed)+1 {
+				t.Errorf("Walk found %d nodes, want %d: %v", got, len(test.closed)+1, nodes)
+			}
+		})
+	}
+}
+
+func TestLoad_TwoRoots_ReopenCreatesTheDirectoryInTheOpenRoot_StartsOverAndFindsIt(t *testing.T) {
+	for _, test := range reopenCreatingDirCases {
+		t.Run(test.name, func(t *testing.T) {
+			openRoot, closedRoot := twoRoots(t)
+			reopenOnChildDirListing(t, openRoot, closedRoot, test.closed, test.child)
+
+			loaded, err := tree.Load([]string{openRoot, closedRoot}, "issue", nil)
+
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			node, err := loaded.Resolve("child")
+			if want := filepath.Join(openRoot, filepath.FromSlash(test.child)); err != nil || node.Path != want {
+				t.Errorf("Resolve(child) = %+v, %v; want the node at %s", node, err, want)
+			}
+		})
+	}
+}
+
+func TestWalk_TwoRoots_NonDirectoryOfTheNameInTheOpenRoot_WalksTheClosedDirectory(t *testing.T) {
+	tests := []struct {
+		name string
+		// write makes the open root's entry named parent, which is not a directory.
+		write func(t *testing.T, openRoot string, closedRoot string)
+		// wantProblems are the paths of the problems the entry gives, relative to the open root.
+		wantProblems []string
+	}{
+		{
+			name:  "file without .md",
+			write: func(t *testing.T, openRoot string, _ string) { writeNodes(t, openRoot, "parent") },
+		},
+		{
+			name: "symlink to the closed directory",
+			write: func(t *testing.T, openRoot string, closedRoot string) {
+				makeSymlink(t, filepath.Join(closedRoot, "parent"), filepath.Join(openRoot, "parent"))
+			},
+			wantProblems: []string{"parent"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			openRoot, closedRoot := twoRoots(t)
+			writeNodes(t, closedRoot, "parent.md", "parent/child.md")
+			if err := os.MkdirAll(openRoot, 0o755); err != nil {
+				t.Fatalf("MkdirAll: %v", err)
+			}
+			test.write(t, openRoot, closedRoot)
+
+			nodes, problems, err := tree.Walk([]string{openRoot, closedRoot})
+
+			if err != nil {
+				t.Fatalf("Walk: %v", err)
+			}
+			want := []tree.Node{
+				{ID: "parent", Path: filepath.Join(closedRoot, "parent.md")},
+				{ID: "child", Path: filepath.Join(closedRoot, "parent", "child.md"), ParentID: "parent"},
+			}
+			if !reflect.DeepEqual(nodes, want) {
+				t.Errorf("Walk nodes = %v\nwant %v", nodes, want)
+			}
+			var wantProblems []string
+			for _, relative := range test.wantProblems {
+				wantProblems = append(wantProblems, filepath.Join(openRoot, relative))
+			}
+			got := problemPaths(problems, tree.ErrNotRegular)
+			if !reflect.DeepEqual(got, wantProblems) || len(problems) != len(wantProblems) {
+				t.Errorf("Walk problems = %v, want one not regular at each of %v", problems, wantProblems)
+			}
+		})
+	}
+}
+
+func TestWalk_TwoRoots_OrphanDirectoryInTheClosedRootOnly_IsOneProblemAtItsClosedPath(t *testing.T) {
+	t.Parallel()
+	openRoot, closedRoot := twoRoots(t)
+	writeNodes(t, openRoot, "keep-me.md")
+	writeNodes(t, closedRoot, "lost-dir/closed-child.md")
+
+	nodes, problems, err := tree.Walk([]string{openRoot, closedRoot})
+
+	if err != nil {
+		t.Fatalf("Walk: %v", err)
+	}
+	if got, want := ids(nodes), []string{"keep-me"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Walk ids = %v, want %v", got, want)
+	}
+	want := []string{filepath.Join(closedRoot, "lost-dir")}
+	got := problemPaths(problems, tree.ErrOrphanDirectory)
+	if !reflect.DeepEqual(got, want) || len(problems) != len(want) {
+		t.Errorf("Walk problems = %v, want an orphan directory at %v only", problems, want)
 	}
 }
 
