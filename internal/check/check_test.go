@@ -1308,6 +1308,22 @@ func TestHeal_NothingToMove_MovesNothing(t *testing.T) {
 			issues + "open-task.md":     issueFile(""),
 			issuesClosed + "shipped.md": doneIssueFile(""),
 		}},
+		// The cases below are the issues Heal's doc promises to leave alone, each in the root it would
+		// leave if Heal moved it.
+		{"an issue that does not parse", map[string]string{
+			".capcom/config.yaml":   closedRootConfig,
+			issuesClosed + "bad.md": badYAMLIssue,
+		}},
+		{"an issue whose status the config does not declare", map[string]string{
+			".capcom/config.yaml": closedRootConfig,
+			issuesClosed + "wip-task.md": strings.Replace(
+				issueFile(""), "status: open", "status: wip", 1,
+			),
+		}},
+		{"an issue below a directory without its node file", map[string]string{
+			".capcom/config.yaml":      closedRootConfig,
+			issues + "epic/shipped.md": doneIssueFile(""),
+		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
