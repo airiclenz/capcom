@@ -16,6 +16,12 @@ write.
 Let the caller pass the author of a write. Without one, capcom keeps today's lookup. The same
 goes for any other place that records an author.
 
+## Scope after ADR 0022
+
+- The CLI gets no `--author` flag: only `internal/ops` and the public package take an author.
+- The author is optional on every write that records one (a Log entry, a reopen); a blank one
+  keeps today's lookup.
+
 ## Why
 
 The task manager keeps "who acted" explicit in every operation, so that the history shows

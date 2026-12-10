@@ -36,6 +36,14 @@ Questions for the decision record:
 Rejected for the task manager: first-class `due`, `start` and `recur` keys. capcom would then
 own recurrence rules and calendar logic that no coding agent needs.
 
+## Scope after ADR 0022
+
+- The public package reads an Issue's map and sets it through its create and update writes and
+  its batch's create and update ops.
+- A write that sets the key in a store below its format returns the format refusal as a typed
+  error; the package never raises the format.
+- The questions above are answered in their own decision record, not in ADR 0022.
+
 ## Why
 
 Without it, every program on top of capcom must hide its fields in the body, where a person or

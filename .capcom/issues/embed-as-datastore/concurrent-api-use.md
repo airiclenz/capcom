@@ -16,6 +16,13 @@ State which parts of the public package are safe for concurrent use, make the wr
 safe for it, and keep the SQLite index consistent when two goroutines refresh it at once.
 Two writes to the same Issue must not both succeed when both name the same if-match etag.
 
+## Scope after ADR 0022
+
+- One in-process mutex per working tree root, shared by every handle of that root, serialises
+  the package's calls on it; every `*Store` method is safe from many goroutines.
+- No cross-process lock: a CLI process writing the same store keeps today's guarantees.
+- Every call takes a `context.Context`, honoured while it waits for the mutex.
+
 ## Why
 
 A person edits a task on the phone while the assistant updates the same list on the hub.

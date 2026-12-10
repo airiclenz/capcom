@@ -25,6 +25,17 @@ The public package must let a program:
   never generates ids (ADR 0002), so a program that creates Issues for a person must invent
   them and needs this check.
 
+## Scope after ADR 0022
+
+- One package, `github.com/airiclenz/capcom/store`, with its own types: no exported signature
+  names an `internal/` type, and it is experimental until a v1 the user names.
+- `Open(ctx, root)` takes the exact working tree root holding `.capcom/` and refuses any other
+  path; it never walks up. `Init(ctx, root)` follows the same rule and writes a bare store: no
+  hooks, AGENTS.md, `.gitattributes` lines or seeded Notes.
+- Every read refreshes the index first, so a change made outside the package is seen by the
+  next read.
+- Every call takes a `context.Context`.
+
 ## Why
 
 Reading is the first half of using capcom as a datastore, and the smaller one: ADR 0012 notes

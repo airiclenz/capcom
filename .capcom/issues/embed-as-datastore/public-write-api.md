@@ -18,6 +18,18 @@ result: the new etag, and for a close the Issues it made Ready.
 A batch of Issue writes, all or none, as `capcom apply` runs it, is part of the API: a person
 or an assistant often changes several tasks in one step.
 
+## Scope after ADR 0022
+
+- The writes still made in `internal/cli` (related links, moving, renaming and removing an
+  Issue, the Note writes) move into `internal/ops` first; the CLI and the package both call ops.
+- A batch takes typed ops matching `capcom apply`'s: create, update, dep add, close and log.
+- The Tree lock check is off by default; the Open option `WithLockCheck()` makes every write
+  result carry ADR 0017's warning as data.
+- A write carrying a key the store's format does not admit returns the format refusal as a
+  typed error; the package never raises the format.
+- The package writes files only and the program commits them; its Note writes never touch
+  AGENTS.md.
+
 ## Why
 
 The task manager writes every change through capcom. With the CLI as the only way in, each

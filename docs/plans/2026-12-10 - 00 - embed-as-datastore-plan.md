@@ -68,7 +68,11 @@ an `ext` map capcom keeps but never interprets, and a report of outside changes;
 - 20: guard folded (decision)
 - 22: guard folded
 
-## 1. Record ADR 0022: the public Go API
+## 1. Record ADR 0022: the public Go API — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): the children's bodies were updated with one `capcom apply` file of update ops (body-replace-old "## Why" -> a new "## Scope after ADR 0022" section before it), per the regression guard; issue `update` has no --body-file.
+NOTES (2026-12-10): besides the five children the Approach names, concurrent-api-use (the mutex/no cross-process lock/context calls) and extension-field (the facade reads and sets ext; format refusal as a typed error; its questions answered in their own record) also got a scope section, since the Goal covers each embed-as-datastore child.
+NOTES (2026-12-10): ADR 0022 refers to the ext map's record without a number ("has its own decision record"), since adr-0023 does not exist until item 2; item 2 may add the citation.
 
 **What:**
 **Goal:** a decision record Note `adr-0022` under `decisions` (with `adr-0022-decision` and `adr-0022-rejected` children, shaped like `adr-0021`) answers every question in `public-api-decision`'s body from the ratified calls above, and each `embed-as-datastore` child's body names the calls that change its scope.

@@ -15,6 +15,12 @@ Generate such a store in a test helper, measure the cold index build, a warm ref
 `show`, `search`, `create` and `close`, and record the numbers. Set a time budget for each
 operation and file an Issue for every one over it.
 
+## Scope after ADR 0022
+
+- It measures through the public package, `github.com/airiclenz/capcom/store`.
+- The budgets, on a Raspberry Pi 5: cold index build within 10 s; warm refresh within 300 ms;
+  `ready`, `show` and `search` within 200 ms; `create` and `close` within 300 ms.
+
 ## Why
 
 A slow store shows up first as a slow app for the person, and it is cheaper to find before
