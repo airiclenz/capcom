@@ -13,17 +13,30 @@ import (
 	"github.com/airiclenz/capcom/internal/knowledge"
 	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/nodestore"
+	"github.com/airiclenz/capcom/internal/tree"
 )
 
 // nodeVerbs describes one Tree kind to the verbs built for both kinds by one generic constructor
 // each, capcom mv and know mv, capcom rm and know rm, and to the write path createNode runs for
-// know add. It holds the kind's node store and everything the commands of the
+// know add. It holds the kind's writes and everything the commands of the
 // two kinds differ in: their wording, the kind's Descriptor, the write
 // and remove results, how a failed removal is typed, what is rendered after a write, and whether
 // --kv and --drop-deps are registered.
 type nodeVerbs[T any] struct {
-	// kind returns the node store of the kind's Tree.
+	// kind returns the node store of the kind's Tree, which createNode writes through; nil for the
+	// issue Tree, whose writes go through ops.
 	kind func(a *app) *nodestore.Kind[T]
+	// moveNode moves the node ref names to destination, refusing a stale ifMatch, as
+	// nodestore.Kind.Move does: through ops.Ops.MoveIssue for an issue.
+	moveNode func(
+		a *app,
+		ref string,
+		destination nodestore.Destination,
+		ifMatch string,
+	) (nodestore.Moved, tree.Errors, error)
+	// removeNode removes the node ref names, refusing a stale ifMatch, as nodestore.Kind.Remove
+	// does: through ops.Ops.RemoveIssue for an issue.
+	removeNode func(a *app, ref string, ifMatch string, shouldDropDeps bool) (nodestore.Removed, tree.Errors, error)
 	// commandPath is the mv command as typed after capcom ("mv", "know mv"), naming it in usage
 	// errors.
 	commandPath string
@@ -69,9 +82,8 @@ type commandHelp struct {
 
 // issueVerbs describes the issue Tree: capcom mv and rm.
 var issueVerbs = nodeVerbs[issue.Issue]{
-	kind: func(a *app) *nodestore.Kind[issue.Issue] {
-		return nodestore.Issues(a.store, nil)
-	},
+	moveNode:      moveIssue,
+	removeNode:    removeIssue,
 	commandPath:   "mv",
 	flagNoun:      "issue",
 	showCommand:   "show",
@@ -93,6 +105,8 @@ var noteVerbs = nodeVerbs[knowledge.Note]{
 	kind: func(a *app) *nodestore.Kind[knowledge.Note] {
 		return a.notes(nil)
 	},
+	moveNode:     moveNote,
+	removeNode:   removeNote,
 	commandPath:  "know mv",
 	flagNoun:     "Note",
 	showCommand:  "know show",
@@ -158,8 +172,8 @@ func newMvCommand[T any](a *app, verbs nodeVerbs[T]) *cobra.Command {
 	return cmd
 }
 
-// move moves the node args[0] names to the new id args[1], when given, and below options.parent,
-// when reparented. It refuses with conflict, before anything moves, when --if-match is set and is
+// move moves the node args[0] names, through the kind's moveNode, to the new id args[1], when
+// given, and below options.parent, when reparented. It refuses with conflict, before anything moves, when --if-match is set and is
 // not the node file's etag, and, taking the move back, when a node file it rewrites changed while
 // it ran. The result names the node's new id, path and etag and the Notes whose Refs the move
 // rewrote (moveResult), with a warning for every tree problem that concerns neither the node, its
@@ -178,7 +192,7 @@ func move[T any](
 	if err != nil {
 		return output.Result{}, err
 	}
-	moved, problems, err := verbs.kind(a).Move(args[0], destination, options.ifMatch)
+	moved, problems, err := verbs.moveNode(a, args[0], destination, options.ifMatch)
 	if err != nil {
 		return output.Result{}, a.kindFailure(err, verbs.idKind)
 	}
@@ -245,7 +259,7 @@ func newRmCommand[T any](a *app, verbs nodeVerbs[T]) *cobra.Command {
 	return cmd
 }
 
-// remove removes the node arg names through the kind's node store, which deletes its file together
+// remove removes the node arg names through the kind's removeNode, which deletes its file together
 // with the node's own children directory when that is empty, then the parent's children directory
 // when the removal emptied it, and drops every other node's references naming it. It refuses
 // before anything changes, see nodestore.Kind.Remove, and, taking the removal back, when a file it
@@ -262,7 +276,7 @@ func remove[T any](
 	arg string,
 	options *rmOptions,
 ) (output.Result, error) {
-	removed, problems, err := verbs.kind(a).Remove(arg, options.ifMatch, options.shouldDropDeps)
+	removed, problems, err := verbs.removeNode(a, arg, options.ifMatch, options.shouldDropDeps)
 	if err != nil {
 		return output.Result{}, verbs.removeFailure(a, err)
 	}

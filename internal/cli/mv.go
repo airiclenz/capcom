@@ -73,6 +73,28 @@ func moveDestination(args []string, parent string, isReparented bool) (nodestore
 	return destination, nil
 }
 
+// moveIssue moves the issue ref names to destination through ops (ops.Ops.MoveIssue): the moveNode
+// of capcom mv.
+func moveIssue(
+	a *app,
+	ref string,
+	destination nodestore.Destination,
+	ifMatch string,
+) (nodestore.Moved, tree.Errors, error) {
+	return a.ops().MoveIssue(ref, destination, ifMatch)
+}
+
+// moveNote moves the Note ref names to destination through the Knowledge tree's node store, which
+// refreshes the capcom block of the configured block file: the moveNode of know mv.
+func moveNote(
+	a *app,
+	ref string,
+	destination nodestore.Destination,
+	ifMatch string,
+) (nodestore.Moved, tree.Errors, error) {
+	return a.notes(nil).Move(ref, destination, ifMatch)
+}
+
 // movedWarnings renders problems, the tree problems a move returned, as warnings once the move has
 // been applied, leaving out every problem the index refresh already warned about. A path inside
 // the moved node's children directory, in any root of its tree, is renamed to where that file now

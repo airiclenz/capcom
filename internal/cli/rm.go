@@ -7,6 +7,7 @@ import (
 	"github.com/airiclenz/capcom/internal/cli/output"
 	"github.com/airiclenz/capcom/internal/knowledge"
 	"github.com/airiclenz/capcom/internal/nodestore"
+	"github.com/airiclenz/capcom/internal/tree"
 )
 
 // Flags and output of capcom rm and know rm.
@@ -69,6 +70,19 @@ type noteRemoveData struct {
 	Path                string   `json:"path"`
 	SupersededByDropped []string `json:"superseded_by_dropped"`
 	Agents              string   `json:"agents,omitempty"`
+}
+
+// removeIssue removes the issue ref names through ops (ops.Ops.RemoveIssue), dropping the deps
+// entries naming it when shouldDropDeps: the removeNode of capcom rm.
+func removeIssue(a *app, ref string, ifMatch string, shouldDropDeps bool) (nodestore.Removed, tree.Errors, error) {
+	return a.ops().RemoveIssue(ref, ifMatch, shouldDropDeps)
+}
+
+// removeNote removes the Note ref names through the Knowledge tree's node store, which refreshes
+// the capcom block of the configured block file: the removeNode of know rm, which takes no
+// --drop-deps.
+func removeNote(a *app, ref string, ifMatch string, shouldDropDeps bool) (nodestore.Removed, tree.Errors, error) {
+	return a.notes(nil).Remove(ref, ifMatch, shouldDropDeps)
 }
 
 // issueRemovalFailure types err, a failure of the removal of an issue: dependents are invalid at

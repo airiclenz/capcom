@@ -40,7 +40,7 @@
 //   - `lock.go` — capcom lock acquire, touch, release, break, check and status: the Tree lock
 //   - `log.go` — capcom log: appends an entry to an issue's Log
 //   - `merge_driver.go` — capcom merge-driver: the git merge driver for issue files, Log by entry
-//   - `mv.go` — the destination, warnings and flags of mv and know mv, which node_verbs.go builds
+//   - `mv.go` — the destination, per-kind move, warnings and flags of mv and know mv, which node_verbs.go builds
 //   - `next.go` — capcom next: the Issue on the first line of ready, in full as show prints it
 //   - `node_edit.go` — editIssue, editNode and written, the CLI side of the internal/ops writes every issue and Note edit verb goes through, and their shared helpers
 //   - `node_verbs.go` — nodeVerbs, the descriptor of a Tree kind, the mv and rm commands built from it for both kinds, and the write path of create and know add
@@ -52,7 +52,7 @@
 //   - `reindex.go` — capcom reindex: rebuilds the index from the issue and Note files
 //   - `related.go` — capcom related add and rm: the related links between issues
 //   - `reopen.go` — capcom reopen: moves a closed issue back to an open status, logging why
-//   - `rm.go` — the results, failure typing and warnings of rm and know rm, which node_verbs.go builds
+//   - `rm.go` — the per-kind removal, results, failure typing and warnings of rm and know rm, which node_verbs.go builds
 //   - `root.go` — Run, Command, the root command, capcom version and the index lifecycle of every command
 //   - `search.go` — capcom search: finds issues whose id, title or body contains every word, else some
 //   - `show.go` — capcom show and the resolution of an issue argument to its index entry

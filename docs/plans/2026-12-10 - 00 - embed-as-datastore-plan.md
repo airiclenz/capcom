@@ -135,7 +135,12 @@ internal/index/depgraph.go — EntryGraph (built only on *Index, not on ops.Cata
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/ops ./internal/cli`
 **Commit:** `refactor(ops): move related-link writes into ops`
 
-## 5. Move issue move, rename and remove into ops
+## 5. Move issue move, rename and remove into ops — ✅ DONE (2026-12-10)
+
+NOTES (2026-12-10): consequential edit — internal/ops/ops.go: made necessary by MoveIssue/RemoveIssue (the package doc said every write resolves through the Catalog and returns a located Written on failure; it now names move and removal as the exception)
+NOTES (2026-12-10): consequential edit — internal/cli/doc.go: made necessary by mv.go and rm.go now holding each kind's move and removal (moveIssue/moveNote, removeIssue/removeNote)
+NOTES (2026-12-10): nodeVerbs gains moveNode and removeNode; issueVerbs no longer sets kind (nil: createNode, its only other reader, runs for know add only), while noteVerbs keeps kind and moves/removes through a.notes(nil) until item 6.
+NOTES (2026-12-10): MoveIssue and RemoveIssue go through Ops.issues(), which is nodestore.Issues with the Catalog resolver; Move and Remove never call the resolver, so behaviour matches the CLI's former nodestore.Issues(a.store, nil). Like nodestore.Kind.Move/Remove they write the disk whatever FS the Ops holds, so their doc restricts them to an Ops from New (not Staged).
 
 **What:**
 **Goal:** `internal/ops` has `MoveIssue` (new id and/or new parent, ifMatch) and `RemoveIssue` (ifMatch), returning typed results; `capcom mv` and `capcom rm` on Issues call them with unchanged output.

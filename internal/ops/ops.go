@@ -9,7 +9,9 @@
 // nodestore.Written names the node's id and file even when the write fails, its ETag empty. A
 // refusal of the change itself (a status rule, a missing Log author) is a *ChangeError at the
 // node's file, distinct from the store's own failures (*nodestore.ConflictError,
-// *nodestore.FileError, a tree resolution error), which return unwrapped.
+// *nodestore.FileError, a tree resolution error), which return unwrapped. A move or removal of an
+// issue (MoveIssue, RemoveIssue, in move.go) is the exception: it resolves its reference against the
+// issue tree it loads, not the Catalog, and returns the store's result and failure as they are.
 package ops
 
 import (
