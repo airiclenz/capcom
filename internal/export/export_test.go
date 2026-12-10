@@ -456,6 +456,26 @@ func TestWriteHTML_ReadsIssueMovedSinceRefresh(t *testing.T) {
 	}
 }
 
+func TestWriteHTML_UnparseableIssue_PageShowsTheFinding(t *testing.T) {
+	st, ix := exportFixture(t)
+	dir := t.TempDir()
+	broken := issueFile("open", 1, "bogus: x\n", "")
+	if err := os.WriteFile(filepath.Join(st.IssuesDir(), "base-task.md"), []byte(broken), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	_, _, err := export.WriteHTML(dir, st, ix)
+
+	if err != nil {
+		t.Fatalf("WriteHTML: %v", err)
+	}
+	basePage := readPage(t, dir, "issues/base-task.html")
+	want := ".capcom/issues/base-task.md:6: unknown key &#34;bogus&#34;"
+	if !strings.Contains(basePage, want) {
+		t.Errorf("base-task's page lacks the finding %q in place of its body:\n%s", want, basePage)
+	}
+}
+
 func TestWriteHTML_LeavesOutIssueGoneSinceRefresh(t *testing.T) {
 	st, ix := exportFixture(t)
 	dir := t.TempDir()
