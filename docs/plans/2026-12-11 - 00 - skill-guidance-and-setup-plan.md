@@ -163,7 +163,10 @@ knowledge, config.yaml listed, the returned *Store's Root and default Config.Age
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/hooks ./internal/store`
 **Commit:** `refactor(hooks): add inspect variants of the init installers`
 
-## 5. capcom init --dry-run
+## 5. capcom init --dry-run — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the four install* helpers now share one private installOutcome that maps the Status (or the error, through hooksFailure) to the initData value and the "added …" / "would add …" / present line; the real-run text and JSON are unchanged.
+NOTES (2026-12-11): a dry run on an existing store prints no "capcom store already initialized at <root>" line either: it opens with `dry run: nothing written`, then only the would create / would add / already lines, per the item's regression guard.
 
 **What:**
 **Goal:** `capcom init --dry-run [hook flags]` writes nothing and reports per the ratified

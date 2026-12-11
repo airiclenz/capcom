@@ -16,20 +16,29 @@ import (
 type initData struct {
 	// Root is the absolute store directory.
 	Root string `json:"root"`
-	// Created lists the paths init created, relative to the working tree root; empty on a re-run.
+	// Created lists the paths init created, or on a dry run would create, relative to the working
+	// tree root; empty on a re-run.
 	Created []string `json:"created"`
-	// ClaudeHooks is what --claude-hooks did to the Claude Code settings: added or present.
+	// ClaudeHooks is what --claude-hooks did to the Claude Code settings: added or present, or on a
+	// dry run would-add or present.
 	ClaudeHooks string `json:"claude_hooks,omitempty"`
-	// CodexHooks is what --codex-hooks did to the Codex hooks file: added or present.
+	// CodexHooks is what --codex-hooks did to the Codex hooks file: added or present, or on a dry
+	// run would-add or present.
 	CodexHooks string `json:"codex_hooks,omitempty"`
-	// ApogeeHooks is what --apogee-hooks did to the apogee project config: added or present.
+	// ApogeeHooks is what --apogee-hooks did to the apogee project config: added or present, or on
+	// a dry run would-add or present.
 	ApogeeHooks string `json:"apogee_hooks,omitempty"`
-	// CopilotHooks is what --copilot-hooks did to the GitHub Copilot hooks file: added or present.
+	// CopilotHooks is what --copilot-hooks did to the GitHub Copilot hooks file: added or present,
+	// or on a dry run would-add or present.
 	CopilotHooks string `json:"copilot_hooks,omitempty"`
-	// MergeDriver is what --merge-driver did to .gitattributes: added or present.
+	// MergeDriver is what --merge-driver did to .gitattributes: added or present, or on a dry run
+	// would-add or present.
 	MergeDriver string `json:"merge_driver,omitempty"`
-	// GitConfig lists the git config commands --merge-driver leaves for the user to run.
+	// GitConfig lists the git config commands --merge-driver leaves for the user to run; a dry run
+	// leaves it out.
 	GitConfig []string `json:"git_config,omitempty"`
+	// IsDryRun is true when --dry-run reported what init would do and wrote nothing.
+	IsDryRun bool `json:"dry_run,omitempty"`
 }
 
 // Flags of init: add the capcom prime hooks to the Claude Code settings or to the Codex hooks, add
@@ -60,13 +69,17 @@ const (
 		"read; it needs GitHub Copilot CLI 1.0.22 or later.\n\n" +
 		"--merge-driver hands issue files to the capcom-log merge driver in .gitattributes and " +
 		"prints the two git config commands that define it.\n\n" +
-		"The flags are independent and can be combined."
+		"The flags are independent and can be combined.\n\n" +
+		"--dry-run writes nothing: it lists the paths init would create and, for each flag given, " +
+		"whether init would add its entry or finds it already there; it prints no notes, no hooks " +
+		"snippet and no git config commands."
 	initExample = "  capcom init                  # create .capcom/ in this git repository\n" +
 		"  capcom init --claude-hooks   # ...and run capcom prime from Claude Code's session hooks\n" +
 		"  capcom init --codex-hooks    # ...and from Codex's, which needs [features] hooks = true\n" +
 		"  capcom init --apogee-hooks   # ...and from apogee's session-started and compaction-finished reaction\n" +
 		"  capcom init --copilot-hooks  # ...and from GitHub Copilot's sessionStart hook\n" +
-		"  capcom init --merge-driver   # ...and merge issue Logs by entry (prints two git config lines)"
+		"  capcom init --merge-driver   # ...and merge issue Logs by entry (prints two git config lines)\n" +
+		"  capcom init --dry-run --claude-hooks  # print what init would do, and write nothing"
 )
 
 // codexFeatureNote is what init --codex-hooks prints in text mode: Codex ignores its hooks file
@@ -85,10 +98,12 @@ const (
 // line: GitHub Copilot CLI fires sessionStart once per session from 1.0.22 on.
 const copilotVersionNote = "needs GitHub Copilot CLI 1.0.22 or later\n"
 
-// ClaudeHooks, CodexHooks, ApogeeHooks, CopilotHooks and MergeDriver values of initData.
+// ClaudeHooks, CodexHooks, ApogeeHooks, CopilotHooks and MergeDriver values of initData:
+// claudeHooksWouldAdd stands in for claudeHooksAdded on a dry run.
 const (
-	claudeHooksAdded   = string(hooks.Added)
-	claudeHooksPresent = string(hooks.Present)
+	claudeHooksAdded    = string(hooks.Added)
+	claudeHooksPresent  = string(hooks.Present)
+	claudeHooksWouldAdd = "would-add"
 )
 
 // newInitCommand creates the store in the current git working tree, or does nothing when it
@@ -99,8 +114,10 @@ const (
 // With --copilot-hooks it adds the sessionStart hook running capcom prime --additional-context to
 // .github/hooks/capcom.json. With --merge-driver it adds the capcom-log merge driver lines of both
 // issue roots to .gitattributes and prints the git config commands that define the driver. The five flags are
-// independent.
+// independent. With --dry-run it writes nothing and reports what init and each flag given would
+// do, without notes, snippet or git config commands.
 func (a *app) newInitCommand() *cobra.Command {
+	isDryRun := false
 	isClaudeHooks := false
 	isCodexHooks := false
 	isApogeeHooks := false
@@ -117,19 +134,36 @@ func (a *app) newInitCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			opened, created, err := store.Init(cwd)
+			initStore := store.Init
+			if isDryRun {
+				initStore = store.InspectInit
+			}
+			opened, created, err := initStore(cwd)
 			if err != nil {
 				return output.StoreFailure(err)
 			}
 			if created == nil {
 				created = []string{}
 			}
-			data := initData{Root: opened.Root, Created: created}
-			text := initText(opened.Root, opened.Config.Agents.File, created)
-			snippet := "\n" + claudeHooksSnippet()
+			data := initData{Root: opened.Root, Created: created, IsDryRun: isDryRun}
+			var text, snippet string
+			if isDryRun {
+				text = dryRunText(created)
+			} else {
+				text = initText(opened.Root, opened.Config.Agents.File, created)
+				snippet = "\n" + claudeHooksSnippet()
+			}
+			// notes is what text mode prints after a flag's line on a real run; a dry run prints
+			// none of them.
+			notes := func(texts ...string) string {
+				if isDryRun {
+					return ""
+				}
+				return strings.Join(texts, "")
+			}
 			if isClaudeHooks {
 				var line string
-				if data.ClaudeHooks, line, err = installHooks(opened.WorktreeRoot, hooks.Claude); err != nil {
+				if data.ClaudeHooks, line, err = installHooks(opened.WorktreeRoot, hooks.Claude, isDryRun); err != nil {
 					return err
 				}
 				text += line
@@ -137,32 +171,34 @@ func (a *app) newInitCommand() *cobra.Command {
 			}
 			if isCodexHooks {
 				var line string
-				if data.CodexHooks, line, err = installHooks(opened.WorktreeRoot, hooks.Codex); err != nil {
+				if data.CodexHooks, line, err = installHooks(opened.WorktreeRoot, hooks.Codex, isDryRun); err != nil {
 					return err
 				}
-				text += line + codexFeatureNote
+				text += line + notes(codexFeatureNote)
 			}
 			if isApogeeHooks {
 				var line string
-				if data.ApogeeHooks, line, err = installApogeeHooks(opened.WorktreeRoot); err != nil {
+				if data.ApogeeHooks, line, err = installApogeeHooks(opened.WorktreeRoot, isDryRun); err != nil {
 					return err
 				}
-				text += line + apogeeAdoptNote + apogeeVersionNote
+				text += line + notes(apogeeAdoptNote, apogeeVersionNote)
 			}
 			if isCopilotHooks {
 				var line string
-				if data.CopilotHooks, line, err = installCopilotHooks(opened.WorktreeRoot); err != nil {
+				if data.CopilotHooks, line, err = installCopilotHooks(opened.WorktreeRoot, isDryRun); err != nil {
 					return err
 				}
-				text += line + copilotVersionNote
+				text += line + notes(copilotVersionNote)
 			}
 			if isMergeDriver {
 				var line string
-				if data.MergeDriver, line, err = installMergeDriver(opened.WorktreeRoot); err != nil {
+				if data.MergeDriver, line, err = installMergeDriver(opened.WorktreeRoot, isDryRun); err != nil {
 					return err
 				}
-				data.GitConfig = mergeDriverConfig
-				text += line + mergeDriverConfigText()
+				if !isDryRun {
+					data.GitConfig = mergeDriverConfig
+				}
+				text += line + notes(mergeDriverConfigText())
 			}
 			return a.emit(cmd, output.Result{Kind: "init", Data: data, Text: text + snippet})
 		}),
@@ -177,51 +213,65 @@ func (a *app) newInitCommand() *cobra.Command {
 		"also add a sessionStart hook running "+hooks.CopilotPrimeCommand+" to "+hooks.CopilotPath)
 	cmd.Flags().BoolVar(&isMergeDriver, flagMergeDriver, false,
 		"also hand issue files to the capcom-log merge driver in "+hooks.GitattributesPath)
+	cmd.Flags().BoolVar(&isDryRun, flagDryRun, false,
+		"print what init and each flag given would do, and write nothing")
 	return cmd
 }
 
-// installHooks merges the capcom prime hooks into target's settings file and returns the initData
-// value and the text line saying what it did. A settings file hooks refuses is invalid at its path
-// and line.
-func installHooks(worktreeRoot string, target hooks.Target) (status string, line string, err error) {
-	installed, err := hooks.Install(worktreeRoot, target)
-	switch {
-	case err != nil:
-		return "", "", hooksFailure(err)
-	case installed == hooks.Added:
-		return claudeHooksAdded, "added the " + primeCommand + " hooks to " + target.Path + "\n", nil
-	default:
-		return claudeHooksPresent, target.Path + " already runs " + primeCommand + "\n", nil
+// installHooks merges the capcom prime hooks into target's settings file, or on a dry run
+// (isDryRun) only inspects it, and returns the initData value and the text line saying what it did
+// (installOutcome). A settings file hooks refuses is invalid at its path and line.
+func installHooks(worktreeRoot string, target hooks.Target, isDryRun bool) (status string, line string, err error) {
+	install := hooks.Install
+	if isDryRun {
+		install = hooks.Inspect
 	}
+	installed, err := install(worktreeRoot, target)
+	return installOutcome(installed, err, isDryRun,
+		"the "+primeCommand+" hooks to "+target.Path, target.Path+" already runs "+primeCommand)
 }
 
-// installApogeeHooks adds the capcom prime reaction to the apogee project config and returns the
-// initData value and the text line saying what it did. A config hooks refuses is invalid at its
-// path and, where one is to blame, its line.
-func installApogeeHooks(worktreeRoot string) (status string, line string, err error) {
-	installed, err := hooks.InstallApogee(worktreeRoot)
-	switch {
-	case err != nil:
-		return "", "", hooksFailure(err)
-	case installed == hooks.Added:
-		return claudeHooksAdded, "added the " + primeCommand + " reaction to " + hooks.ApogeePath + "\n", nil
-	default:
-		return claudeHooksPresent, hooks.ApogeePath + " already runs " + primeCommand + "\n", nil
+// installApogeeHooks adds the capcom prime reaction to the apogee project config, or on a dry run
+// (isDryRun) only inspects it, and returns the initData value and the text line saying what it did
+// (installOutcome). A config hooks refuses is invalid at its path and, where one is to blame, its
+// line.
+func installApogeeHooks(worktreeRoot string, isDryRun bool) (status string, line string, err error) {
+	install := hooks.InstallApogee
+	if isDryRun {
+		install = hooks.InspectApogee
 	}
+	installed, err := install(worktreeRoot)
+	return installOutcome(installed, err, isDryRun,
+		"the "+primeCommand+" reaction to "+hooks.ApogeePath, hooks.ApogeePath+" already runs "+primeCommand)
 }
 
-// installCopilotHooks adds the capcom prime sessionStart hook to the GitHub Copilot hooks file and
-// returns the initData value and the text line saying what it did. A hooks file hooks refuses is
-// invalid at its path (hooksFailure).
-func installCopilotHooks(worktreeRoot string) (status string, line string, err error) {
-	installed, err := hooks.InstallCopilot(worktreeRoot)
+// installCopilotHooks adds the capcom prime sessionStart hook to the GitHub Copilot hooks file, or
+// on a dry run (isDryRun) only inspects it, and returns the initData value and the text line saying
+// what it did (installOutcome). A hooks file hooks refuses is invalid at its path (hooksFailure).
+func installCopilotHooks(worktreeRoot string, isDryRun bool) (status string, line string, err error) {
+	install := hooks.InstallCopilot
+	if isDryRun {
+		install = hooks.InspectCopilot
+	}
+	installed, err := install(worktreeRoot)
+	return installOutcome(installed, err, isDryRun,
+		"the "+primeCommand+" hook to "+hooks.CopilotPath, hooks.CopilotPath+" already runs "+hooks.CopilotPrimeCommand)
+}
+
+// installOutcome turns what an installer, or on a dry run (isDryRun) its inspect variant, reported
+// into the initData value and the text line: "added <addition>" or "would add <addition>" when the
+// entry is or would be added, presentLine when it is already there. An installer's failure goes
+// through hooksFailure.
+func installOutcome(installed hooks.Status, err error, isDryRun bool, addition, presentLine string) (status string, line string, failure error) {
 	switch {
 	case err != nil:
 		return "", "", hooksFailure(err)
-	case installed == hooks.Added:
-		return claudeHooksAdded, "added the " + primeCommand + " hook to " + hooks.CopilotPath + "\n", nil
+	case installed != hooks.Added:
+		return claudeHooksPresent, presentLine + "\n", nil
+	case isDryRun:
+		return claudeHooksWouldAdd, "would add " + addition + "\n", nil
 	default:
-		return claudeHooksPresent, hooks.CopilotPath + " already runs " + hooks.CopilotPrimeCommand + "\n", nil
+		return claudeHooksAdded, "added " + addition + "\n", nil
 	}
 }
 
@@ -249,18 +299,18 @@ var mergeDriverConfig = []string{
 
 // installMergeDriver adds the capcom-log merge driver lines of both issue roots, .capcom/issues/
 // and .capcom/issues-closed/, to .gitattributes in the working tree at worktreeRoot, each it lacks
-// (hooks.InstallMergeAttribute), and returns the initData value and the text line saying what it
-// did. A .gitattributes that cannot be read or replaced is invalid at its path.
-func installMergeDriver(worktreeRoot string) (status string, line string, err error) {
-	installed, err := hooks.InstallMergeAttribute(worktreeRoot)
-	switch {
-	case err != nil:
-		return "", "", hooksFailure(err)
-	case installed == hooks.Added:
-		return claudeHooksAdded, "added the capcom-log merge driver to " + hooks.GitattributesPath + "\n", nil
-	default:
-		return claudeHooksPresent, hooks.GitattributesPath + " already sets the capcom-log merge driver\n", nil
+// (hooks.InstallMergeAttribute), or on a dry run (isDryRun) only inspects it
+// (hooks.InspectMergeAttribute), and returns the initData value and the text line saying what it
+// did (installOutcome). A .gitattributes that cannot be read or replaced is invalid at its path.
+func installMergeDriver(worktreeRoot string, isDryRun bool) (status string, line string, err error) {
+	install := hooks.InstallMergeAttribute
+	if isDryRun {
+		install = hooks.InspectMergeAttribute
 	}
+	installed, err := install(worktreeRoot)
+	return installOutcome(installed, err, isDryRun,
+		"the capcom-log merge driver to "+hooks.GitattributesPath,
+		hooks.GitattributesPath+" already sets the capcom-log merge driver")
 }
 
 // mergeDriverConfigText is what init --merge-driver prints in text mode: git runs the driver only
@@ -288,6 +338,17 @@ func initText(root, blockFile string, created []string) string {
 		text.WriteString("created " + path + "\n")
 	}
 	text.WriteString(agentsHint(blockFile))
+	return text.String()
+}
+
+// dryRunText is what init --dry-run prints before its per-flag lines: dryRunLine, then a would
+// create line for each path in created.
+func dryRunText(created []string) string {
+	var text strings.Builder
+	text.WriteString(dryRunLine + "\n")
+	for _, path := range created {
+		text.WriteString("would create " + path + "\n")
+	}
 	return text.String()
 }
 

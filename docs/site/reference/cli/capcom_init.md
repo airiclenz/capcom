@@ -25,6 +25,8 @@ Without --claude-hooks it prints the Claude Code hooks that run capcom prime at 
 
 The flags are independent and can be combined.
 
+--dry-run writes nothing: it lists the paths init would create and, for each flag given, whether init would add its entry or finds it already there; it prints no notes, no hooks snippet and no git config commands.
+
 ```
 capcom init [flags]
 ```
@@ -38,6 +40,7 @@ capcom init [flags]
   capcom init --apogee-hooks   # ...and from apogee's session-started and compaction-finished reaction
   capcom init --copilot-hooks  # ...and from GitHub Copilot's sessionStart hook
   capcom init --merge-driver   # ...and merge issue Logs by entry (prints two git config lines)
+  capcom init --dry-run --claude-hooks  # print what init would do, and write nothing
 ```
 
 ### Options
@@ -47,6 +50,7 @@ capcom init [flags]
       --claude-hooks    also add SessionStart and PreCompact hooks running capcom prime to .claude/settings.json
       --codex-hooks     also add SessionStart and PreCompact hooks running capcom prime to .codex/hooks.json
       --copilot-hooks   also add a sessionStart hook running capcom prime --additional-context to .github/hooks/capcom.json
+      --dry-run         print what init and each flag given would do, and write nothing
   -h, --help            help for init
       --merge-driver    also hand issue files to the capcom-log merge driver in .gitattributes
 ```

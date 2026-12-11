@@ -1158,3 +1158,161 @@ func TestInitMergeDriver_CRLFGitattributes_StayCRLFAndKeepTheirMode(t *testing.T
 		t.Errorf("init --merge-driver stdout:\n%s\nwant both git config lines", stdout)
 	}
 }
+
+// initDryRunFlags are the five installer flags init --dry-run reports on.
+var initDryRunFlags = []string{"--claude-hooks", "--codex-hooks", "--apogee-hooks", "--copilot-hooks", "--merge-driver"}
+
+// initDryRunKeys are the initData keys of the five installer flags.
+var initDryRunKeys = []string{"claude_hooks", "codex_hooks", "apogee_hooks", "copilot_hooks", "merge_driver"}
+
+// initDryRunFiles are the files the five installer flags write, relative to the working tree root.
+var initDryRunFiles = []string{".claude/settings.json", ".codex/hooks.json", ".apogee/config.yaml", ".github/hooks/capcom.json", ".gitattributes"}
+
+// assertTreeHoldsOnlyGit fails unless the working tree at root holds nothing but .git.
+func assertTreeHoldsOnlyGit(t *testing.T, root string) {
+	t.Helper()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != ".git" {
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		t.Errorf("working tree holds %v, want only .git", names)
+	}
+}
+
+func TestInitDryRun_FreshRepository_WritesNothingAndReportsWouldAdd(t *testing.T) {
+	root := newGitRepo(t)
+
+	stdout := mustRun(t, root, append([]string{"init", "--dry-run", "--json"}, initDryRunFlags...)...)
+
+	assertTreeHoldsOnlyGit(t, root)
+	data := decodeEnvelope(t, stdout)["data"].(map[string]any)
+	for _, key := range initDryRunKeys {
+		if data[key] != claudeHooksWouldAdd {
+			t.Errorf("data[%s] = %v, want %s", key, data[key], claudeHooksWouldAdd)
+		}
+	}
+	wantCreated := []any{".capcom", ".capcom/issues", ".capcom/knowledge", ".capcom/config.yaml"}
+	if created := data["created"]; fmt.Sprint(created) != fmt.Sprint(wantCreated) {
+		t.Errorf("created = %v, want %v", created, wantCreated)
+	}
+	if data["dry_run"] != true {
+		t.Errorf("dry_run = %v, want true", data["dry_run"])
+	}
+	if gitConfig, has := data["git_config"]; has {
+		t.Errorf("git_config = %v, want it left out on a dry run", gitConfig)
+	}
+	if want := filepath.Join(root, ".capcom"); data["root"] != want {
+		t.Errorf("root = %v, want %s", data["root"], want)
+	}
+}
+
+func TestInitDryRun_AfterInit_ReportsEveryFlagPresent(t *testing.T) {
+	root := newGitRepo(t)
+	mustRun(t, root, append([]string{"init"}, initDryRunFlags...)...)
+	before := make(map[string]string, len(initDryRunFiles))
+	for _, path := range initDryRunFiles {
+		content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			t.Fatalf("init wrote no %s: %v", path, err)
+		}
+		before[path] = string(content)
+	}
+
+	stdout := mustRun(t, root, append([]string{"init", "--dry-run", "--json"}, initDryRunFlags...)...)
+
+	data := decodeEnvelope(t, stdout)["data"].(map[string]any)
+	for _, key := range initDryRunKeys {
+		if data[key] != claudeHooksPresent {
+			t.Errorf("data[%s] = %v, want %s", key, data[key], claudeHooksPresent)
+		}
+	}
+	if created, isList := data["created"].([]any); !isList || len(created) != 0 {
+		t.Errorf("created = %v, want an empty list", data["created"])
+	}
+	if gitConfig, has := data["git_config"]; has {
+		t.Errorf("git_config = %v, want it left out on a dry run", gitConfig)
+	}
+	for _, path := range initDryRunFiles {
+		content, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+		if string(content) != before[path] {
+			t.Errorf("a dry run changed %s", path)
+		}
+	}
+}
+
+func TestInitDryRun_FreshRepository_PrintsOnlyTheWouldLines(t *testing.T) {
+	root := newGitRepo(t)
+
+	stdout := mustRun(t, root, append([]string{"init", "--dry-run"}, initDryRunFlags...)...)
+
+	want := "dry run: nothing written\n" +
+		"would create .capcom\n" +
+		"would create .capcom/issues\n" +
+		"would create .capcom/knowledge\n" +
+		"would create .capcom/config.yaml\n" +
+		"would add the capcom prime hooks to .claude/settings.json\n" +
+		"would add the capcom prime hooks to .codex/hooks.json\n" +
+		"would add the capcom prime reaction to .apogee/config.yaml\n" +
+		"would add the capcom prime hook to .github/hooks/capcom.json\n" +
+		"would add the capcom-log merge driver to .gitattributes\n"
+	if stdout != want {
+		t.Errorf("init --dry-run stdout:\n%s\nwant exactly:\n%s", stdout, want)
+	}
+	assertTreeHoldsOnlyGit(t, root)
+}
+
+func TestInitDryRun_AfterInit_PrintsTheAlreadyLines(t *testing.T) {
+	root := newGitRepo(t)
+	mustRun(t, root, append([]string{"init"}, initDryRunFlags...)...)
+
+	stdout := mustRun(t, root, append([]string{"init", "--dry-run"}, initDryRunFlags...)...)
+
+	want := "dry run: nothing written\n" +
+		".claude/settings.json already runs capcom prime\n" +
+		".codex/hooks.json already runs capcom prime\n" +
+		".apogee/config.yaml already runs capcom prime\n" +
+		".github/hooks/capcom.json already runs capcom prime --additional-context\n" +
+		".gitattributes already sets the capcom-log merge driver\n"
+	if stdout != want {
+		t.Errorf("init --dry-run stdout:\n%s\nwant exactly:\n%s", stdout, want)
+	}
+}
+
+func TestInitDryRun_Plain_PrintsNoSnippetAndNoAgentsHint(t *testing.T) {
+	root := newGitRepo(t)
+
+	stdout := mustRun(t, root, "init", "--dry-run")
+
+	want := "dry run: nothing written\n" +
+		"would create .capcom\n" +
+		"would create .capcom/issues\n" +
+		"would create .capcom/knowledge\n" +
+		"would create .capcom/config.yaml\n"
+	if stdout != want {
+		t.Errorf("init --dry-run stdout:\n%s\nwant exactly:\n%s", stdout, want)
+	}
+	assertTreeHoldsOnlyGit(t, root)
+}
+
+func TestInitDryRun_UnusableSettings_FailsAsInitDoes(t *testing.T) {
+	root := newGitRepo(t)
+	content := "{\n  \"a\": 1,\n  oops\n}\n"
+	writeClaudeSettings(t, root, content)
+
+	_, dryStderr, dryExitCode := runCLI(t, root, "init", "--dry-run", "--claude-hooks")
+	_, statErr := os.Stat(filepath.Join(root, ".capcom"))
+	_, stderr, exitCode := runCLI(t, root, "init", "--claude-hooks")
+
+	if dryExitCode != exitCode || dryStderr != stderr || exitCode != ExitError {
+		t.Errorf("init --dry-run --claude-hooks = %d %q; init --claude-hooks = %d %q; want the same failure",
+			dryExitCode, dryStderr, exitCode, stderr)
+	}
+	if !os.IsNotExist(statErr) {
+		t.Errorf("the failed dry run created .capcom: %v", statErr)
+	}
+}
