@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-11
+
 - A command that reads the store while another session reopens a child issue of a closed parent now finds the child in `.capcom/issues/`. Before, when the reopen created the parent's folder there, the read could leave the child out.
 - On a format 7 store, a command no longer fails when another session closes, reopens or removes an issue while it reads the store. A file gone since its directory was listed is read again once, then left out with the issues below it, and `capcom mv` and `capcom rm` rewrite a dependent issue at the folder it moved to. Before, the command exited 1 with `<path>: lstat <path>: no such file or directory`. A move in flight, which briefly links one file under both folders, no longer reads as a duplicate id. `capcom check` still reports the move when it stopped between its link and its remove, at both names, with the hint to remove the name that is not at the issue's own path (`duplicate id "<id>": the same file as <other>, under a second name, …`), and moves neither.
 - `capcom check` reports each problem once when another session closes, reopens or removes an issue while it reads the store. Before, a check whose read of the store started over printed a problem twice (`bad.md:2 frontmatter …`), and a file moved during the check also left its problem at the path it moved from.
