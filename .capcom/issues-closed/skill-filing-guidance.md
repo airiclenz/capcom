@@ -1,12 +1,14 @@
 ---
 title: The capcom skill teaches the work loop but not how to file and edit
-status: open
+status: done
 type: feature
 priority: 2
 labels: [agent-ergonomics]
 related: [guided-setup-skill]
 plan: 2026-12-11 - 00 - skill-guidance-and-setup-plan
 created: 2026-12-11T15:00:22Z
+closed: 2026-12-11T15:47:32Z
+reason: "Resolved by plan 2026-12-11 - 00 - skill-guidance-and-setup-plan (archived 03f1d7b): SKILL.md Filing and editing section, decision Notes, Briefing missing-block line"
 ---
 
 The capcom skill (`plugins/capcom/skills/capcom/SKILL.md`) teaches the work loop: next, start,

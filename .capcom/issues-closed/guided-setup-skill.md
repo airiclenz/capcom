@@ -1,11 +1,13 @@
 ---
 title: Set up capcom through a skill that asks the user each choice
-status: open
+status: done
 type: feature
 priority: 2
 labels: [agent-ergonomics]
 plan: 2026-12-11 - 00 - skill-guidance-and-setup-plan
 created: 2026-12-11T15:02:38Z
+closed: 2026-12-11T15:47:32Z
+reason: "Resolved by plan 2026-12-11 - 00 - skill-guidance-and-setup-plan (archived 03f1d7b): capcom-setup skill, capcom init --dry-run, skill and docs point to it"
 ---
 
 Today a repository is set up by hand, or by an agent that follows section 2 of the capcom skill
