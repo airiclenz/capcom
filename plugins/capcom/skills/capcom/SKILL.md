@@ -65,7 +65,7 @@ file, and `capcom check` moves one a hand edit of its status left in the wrong d
 
 ## 4. Filing and editing
 
-The conventions below are decision Notes: `capcom know show adr-0024 adr-0025`.
+The conventions below are capcom's own decisions (its ADRs 0024 and 0025), stated here in full.
 
 - **Pick the record.** An Issue is work to do; a Note (`capcom know add`) is a fact, decision or
   rule that lasts; `capcom log <id> <text>` is progress on an Issue. A request to describe the
@@ -79,21 +79,21 @@ The conventions below are decision Notes: `capcom know show adr-0024 adr-0025`.
   `capcom apply <file>`: all or none.
 - **Grouping.** A standing parent (`capcom create --standing`) groups its children;
   `capcom mv <id> --parent <id>` moves an existing Issue below it.
-- **Open questions (adr-0024).** File a `task` Issue labelled `question`, or `decision` for a
-  choice between options; its `## Acceptance` ends "the answer is recorded as a Note". Once it is
-  answered, add the Note and close the Issue with a `--reason` that names the Note.
+- **Open questions (capcom's ADR 0024).** File a `task` Issue labelled `question`, or `decision`
+  for a choice between options; its `## Acceptance` ends "the answer is recorded as a Note". Once
+  it is answered, add the Note and close the Issue with a `--reason` that names the Note.
 - **Editing.** `capcom update <id> --body-append` adds at the very end, after `## Acceptance`. To
   change the description or a list, use `--body-replace-old` with `--body-replace-new`.
-- **Store-only writes (adr-0025).** Filing or editing Issues and Notes needs no Tree lock, however
-  many it writes; a write that warns still means ask the user before writing more. Never commit
-  them unasked: at the end of the turn, name the `.capcom/` files left uncommitted, unless the
-  repository's guide says otherwise.
+- **Store-only writes (capcom's ADR 0025).** Filing or editing Issues and Notes needs no Tree
+  lock, however many it writes; a write that warns still means ask the user before writing more.
+  Never commit them unasked: at the end of the turn, name the `.capcom/` files left uncommitted,
+  unless the repository's guide says otherwise.
 
 ## 5. Tree lock
 
 `capcom start` and `capcom finish` take and free the lock with an Issue. For a change to code or
 docs that spans several files or commits outside an Issue, claim the worktree with
-`capcom lock acquire --purpose <text>`; filing or editing Issues and Notes needs none (adr-0025).
+`capcom lock acquire --purpose <text>`; filing or editing Issues and Notes needs none (ADR 0025).
 Running the same acquire again resumes the lock and prints its token again. Every capcom write you
 make under the lock renews it, so run `capcom lock touch` only when work outlasts the lock's TTL
 (two hours by default) without one, and `capcom lock release` when done; in the session that holds
