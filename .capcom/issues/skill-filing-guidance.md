@@ -5,6 +5,7 @@ type: feature
 priority: 2
 labels: [agent-ergonomics]
 related: [guided-setup-skill]
+plan: 2026-12-11 - 00 - skill-guidance-and-setup-plan
 created: 2026-12-11T15:00:22Z
 ---
 

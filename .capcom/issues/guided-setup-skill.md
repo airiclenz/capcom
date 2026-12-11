@@ -4,6 +4,7 @@ status: open
 type: feature
 priority: 2
 labels: [agent-ergonomics]
+plan: 2026-12-11 - 00 - skill-guidance-and-setup-plan
 created: 2026-12-11T15:02:38Z
 ---
 
