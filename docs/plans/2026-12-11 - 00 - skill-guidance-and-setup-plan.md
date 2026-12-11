@@ -193,7 +193,10 @@ lines asserted exactly, the `dry run: nothing written` opening line included and
 Depends on item 4.
 **Commit:** `feat(init): add --dry-run to report what init would do`
 
-## 6. The capcom-setup skill
+## 6. The capcom-setup skill — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the skill cites the open-question and commit conventions as "capcom's ADR 0024" / "ADR 0025" rather than `capcom know show adr-0024`: those Notes exist only in capcom's own store, and the command exits 3 (not_found) in any other repository.
+NOTES (2026-12-11): Step 1 marks one install way Recommended per platform (brew on macOS/Linux, winget on Windows); on a re-run Step 6 (config) is offered only when the user asks, and Step 8 only when files changed, since config.yaml is never "missing"; the plugin cannot be detected, so the skill says it is installed when the skill runs from it.
 
 **What:**
 **Goal:** `plugins/capcom/skills/capcom-setup/SKILL.md` exists, triggers on "set up capcom" and
