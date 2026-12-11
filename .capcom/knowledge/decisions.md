@@ -32,3 +32,5 @@ The records:
 - `adr-0021`: Closed issues live in .capcom/issues-closed/ from store format 7, and capcom moves them on close, reopen, check and upgrade
 - `adr-0022`: The public Go API is one experimental facade package, store, with its own types, over the write path the CLI shares
 - `adr-0023`: An Issue carries an ext map of strings that capcom keeps, shows and sets but never interprets, from the store format after FormatClosedDir
+- `adr-0024`: Open questions and decisions are filed as Issues labelled question or decision, and a Note records the answer
+- `adr-0025`: Filing or editing Issues and Notes needs no Tree lock, and store-only writes are never committed unasked

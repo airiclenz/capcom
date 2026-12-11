@@ -44,7 +44,9 @@ user through every setup choice, backed by a new `capcom init --dry-run`.
 - 6: guard folded (tree-built binary; Step 0 on a repo without `.capcom/`; `agents.file` before `capcom agents`; Recommended count); then decision 6: Recommended count ≥ 8, one per step.
 - 7: guard folded (decision 7).
 
-## 1. Record the two filing conventions as decision Notes
+## 1. Record the two filing conventions as decision Notes — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): each record has a parent and a `-decision` child only, as the item's adr-0023 shape names; the options weighed against them (a question/decision type, a lock or auto-commit for store writes) sit in the decision bodies, not in a separate `-rejected` child.
 
 **What:**
 **Goal:** Knowledge holds two decision Notes under `decisions`: `adr-0024` (open questions and
