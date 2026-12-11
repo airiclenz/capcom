@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reads and writes through the store package and the CLI are faster on large stores. At 10,000 Issues on a Raspberry Pi 5, creating an Issue takes about 0.24 s instead of 2.1 s, closing one 0.28 s instead of 1.3 s, and listing the ready Issues 0.18 s instead of 0.48 s; show and search take 0.13 s and 0.19 s instead of 0.28 s and 0.34 s.
 - `--kv` output now writes control characters in a value (escape sequences, BEL, DEL, C1 controls and invalid UTF-8) as visible `\xHH` escapes, as text output does, in every record, `WARNING=` line and failure record with its hint lines; TAB stays as is and a line break still reads as a space. Before, a hostile title, ext value, plan, label, warning or error text reached the terminal raw and could clear the screen or set the window title. `--json` output is unchanged.
 - `capcom know mv --json` now reports `"agents": "refreshed"` in `data` when the move refreshed the capcom block of the block file, as its text output and `know rm --json` already did.
+- capcom is now built with Go 1.26.12, which fixes GO-2026-7049, GO-2026-7051 and GO-2026-7052 in `net/http`: the `toolchain` line in `go.mod` moves from go1.26.11, so CI and release binaries carry the patched standard library. The `go 1.25.0` line is unchanged.
 
 ## [0.18.0] - 2026-12-09
 
