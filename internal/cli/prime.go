@@ -50,6 +50,14 @@ const (
 	worktreeLockOwn = "this worktree: held by this session (%s)"
 )
 
+// agentsBlockMissingLine is the Briefing's line on a block file (agents.file) that holds no
+// Managed block, the file's name in place of %s.
+const agentsBlockMissingLine = "agent guide: no capcom block in %s; run capcom agents so every agent " +
+	"learns the commands, or install the capcom Claude Code plugin\n"
+
+// agentsBlockMissing is the agents_block value of a block file that holds no Managed block.
+const agentsBlockMissing = "missing"
+
 // primeListCap is how many issues each Ready list of the Briefing shows; the count covers all.
 const primeListCap = 15
 
@@ -64,6 +72,7 @@ type primeData struct {
 	BrokenRefs     []check.Problem `json:"broken_refs,omitzero"`
 	UnsharedRefs   []check.Problem `json:"unshared_refs,omitzero"`
 	CheckProblems  *int            `json:"check_problems,omitempty"`
+	AgentsBlock    string          `json:"agents_block,omitempty"`
 }
 
 // primeWorktree is the Tree lock state of this worktree: its key, its state as the text names it,
@@ -166,7 +175,8 @@ func primeResult(ancestry func() []proc.Process) output.Result {
 
 // renderBriefing renders composed as prime's result, with lock ages measured back from now and the
 // holder process of this worktree's lock told apart through ancestry, the caller's. A section
-// composed left out is left out of the text and the data, and each failure is one warning.
+// composed left out is left out of the text and the data, and each failure is one warning. A block
+// file without the Managed block adds the agent guide line after the health lines.
 func renderBriefing(
 	composed briefing.Briefing, now time.Time, ancestry func() []proc.Process,
 ) (result output.Result) {
@@ -198,6 +208,10 @@ func renderBriefing(
 		}
 		data.CheckProblems = &health.ProblemCount
 		addHealth(&text, *health)
+	}
+	if blockFile := composed.AgentsFileWithoutBlock; blockFile != "" {
+		data.AgentsBlock = agentsBlockMissing
+		fmt.Fprintf(&text, agentsBlockMissingLine, blockFile)
 	}
 	return output.Result{
 		Kind:      kindPrime,

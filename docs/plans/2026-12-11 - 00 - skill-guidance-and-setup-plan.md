@@ -100,7 +100,10 @@ internal/agents/block.go — lockOpening; internal/cli/prime.go — worktreeLock
 Depends on item 1.
 **Commit:** `docs(plugin): teach filing and editing in the capcom skill`
 
-## 3. Briefing names a missing capcom block
+## 3. Briefing names a missing capcom block — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the Briefing field is `AgentsFileWithoutBlock string` (the configured block file name, empty otherwise) rather than the plan's example `IsAgentsBlockMissing bool`, so the CLI line can name `<agents.file>` from one field; `agents.Status` gains `IsOutside bool`, set by reconcile for a block file linking outside the working tree.
+NOTES (2026-12-11): prime's `--help` long text (primeLong) does not mention the new line; it was left unchanged, so no gendocs run was needed.
 
 **What:**
 **Goal:** `capcom prime` prints `agent guide: no capcom block in <agents.file>; run capcom agents so

@@ -222,6 +222,9 @@ const (
 type Status struct {
 	State State
 	Line  int
+	// IsOutside is a block file that links outside the working tree, which is not read: its State
+	// is StateAbsent, though the file may hold the block.
+	IsOutside bool
 }
 
 // Error is a block file whose markers cannot be told apart: a marker repeated, an end marker
@@ -384,7 +387,7 @@ func write(worktreeRoot, blockFile string, notes []Note, shape Shape) (Status, e
 // any write. It reads the file once: the Status it reports is the one it acted on. It fails as
 // topNotes does, as inspect does, and, when mode writes, as write does. A block file that links
 // outside the working tree is never read: ModeWrite fails as write does, and the other modes report
-// StateAbsent. Every error names blockFile.
+// StateAbsent with IsOutside set. Every error names blockFile.
 func Sync(worktreeRoot, blockFile, knowledgeDir string, shape Shape, mode Mode) (Status, error) {
 	notes, err := topNotes(knowledgeDir)
 	if err != nil {
@@ -404,7 +407,7 @@ func reconcile(worktreeRoot, blockFile string, notes []Note, shape Shape, mode M
 		return Status{}, err
 	}
 	if file.isOutside {
-		return Status{State: StateAbsent}, nil
+		return Status{State: StateAbsent, IsOutside: true}, nil
 	}
 
 	content, err := readGuide(file)

@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/airiclenz/capcom/internal/agents"
 	"github.com/airiclenz/capcom/internal/check"
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/diagnose"
@@ -463,5 +465,99 @@ func TestCompose_IssueChangedOnAnotherBranch_ReportsItElsewhere(t *testing.T) {
 	}}
 	if len(got.Failures) != 0 || !slices.Equal(got.Elsewhere, want) {
 		t.Errorf("Elsewhere = %+v, failures %v; want %+v", got.Elsewhere, got.Failures, want)
+	}
+}
+
+// staleBlockGuide is an AGENTS.md whose Managed block differs from the one capcom renders.
+const staleBlockGuide = "# Guide\n\n" + agents.BeginMarker + "\nAn old block.\n" + agents.EndMarker + "\n"
+
+// writeCurrentBlock writes the current Managed block to the block file of the store at root.
+func writeCurrentBlock(t *testing.T, root string) {
+	t.Helper()
+	opened, err := store.Open(root)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	_, err = agents.Sync(opened.WorktreeRoot, opened.Config.Agents.File, opened.KnowledgeDir(),
+		agents.ShapeOf(opened), agents.ModeWrite)
+	if err != nil {
+		t.Fatalf("agents.Sync: %v", err)
+	}
+}
+
+func TestCompose_BlockFileWithoutTheBlock_NamesItAndAnyBlockLeavesItOut(t *testing.T) {
+	const customBlockFile = "docs/GUIDE.md"
+	customConfig := "format: 6\n" + briefingConfig + "agents:\n  file: " + customBlockFile + "\n"
+	cases := []struct {
+		name  string
+		files map[string]string
+		setup func(t *testing.T, root string)
+		want  string
+	}{
+		{"no AGENTS.md", nil, nil, agents.FileName},
+		{"AGENTS.md without markers", map[string]string{agents.FileName: "# Guide\n"}, nil, agents.FileName},
+		{"current block", nil, writeCurrentBlock, ""},
+		{"stale block", map[string]string{agents.FileName: staleBlockGuide}, nil, ""},
+		{
+			"agents.file without the block",
+			map[string]string{".capcom/config.yaml": customConfig, agents.FileName: staleBlockGuide},
+			nil, customBlockFile,
+		},
+		{"agents.file with the block", map[string]string{".capcom/config.yaml": customConfig}, writeCurrentBlock, ""},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			files := briefingStore()
+			for name, content := range testCase.files {
+				files[name] = content
+			}
+			root := newBriefingRepo(t, files)
+			if testCase.setup != nil {
+				testCase.setup(t, root)
+			}
+
+			got := Compose(root, time.Now())
+
+			if len(got.Failures) != 0 || got.AgentsFileWithoutBlock != testCase.want {
+				t.Errorf("AgentsFileWithoutBlock = %q (failures %v), want %q",
+					got.AgentsFileWithoutBlock, got.Failures, testCase.want)
+			}
+		})
+	}
+}
+
+func TestCompose_BlockFileLinkedOutsideTheTree_LeavesItOut(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("symlink tests do not run on Windows or as root")
+	}
+	root := newBriefingRepo(t, briefingStore())
+	outside := filepath.Join(t.TempDir(), agents.FileName)
+	if err := os.WriteFile(outside, []byte("# Elsewhere\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, agents.FileName)); err != nil {
+		t.Skipf("Symlink: %v", err)
+	}
+
+	got := Compose(root, time.Now())
+
+	if len(got.Failures) != 0 || got.AgentsFileWithoutBlock != "" {
+		t.Errorf("AgentsFileWithoutBlock = %q (failures %v), want it empty", got.AgentsFileWithoutBlock, got.Failures)
+	}
+}
+
+func TestCompose_TangledMarkers_LeaveTheBlockFileOutWithoutAFailure(t *testing.T) {
+	files := briefingStore()
+	files[agents.FileName] = agents.EndMarker + "\n" + agents.BeginMarker + "\n"
+	root := newBriefingRepo(t, files)
+
+	got := Compose(root, time.Now())
+
+	if len(got.Failures) != 0 || got.AgentsFileWithoutBlock != "" {
+		t.Errorf("AgentsFileWithoutBlock = %q (failures %v), want it empty and no failure",
+			got.AgentsFileWithoutBlock, got.Failures)
+	}
+	if got.Health == nil || got.Health.ProblemCount != 2 {
+		t.Errorf("Health = %+v, want the broken ref and the tangled markers counted", got.Health)
 	}
 }

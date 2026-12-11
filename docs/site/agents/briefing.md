@@ -1,6 +1,6 @@
 ---
 title: "The session briefing"
-description: "What capcom prime prints at the start of an agent session (Ready work, Issues in progress, Tree locks, broken and unshared Note refs, store health, Elsewhere) and when to run it."
+description: "What capcom prime prints at the start of an agent session (Ready work, Issues in progress, Tree locks, broken and unshared Note refs, store health, a missing capcom block as agents_block, Elsewhere) and when to run it."
 sidebar: { order: 2 }
 ---
 
@@ -75,6 +75,14 @@ Section by section:
 - **`check`**: the number of problems `capcom check` finds. Anything other than `no problems` is
   worth a `capcom check` before going further. A Standing Parent whose status was moved into the
   `doing` category or a closed one by hand is one of them.
+- **`agent guide`**: printed only when the block file (`agents.file` in `config.yaml`, `AGENTS.md`
+  by default) holds no [Managed block](managed-block.md): it is missing, or carries no capcom
+  markers. The line reads `agent guide: no capcom block in <agents.file>; run capcom agents so
+  every agent learns the commands, or install the capcom Claude Code plugin`, after the `check`
+  line and before any `elsewhere` line. Without the block, an agent that does not run the capcom
+  plugin never learns the commands. A block that is out of date, a block file that links outside
+  the working tree, and markers that cannot be told apart print no line; `capcom check` reports
+  the stale block and the tangled markers.
 - **`elsewhere`**: [Issue changes on other branches](../concepts/branches-and-merging.md#elsewhere)
   that this one has not merged, here an Issue claimed on `rate-limit-work`.
 
@@ -113,6 +121,7 @@ with kind `prime`. Its `data` holds:
 | `broken_refs` | the Note Refs that do not resolve |
 | `unshared_refs` | the Note Refs a clone lacks, in the shape of `broken_refs`; left out when there are none |
 | `check_problems` | the number of problems `capcom check` finds |
+| `agents_block` | `"missing"` when the block file holds no Managed block, the `agent guide:` line of the text; left out otherwise |
 
 The Elsewhere entries sit in the envelope's top-level `elsewhere` array, as for every command.
 

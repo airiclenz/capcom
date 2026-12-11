@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/airiclenz/capcom/internal/agents"
 	"github.com/airiclenz/capcom/internal/check"
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/diagnose"
@@ -65,6 +66,11 @@ type Briefing struct {
 	// HasDoingStatus is whether the store's config.yaml declares a doing status, which capcom
 	// start needs; false when the store could not be opened.
 	HasDoingStatus bool
+	// AgentsFileWithoutBlock is the configured block file (agents.file) when it holds no Managed
+	// block: it is missing, or carries no capcom markers. It is the empty string when the file
+	// holds the block, current or stale, when it links outside the working tree, and when it could
+	// not be read or its markers cannot be told apart, which capcom check reports.
+	AgentsFileWithoutBlock string
 	// Failures are in the order Compose reads the sources: store, index, ready, doing, locks (one
 	// per invalid or unreadable lock record when the rest were listed), check, then one per
 	// Elsewhere scan warning, worded as the scan wrote it.
@@ -119,6 +125,7 @@ func Compose(cwd string, now time.Time) (composed Briefing) {
 		func(part *Briefing) { part.readLocks(s) },
 		func(part *Briefing) { part.readHealth(s) },
 		func(part *Briefing) { part.scanElsewhere(s, now) },
+		func(part *Briefing) { part.readAgentsBlock(s) },
 	)
 	for _, part := range parts {
 		composed.Failures = append(composed.Failures, part.Failures...)
@@ -167,6 +174,9 @@ func (b *Briefing) absorb(part Briefing) {
 	}
 	if part.Elsewhere != nil {
 		b.Elsewhere = part.Elsewhere
+	}
+	if part.AgentsFileWithoutBlock != "" {
+		b.AgentsFileWithoutBlock = part.AgentsFileWithoutBlock
 	}
 }
 
@@ -288,4 +298,17 @@ func (b *Briefing) scanElsewhere(s *store.Store, now time.Time) {
 	for _, warning := range report.Warnings {
 		b.fail(SectionElsewhere, errors.New(warning))
 	}
+}
+
+// readAgentsBlock sets AgentsFileWithoutBlock when the block file of the opened store s holds no
+// Managed block: it is missing or carries no capcom markers. A block file that links outside the
+// working tree sets nothing, and neither does any error, a block file whose markers cannot be told
+// apart included: capcom check reports, or fails on, the same inspection.
+func (b *Briefing) readAgentsBlock(s *store.Store) {
+	blockFile := s.Config.Agents.File
+	status, err := agents.Sync(s.WorktreeRoot, blockFile, s.KnowledgeDir(), agents.ShapeOf(s), agents.ModeInspect)
+	if err != nil || status.State != agents.StateAbsent || status.IsOutside {
+		return
+	}
+	b.AgentsFileWithoutBlock = blockFile
 }

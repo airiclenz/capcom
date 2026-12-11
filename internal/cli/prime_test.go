@@ -62,6 +62,10 @@ func newPrimeStore(t *testing.T) string {
 	return root
 }
 
+// primeAgentsBlockLine is the Briefing's line on an AGENTS.md without the capcom block.
+const primeAgentsBlockLine = "agent guide: no capcom block in AGENTS.md; run capcom agents so every agent " +
+	"learns the commands, or install the capcom Claude Code plugin\n"
+
 func TestPrime_FixtureStore_PrintsTheBriefing(t *testing.T) {
 	root := newPrimeStore(t)
 
@@ -79,7 +83,8 @@ func TestPrime_FixtureStore_PrintsTheBriefing(t *testing.T) {
 		"or capcom start <id> for an issue\n" +
 		"broken Note refs: 1\n" +
 		"  .capcom/knowledge/build-notes.md:3: ref \"gone.go\": no such file or directory\n" +
-		"check: 1 problem; run capcom check\n"
+		"check: 1 problem; run capcom check\n" +
+		primeAgentsBlockLine
 	if exitCode != ExitOK || stderr != "" || stdout != want {
 		t.Fatalf("prime = %d, stderr %q, stdout:\n%s\nwant:\n%s", exitCode, stderr, stdout, want)
 	}
@@ -104,6 +109,53 @@ func TestPrime_JSON_CarriesEverySection(t *testing.T) {
 	}
 	if count := data["ready_unplanned"].(map[string]any)["count"]; count != 2.0 {
 		t.Errorf("ready_unplanned count = %v, want 2", count)
+	}
+}
+
+func TestPrime_WithoutTheBlock_NamesTheBlockFileInTextAndJSON(t *testing.T) {
+	root := newPrimeStore(t)
+
+	stdout, stderr, exitCode := runCLI(t, root, "prime")
+	jsonOut, _, jsonExitCode := runCLI(t, root, "prime", "--json")
+
+	if exitCode != ExitOK || stderr != "" || !strings.HasSuffix(stdout, "check: 1 problem; run capcom check\n"+primeAgentsBlockLine) {
+		t.Errorf("prime = %d, stderr %q, stdout:\n%s\nwant it to end with the check line, then:\n%s",
+			exitCode, stderr, stdout, primeAgentsBlockLine)
+	}
+	data, _ := decodeEnvelope(t, jsonOut)["data"].(map[string]any)
+	if jsonExitCode != ExitOK || data["agents_block"] != "missing" {
+		t.Errorf("prime --json = %d, data %v; want agents_block \"missing\"", jsonExitCode, data)
+	}
+}
+
+func TestPrime_WithTheBlock_LeavesTheAgentGuideLineOut(t *testing.T) {
+	cases := []struct {
+		name   string
+		update func(t *testing.T, root string)
+	}{
+		{"current block", func(*testing.T, string) {}},
+		{"stale block", func(t *testing.T, root string) {
+			t.Helper()
+			mustRun(t, root, "know", "add", "--id", "new-note", "--title", "A new top-level Note")
+		}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			root := newPrimeStore(t)
+			mustRun(t, root, "agents")
+			testCase.update(t, root)
+
+			stdout, stderr, exitCode := runCLI(t, root, "prime")
+			jsonOut, _, jsonExitCode := runCLI(t, root, "prime", "--json")
+
+			if exitCode != ExitOK || stderr != "" || strings.Contains(stdout, "agent guide:") {
+				t.Errorf("prime = %d, stderr %q, stdout:\n%s\nwant no agent guide line", exitCode, stderr, stdout)
+			}
+			data, _ := decodeEnvelope(t, jsonOut)["data"].(map[string]any)
+			if _, isPresent := data["agents_block"]; jsonExitCode != ExitOK || isPresent {
+				t.Errorf("prime --json = %d, data %v; want no agents_block key", jsonExitCode, data)
+			}
+		})
 	}
 }
 
@@ -185,7 +237,8 @@ func TestPrime_UnsharedRef_IsListedAfterTheBrokenRefs(t *testing.T) {
 		"unshared Note refs: 1\n" +
 		"  .capcom/knowledge/log-notes.md:3: ref \"logs/build.log\": " +
 		"is ignored by git, so a clone does not have it\n" +
-		"check: 2 problems; run capcom check\n"
+		"check: 2 problems; run capcom check\n" +
+		primeAgentsBlockLine
 	if exitCode != ExitOK || stderr != "" || !strings.HasSuffix(stdout, want) {
 		t.Fatalf("prime = %d, stderr %q, stdout:\n%s\nwant it to end with:\n%s", exitCode, stderr, stdout, want)
 	}
@@ -672,6 +725,9 @@ func TestPrime_AdditionalContext_CarriesThePlainBriefingOnOneLine(t *testing.T) 
 	}
 	if text := decodeAdditionalContext(t, stdout); text != plain {
 		t.Errorf("additionalContext:\n%s\nwant plain prime's stdout:\n%s", text, plain)
+	}
+	if text := decodeAdditionalContext(t, stdout); !strings.HasSuffix(text, primeAgentsBlockLine) {
+		t.Errorf("additionalContext:\n%s\nwant it to end with:\n%s", text, primeAgentsBlockLine)
 	}
 }
 

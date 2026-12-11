@@ -112,8 +112,8 @@ included). An id the base set does not hold fails with `not_found`.
 
 `capcom prime --json` gives kind `prime` with `data` an object holding one member per section of
 the Briefing: `ready_planned`, `ready_unplanned`, `doing`, `locks`, `worktree`, `broken_refs`,
-`unshared_refs` and `check_problems`. A section whose source failed is left out, and the failure is
-one of the `warnings`. [The Briefing's JSON table](../agents/briefing.md#as-json) describes each
+`unshared_refs`, `check_problems` and `agents_block`. A section whose source failed is left out, and
+the failure is one of the `warnings`. [The Briefing's JSON table](../agents/briefing.md#as-json) describes each
 member.
 
 ### apply
