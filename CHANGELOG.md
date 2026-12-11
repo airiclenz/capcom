@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-11
+
 - The capcom skill gains a "Filing and editing" section: which record to write, searching first, the body and its `## Acceptance`, linked sets through `capcom apply --dry-run` then `capcom apply`, grouping, open questions (ADR 0024), editing a body, and store-only writes needing no Tree lock and never being committed unasked (ADR 0025).
 - `capcom prime` now says when the block file (`agents.file`, `AGENTS.md` by default) holds no capcom block: an `agent guide: no capcom block in <file>; run capcom agents so every agent learns the commands, or install the capcom Claude Code plugin` line after the check line, and `"agents_block": "missing"` under `--json`. A current or stale block, or a block file linking outside the working tree, prints nothing.
 - `capcom init --dry-run` reports what `init` would do and writes nothing. It prints `dry run: nothing written`, a `would create <path>` line for each path `init` would create, and, for each of `--claude-hooks`, `--codex-hooks`, `--apogee-hooks`, `--copilot-hooks` and `--merge-driver` given, either `would add …` (for example `would add the capcom prime hooks to .claude/settings.json`) or the `… already runs capcom prime` line a real run prints. It prints no notes, no hooks snippet and no git config commands. Its `--json` carries `"dry_run": true`, `created` lists the paths `init` would create, each flag given is `would-add` or `present`, and `git_config` is left out. A settings file that `init` would refuse fails the dry run the same way.
