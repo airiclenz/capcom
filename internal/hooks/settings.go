@@ -9,7 +9,9 @@
 // it in a working tree. The GitHub Copilot hooks file, .github/hooks/capcom.json, gains a
 // sessionStart hook running capcom prime --additional-context: MergeCopilot is the JSON edit, which
 // adds a missing version member and keeps every other member as Merge does, and InstallCopilot
-// reads, merges and writes it in a working tree.
+// reads, merges and writes it in a working tree. Each installer has an inspect variant, Inspect,
+// InspectMergeAttribute, InspectApogee and InspectCopilot, which reads and merges as the installer
+// does and reports the same Status without writing anything.
 package hooks
 
 import (
@@ -38,16 +40,20 @@ const (
 	settingsSeparator = ","
 )
 
-// Status is what Install, InstallMergeAttribute, InstallApogee or InstallCopilot did to its file.
+// Status is what Install, InstallMergeAttribute, InstallApogee or InstallCopilot did to its file,
+// or what its inspect variant, Inspect, InspectMergeAttribute, InspectApogee or InspectCopilot,
+// finds the installer would do.
 type Status string
 
 // Status values of the installers.
 const (
-	// Added means the file was written: at least one settings event gained the capcom prime group,
-	// or the .gitattributes line, the apogee reaction or the Copilot sessionStart hook was added.
+	// Added means the file was written, or from an inspect variant would be: at least one settings
+	// event gained the capcom prime group, or the .gitattributes line, the apogee reaction or the
+	// Copilot sessionStart hook was added.
 	Added Status = "added"
 	// Present means every settings event already ran capcom prime, or the .gitattributes line, the
-	// apogee reaction or the Copilot sessionStart hook was already there; the file was left as it is.
+	// apogee reaction or the Copilot sessionStart hook was already there; the file was left as it is,
+	// and an inspect variant finds the installer would leave it so.
 	Present Status = "present"
 )
 
@@ -146,19 +152,74 @@ func Snippet(target Target) []byte {
 // Merge refuses fails as *Error naming target.Path and leaves the file untouched; a failed write of
 // a new file returns nodefile.WriteFileAtomic's error as is.
 func Install(worktreeRoot string, target Target) (Status, error) {
-	path := filepath.Join(worktreeRoot, filepath.FromSlash(target.Path))
-	content, isMissing, err := readWorktreeFile(path, target.Path)
+	return installFile(worktreeRoot, target.Path, mergeTarget(target))
+}
+
+// Inspect reports what Install would do to target's file in the working tree at worktreeRoot and
+// writes nothing: Added when Install would write the file, Present when it would leave it as it
+// is. It reads and merges the file as Install does, so it fails with the same *Error on a file
+// Install cannot read or Merge refuses; a write failure only Install can meet.
+func Inspect(worktreeRoot string, target Target) (Status, error) {
+	status, _, err := planFile(worktreeRoot, target.Path, mergeTarget(target))
+	return status, err
+}
+
+// mergeTarget is Merge for target as a mergeFunc.
+func mergeTarget(target Target) mergeFunc {
+	return func(content []byte) ([]byte, Status, error) {
+		merged, isAdded, err := Merge(content, target)
+		if err != nil {
+			return nil, "", err
+		}
+		return merged, statusOf(isAdded), nil
+	}
+}
+
+// statusOf is Added when an edit added to the file, otherwise Present.
+func statusOf(isAdded bool) Status {
+	if isAdded {
+		return Added
+	}
+	return Present
+}
+
+// mergeFunc is the pure edit of an installer: the merged content of a file and its Status, from
+// the file's content, empty for a missing file. On Present, merged is content unchanged.
+type mergeFunc func(content []byte) (merged []byte, status Status, err error)
+
+// pendingWrite is the write an installer would make: content to the file at path, shown as
+// displayPath, which isMissing when it does not exist yet.
+type pendingWrite struct {
+	path        string
+	displayPath string
+	content     []byte
+	isMissing   bool
+}
+
+// planFile reads the file at displayPath, relative to worktreeRoot and slash-separated, through
+// readWorktreeFile and merges its content with merge, writing nothing. It returns the Status and
+// the write that would make it so; a read or merge failure returns no Status.
+func planFile(worktreeRoot, displayPath string, merge mergeFunc) (Status, pendingWrite, error) {
+	path := filepath.Join(worktreeRoot, filepath.FromSlash(displayPath))
+	content, isMissing, err := readWorktreeFile(path, displayPath)
 	if err != nil {
-		return "", err
+		return "", pendingWrite{}, err
 	}
-	merged, isAdded, err := Merge(content, target)
+	merged, status, err := merge(content)
 	if err != nil {
-		return "", err
+		return "", pendingWrite{}, err
 	}
-	if !isAdded {
-		return Present, nil
+	return status, pendingWrite{path: path, displayPath: displayPath, content: merged, isMissing: isMissing}, nil
+}
+
+// installFile plans the file at displayPath as planFile does and, when the plan is Added, writes
+// it through writeWorktreeFile. It is the read, merge and write every installer shares.
+func installFile(worktreeRoot, displayPath string, merge mergeFunc) (Status, error) {
+	status, pending, err := planFile(worktreeRoot, displayPath, merge)
+	if err != nil || status == Present {
+		return status, err
 	}
-	if err := writeWorktreeFile(path, target.Path, merged, isMissing); err != nil {
+	if err := writeWorktreeFile(pending.path, pending.displayPath, pending.content, pending.isMissing); err != nil {
 		return "", err
 	}
 	return Added, nil

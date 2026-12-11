@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -61,19 +60,17 @@ var (
 // naming ApogeePath and leaves the file untouched; a failed write of a new file returns
 // nodefile.WriteFileAtomic's error as is.
 func InstallApogee(worktreeRoot string) (Status, error) {
-	path := filepath.Join(worktreeRoot, filepath.FromSlash(ApogeePath))
-	content, isMissing, err := readWorktreeFile(path, ApogeePath)
-	if err != nil {
-		return "", err
-	}
-	merged, status, err := MergeApogee(content)
-	if err != nil || status == Present {
-		return status, err
-	}
-	if err := writeWorktreeFile(path, ApogeePath, merged, isMissing); err != nil {
-		return "", err
-	}
-	return Added, nil
+	return installFile(worktreeRoot, ApogeePath, MergeApogee)
+}
+
+// InspectApogee reports what InstallApogee would do to the apogee config in the working tree at
+// worktreeRoot and writes nothing: Added when InstallApogee would write the file, Present when it
+// would leave it as it is. It reads and merges the file as InstallApogee does, so it fails with the
+// same *Error on a file InstallApogee cannot read or MergeApogee refuses; a write failure only
+// InstallApogee can meet.
+func InspectApogee(worktreeRoot string) (Status, error) {
+	status, _, err := planFile(worktreeRoot, ApogeePath, MergeApogee)
+	return status, err
 }
 
 // MergeApogee adds the capcom prime reaction, firing on session-started and compaction-finished,

@@ -2,7 +2,6 @@ package hooks
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"slices"
 )
 
@@ -48,19 +47,17 @@ type copilotHookCommands struct {
 // MergeCopilot refuses fails as *Error naming CopilotPath and leaves the file untouched; a failed
 // write of a new file returns nodefile.WriteFileAtomic's error as is.
 func InstallCopilot(worktreeRoot string) (Status, error) {
-	path := filepath.Join(worktreeRoot, filepath.FromSlash(CopilotPath))
-	content, isMissing, err := readWorktreeFile(path, CopilotPath)
-	if err != nil {
-		return "", err
-	}
-	merged, status, err := MergeCopilot(content)
-	if err != nil || status == Present {
-		return status, err
-	}
-	if err := writeWorktreeFile(path, CopilotPath, merged, isMissing); err != nil {
-		return "", err
-	}
-	return Added, nil
+	return installFile(worktreeRoot, CopilotPath, MergeCopilot)
+}
+
+// InspectCopilot reports what InstallCopilot would do to the Copilot hooks file in the working
+// tree at worktreeRoot and writes nothing: Added when InstallCopilot would write the file, Present
+// when it would leave it as it is. It reads and merges the file as InstallCopilot does, so it fails
+// with the same *Error on a file InstallCopilot cannot read or MergeCopilot refuses; a write failure
+// only InstallCopilot can meet.
+func InspectCopilot(worktreeRoot string) (Status, error) {
+	status, _, err := planFile(worktreeRoot, CopilotPath, MergeCopilot)
+	return status, err
 }
 
 // MergeCopilot appends the hook {"type": "command", "command": CopilotPrimeCommand} to the

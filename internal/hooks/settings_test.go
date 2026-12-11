@@ -2,6 +2,7 @@ package hooks_test
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -295,4 +296,112 @@ func TestInstall_UnusableSettings_FailWithPathAndStayAsTheyAre(t *testing.T) {
 			}
 		})
 	}
+}
+
+// inspector is an installer's inspect variant and the installer itself, for the file at path,
+// relative to the working tree root and slash-separated.
+type inspector struct {
+	name    string
+	path    string
+	inspect func(worktreeRoot string) (hooks.Status, error)
+	install func(worktreeRoot string) (hooks.Status, error)
+}
+
+// targetInspector is Inspect and Install for target.
+func targetInspector(target hooks.Target) inspector {
+	return inspector{
+		name:    "Inspect",
+		path:    target.Path,
+		inspect: func(root string) (hooks.Status, error) { return hooks.Inspect(root, target) },
+		install: func(root string) (hooks.Status, error) { return hooks.Install(root, target) },
+	}
+}
+
+// assertInspectFreshTree checks that the inspect variant reports Added in an empty working tree
+// and leaves the file missing.
+func assertInspectFreshTree(t *testing.T, in inspector) {
+	t.Helper()
+	root := t.TempDir()
+
+	status, err := in.inspect(root)
+
+	if err != nil || status != hooks.Added {
+		t.Errorf("%s = %q, %v; want added", in.name, status, err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(in.path))); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%s after %s: %v, want it still missing", in.path, in.name, err)
+	}
+}
+
+// assertInspectAfterInstall checks that the inspect variant reports Present once the installer ran.
+func assertInspectAfterInstall(t *testing.T, in inspector) {
+	t.Helper()
+	root := t.TempDir()
+	if _, err := in.install(root); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+
+	status, err := in.inspect(root)
+
+	if err != nil || status != hooks.Present {
+		t.Errorf("%s = %q, %v; want present", in.name, status, err)
+	}
+}
+
+// assertInspectFailsAsInstall checks that the inspect variant fails on the entry makeEntry puts at
+// the file's path with the *hooks.Error the installer fails with, and leaves the entry as it is.
+func assertInspectFailsAsInstall(t *testing.T, in inspector, makeEntry func(t *testing.T, path string)) {
+	t.Helper()
+	root := t.TempDir()
+	path := filepath.Join(root, filepath.FromSlash(in.path))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	makeEntry(t, path)
+	wantType, wantSize := entryMode(t, path)
+
+	status, err := in.inspect(root)
+
+	if gotType, gotSize := entryMode(t, path); gotType != wantType || gotSize != wantSize {
+		t.Errorf("entry = %v, %d bytes; want %v, %d bytes untouched", gotType, gotSize, wantType, wantSize)
+	}
+	_, installErr := in.install(root)
+	var failure, installFailure *hooks.Error
+	if !errors.As(err, &failure) || !errors.As(installErr, &installFailure) || *failure != *installFailure || status != "" {
+		t.Errorf("%s = %q, %v; want the installer's %v", in.name, status, err, installErr)
+	}
+}
+
+// contentEntry makes an entry maker writing content to the file at path.
+func contentEntry(content string) func(t *testing.T, path string) {
+	return func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("WriteFile(%s): %v", path, err)
+		}
+	}
+}
+
+func TestInspect_FreshTree_ReportsAddedAndWritesNothing(t *testing.T) {
+	for _, target := range []hooks.Target{hooks.Claude, hooks.Codex} {
+		t.Run(target.Path, func(t *testing.T) { assertInspectFreshTree(t, targetInspector(target)) })
+	}
+}
+
+func TestInspect_AfterInstall_ReportsPresent(t *testing.T) {
+	for _, target := range []hooks.Target{hooks.Claude, hooks.Codex} {
+		t.Run(target.Path, func(t *testing.T) { assertInspectAfterInstall(t, targetInspector(target)) })
+	}
+}
+
+func TestInspect_UnusableSettings_FailAsInstallAndStayAsTheyAre(t *testing.T) {
+	for _, unusable := range unusableFiles {
+		t.Run(unusable.name, func(t *testing.T) {
+			assertInspectFailsAsInstall(t, targetInspector(hooks.Claude), unusable.make)
+		})
+	}
+}
+
+func TestInspect_RefusedSettings_FailAsInstallAndStayAsTheyAre(t *testing.T) {
+	assertInspectFailsAsInstall(t, targetInspector(hooks.Claude), contentEntry("[]\n"))
 }

@@ -310,3 +310,29 @@ func reactionMoments(reaction *yaml.Node) []string {
 	}
 	return moments
 }
+
+// apogeeInspector is InspectApogee and InstallApogee.
+var apogeeInspector = inspector{
+	name:    "InspectApogee",
+	path:    hooks.ApogeePath,
+	inspect: hooks.InspectApogee,
+	install: hooks.InstallApogee,
+}
+
+func TestInspectApogee_FreshTree_ReportsAddedAndWritesNothing(t *testing.T) {
+	assertInspectFreshTree(t, apogeeInspector)
+}
+
+func TestInspectApogee_AfterInstall_ReportsPresent(t *testing.T) {
+	assertInspectAfterInstall(t, apogeeInspector)
+}
+
+func TestInspectApogee_UnusableConfig_FailsAsInstallAndStaysAsItIs(t *testing.T) {
+	for _, unusable := range unusableFiles {
+		t.Run(unusable.name, func(t *testing.T) { assertInspectFailsAsInstall(t, apogeeInspector, unusable.make) })
+	}
+}
+
+func TestInspectApogee_RefusedConfig_FailsAsInstallAndStaysAsItIs(t *testing.T) {
+	assertInspectFailsAsInstall(t, apogeeInspector, contentEntry("reactions: []\n"))
+}

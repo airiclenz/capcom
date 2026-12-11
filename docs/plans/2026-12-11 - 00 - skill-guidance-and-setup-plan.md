@@ -133,7 +133,11 @@ asserting the exact line above; `--additional-context` contains it; the two pinn
 - `go vet ./internal/briefing ./internal/cli`
 **Commit:** `feat(prime): name a missing capcom block in the Briefing`
 
-## 4. Inspect variants of the init installers
+## 4. Inspect variants of the init installers — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): names chosen: hooks.Inspect(root, target), InspectApogee, InspectCopilot, InspectMergeAttribute; store.InspectInit(cwd) returns (*Store, []string, error) like Init. All four installers now share one private read+merge step (planFile) and write step (installFile) in settings.go; Install/InstallMergeAttribute adapt via mergeTarget/mergeAttribute and statusOf.
+NOTES (2026-12-11): InspectInit leaves Init untouched (own Stat for the three directories, Lstat for config.yaml); a Stat/Lstat failure other than not-exist is returned as "<rel>: <err>", where Init would instead attempt the Mkdir and report its error.
+NOTES (2026-12-11): the shared inspect test helpers (inspector, assertInspectFreshTree, assertInspectAfterInstall, assertInspectFailsAsInstall, contentEntry) live in settings_test.go, since helpers_test.go is outside Files; Inspect's fresh-tree and after-install tests run for both Claude and Codex targets.
 
 **What:** Recast at the regression check (2026-12-11).
 **Goal:** `internal/hooks` offers, for each installer (`Install` per `Target`, `InstallApogee`,

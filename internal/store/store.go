@@ -112,6 +112,52 @@ func Init(cwd string) (*Store, []string, error) {
 	return store, created, nil
 }
 
+// InspectInit reports what Init would do in the git working tree containing cwd and creates
+// nothing. It returns the located store and the paths Init would create, relative to the working
+// tree root with forward slashes, in Init's creation order: none for a complete store. The store's
+// Config is the one Init would leave it with: config.Default() for a store Init would create, the
+// default configuration at config.MissingFormat for an existing store without config.yaml, and
+// config.yaml as Open reads it otherwise. Something other than a directory at a store directory's
+// path fails as Init fails on it; so do a config.yaml Open cannot read and any other failure to
+// look at a path.
+func InspectInit(cwd string) (*Store, []string, error) {
+	store, err := locate(cwd)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var created []string
+	isNewStore := false
+	for _, dir := range []string{"", issuesDir, knowledgeDir} {
+		info, err := os.Stat(filepath.Join(store.Root, dir))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			created = append(created, store.relative(dir))
+			isNewStore = isNewStore || dir == ""
+		case err != nil:
+			return nil, nil, fmt.Errorf("%s: %w", store.relative(dir), err)
+		case !info.IsDir():
+			return nil, nil, fmt.Errorf("%s: exists and is not a directory", store.relative(dir))
+		}
+	}
+	_, err = os.Lstat(store.ConfigPath())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, fmt.Errorf("%s: %w", store.relative(configFile), err)
+	}
+	if err != nil {
+		created = append(created, store.relative(configFile))
+	}
+
+	if isNewStore {
+		store.Config = config.Default()
+		return store, created, nil
+	}
+	if err := store.loadConfig(); err != nil {
+		return nil, nil, err
+	}
+	return store, created, nil
+}
+
 // IssuesDir returns the directory that holds the issue tree.
 func (s *Store) IssuesDir() string {
 	return filepath.Join(s.Root, issuesDir)

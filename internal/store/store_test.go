@@ -270,6 +270,110 @@ func TestInit_StoreDirIsAFile_FailsNamingItAndCreatesNothing(t *testing.T) {
 	}
 }
 
+// treeEntries returns the names of the entries in dir, sorted.
+func treeEntries(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir(%s): %v", dir, err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func TestInspectInit_NewRepository_ListsTheLayoutAndCreatesNothing(t *testing.T) {
+	root := newRepo(t)
+
+	store, created, err := InspectInit(root)
+
+	if err != nil {
+		t.Fatalf("InspectInit: %v", err)
+	}
+	want := []string{".capcom", ".capcom/issues", ".capcom/knowledge", ".capcom/config.yaml"}
+	if !reflect.DeepEqual(created, want) {
+		t.Errorf("created = %v, want %v", created, want)
+	}
+	if wantRoot := filepath.Join(resolved(t, root), ".capcom"); store.Root != wantRoot {
+		t.Errorf("Root = %s, want %s", store.Root, wantRoot)
+	}
+	if !reflect.DeepEqual(store.Config, config.Default()) || store.Config.Agents.File == "" {
+		t.Errorf("Config = %+v, want the default with its agents file", store.Config)
+	}
+	if names := treeEntries(t, root); !reflect.DeepEqual(names, []string{".git"}) {
+		t.Errorf("working tree holds %v, want only .git", names)
+	}
+}
+
+func TestInspectInit_CompleteStore_ListsNothingAndReadsConfig(t *testing.T) {
+	root := newRepo(t)
+	if _, _, err := Init(root); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	custom := "statuses:\n  todo: todo\n  closed: done\n"
+	writeConfig(t, root, custom)
+	want, err := config.Parse(".capcom/config.yaml", []byte(custom))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	store, created, err := InspectInit(root)
+
+	if err != nil || len(created) != 0 {
+		t.Fatalf("InspectInit: created = %v err = %v, want nothing", created, err)
+	}
+	if !reflect.DeepEqual(store.Config, want) {
+		t.Errorf("Config = %+v, want %+v from config.yaml", store.Config, want)
+	}
+}
+
+func TestInspectInit_ExistingStoreWithoutConfig_ListsConfigAtMissingFormat(t *testing.T) {
+	root := newRepo(t)
+	existing, _, err := Init(root)
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	removeConfig(t, existing)
+
+	store, created, err := InspectInit(root)
+
+	if err != nil {
+		t.Fatalf("InspectInit: %v", err)
+	}
+	if want := []string{".capcom/config.yaml"}; !reflect.DeepEqual(created, want) {
+		t.Errorf("created = %v, want %v", created, want)
+	}
+	if store.Config.Format != config.MissingFormat {
+		t.Errorf("Config.Format = %d, want %d", store.Config.Format, config.MissingFormat)
+	}
+	if _, err := os.Lstat(store.ConfigPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("config.yaml: %v, want it still missing", err)
+	}
+}
+
+func TestInspectInit_StoreDirIsAFile_FailsAsInitAndCreatesNothing(t *testing.T) {
+	root := newRepo(t)
+	storePath := filepath.Join(root, ".capcom")
+	const content = "not a store\n"
+	if err := os.WriteFile(storePath, []byte(content), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	_, _, err := InspectInit(root)
+
+	if err == nil || !strings.Contains(err.Error(), ".capcom: exists and is not a directory") {
+		t.Fatalf("err = %v, want .capcom: exists and is not a directory", err)
+	}
+	if got, _ := os.ReadFile(storePath); string(got) != content {
+		t.Errorf(".capcom = %q, want %q unchanged", got, content)
+	}
+	if names := treeEntries(t, root); !reflect.DeepEqual(names, []string{".capcom", ".git"}) {
+		t.Errorf("working tree holds %v, want [.capcom .git]", names)
+	}
+}
+
 func TestOpen_WithoutStore_FailsNotInitialized(t *testing.T) {
 	root := newRepo(t)
 

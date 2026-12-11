@@ -318,3 +318,29 @@ func TestInstallCopilot_UnusableFile_FailsWithPathAndStaysAsItIs(t *testing.T) {
 		})
 	}
 }
+
+// copilotInspector is InspectCopilot and InstallCopilot.
+var copilotInspector = inspector{
+	name:    "InspectCopilot",
+	path:    hooks.CopilotPath,
+	inspect: hooks.InspectCopilot,
+	install: hooks.InstallCopilot,
+}
+
+func TestInspectCopilot_FreshTree_ReportsAddedAndWritesNothing(t *testing.T) {
+	assertInspectFreshTree(t, copilotInspector)
+}
+
+func TestInspectCopilot_AfterInstall_ReportsPresent(t *testing.T) {
+	assertInspectAfterInstall(t, copilotInspector)
+}
+
+func TestInspectCopilot_UnusableFile_FailsAsInstallAndStaysAsItIs(t *testing.T) {
+	for _, unusable := range unusableFiles {
+		t.Run(unusable.name, func(t *testing.T) { assertInspectFailsAsInstall(t, copilotInspector, unusable.make) })
+	}
+}
+
+func TestInspectCopilot_RefusedFile_FailsAsInstallAndStaysAsItIs(t *testing.T) {
+	assertInspectFailsAsInstall(t, copilotInspector, contentEntry("{\"version\": 2}\n"))
+}

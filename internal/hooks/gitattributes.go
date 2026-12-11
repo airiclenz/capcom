@@ -35,19 +35,23 @@ const (
 // regular file, is larger than 1 MiB, or cannot be read or replaced fails as *Error naming
 // GitattributesPath; a failed write of a new file returns nodefile.WriteFileAtomic's error as is.
 func InstallMergeAttribute(worktreeRoot string) (Status, error) {
-	path := filepath.Join(worktreeRoot, GitattributesPath)
-	content, isMissing, err := readWorktreeFile(path, GitattributesPath)
-	if err != nil {
-		return "", err
-	}
+	return installFile(worktreeRoot, GitattributesPath, mergeAttribute)
+}
+
+// InspectMergeAttribute reports what InstallMergeAttribute would do to the .gitattributes file in
+// the working tree at worktreeRoot and writes nothing: Added when InstallMergeAttribute would write
+// the file, Present when it already holds both lines. It reads the file as InstallMergeAttribute
+// does, so it fails with the same *Error on a file InstallMergeAttribute cannot read; a write
+// failure only InstallMergeAttribute can meet.
+func InspectMergeAttribute(worktreeRoot string) (Status, error) {
+	status, _, err := planFile(worktreeRoot, GitattributesPath, mergeAttribute)
+	return status, err
+}
+
+// mergeAttribute is AppendMergeAttribute as a mergeFunc.
+func mergeAttribute(content []byte) ([]byte, Status, error) {
 	appended, isAdded := AppendMergeAttribute(content)
-	if !isAdded {
-		return Present, nil
-	}
-	if err := writeWorktreeFile(path, GitattributesPath, appended, isMissing); err != nil {
-		return "", err
-	}
-	return Added, nil
+	return appended, statusOf(isAdded), nil
 }
 
 // ExtendMergeAttribute adds the closed issues root's merge driver line to the .gitattributes file

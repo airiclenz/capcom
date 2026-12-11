@@ -205,3 +205,27 @@ func TestExtendMergeAttribute_UnusableFile_FailsWithPathAndStaysAsItIs(t *testin
 func ptr(content string) *string {
 	return &content
 }
+
+// mergeAttributeInspector is InspectMergeAttribute and InstallMergeAttribute.
+var mergeAttributeInspector = inspector{
+	name:    "InspectMergeAttribute",
+	path:    hooks.GitattributesPath,
+	inspect: hooks.InspectMergeAttribute,
+	install: hooks.InstallMergeAttribute,
+}
+
+func TestInspectMergeAttribute_FreshTree_ReportsAddedAndWritesNothing(t *testing.T) {
+	assertInspectFreshTree(t, mergeAttributeInspector)
+}
+
+func TestInspectMergeAttribute_AfterInstall_ReportsPresent(t *testing.T) {
+	assertInspectAfterInstall(t, mergeAttributeInspector)
+}
+
+func TestInspectMergeAttribute_UnusableFile_FailsAsInstallAndStaysAsItIs(t *testing.T) {
+	for _, unusable := range unusableFiles {
+		t.Run(unusable.name, func(t *testing.T) {
+			assertInspectFailsAsInstall(t, mergeAttributeInspector, unusable.make)
+		})
+	}
+}
