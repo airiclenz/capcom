@@ -132,11 +132,15 @@ On an older Claude Code, add the marketplace first:
 /plugin install capcom@airiclenz
 ```
 
-The plugin installs once for you, not per repository, and brings two things:
+The plugin installs once for you, not per repository, and brings three things:
 
-- **A `capcom` skill.** It tells Claude how to install the binary, set a repository up with
-  `capcom init` and `capcom agents`, and work an Issue from `capcom next` through `capcom start`
-  to `capcom finish`.
+- **A `capcom` skill.** It tells Claude how to install the binary, work an Issue from
+  `capcom next` through `capcom start` to `capcom finish`, and file and edit Issues and Notes.
+- **A `capcom-setup` skill.** This is the way to set up a repository with the plugin: ask Claude
+  to set up capcom, and it walks you through every choice in turn (the binary, the store, the
+  agents you use and their session hooks, the agent guide, the merge driver, `config.yaml`, the
+  base Knowledge and the commit), after checking what is already in place with
+  `capcom init --dry-run`.
 - **The same two hooks as above**, running `capcom prime` at session start and before compaction.
   They stay silent when the `capcom` binary is missing, when the repository has no `.capcom/`, and
   when `.claude/settings.json`, `.claude/settings.local.json` or your user-level settings already

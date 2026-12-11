@@ -118,8 +118,9 @@ capcom is a plain CLI, so any agent that can run a shell command can use it.
   the Knowledge tree, and imports it with `@AGENTS.md` from `CLAUDE.md` and `GEMINI.md` when
   they exist. `capcom agents --check` fails in CI when the block is stale.
 - **Claude Code plugin.** In Claude Code 2.1.275 or later,
-  `/plugin install capcom --marketplace airiclenz/capcom` adds a capcom skill and runs
-  `capcom prime` at session start and before compaction in any repository with a `.capcom/`
+  `/plugin install capcom --marketplace airiclenz/capcom` adds a capcom skill, a `capcom-setup`
+  skill that sets up a repository step by step, and runs `capcom prime` at session start and
+  before compaction in any repository with a `.capcom/`
   ([Agent setup](docs/site/agents/agent-setup.md#claude-code-plugin)).
 - **Claude Code, Codex, apogee and GitHub Copilot hooks.** `capcom init --claude-hooks`,
   `--codex-hooks`, `--apogee-hooks` or `--copilot-hooks` runs `capcom prime` at session start, so
@@ -170,6 +171,10 @@ capcom ui                       # browse it all in the terminal UI
 git add .capcom AGENTS.md       # plus CLAUDE.md or GEMINI.md if capcom agents changed them
 git commit -m "chore: track issues with capcom"
 ```
+
+With the [Claude Code plugin](docs/site/agents/agent-setup.md#claude-code-plugin), ask Claude to
+set up capcom instead: its `capcom-setup` skill walks you through each choice, from the session
+hooks to the first Knowledge Notes.
 
 ## Commands
 

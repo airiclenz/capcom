@@ -22,16 +22,17 @@ Run `capcom version`. If the command is not found, install it, asking the user f
 
 ## 2. Set up a repository
 
-Only when the user asks for capcom in a repository that has no `.capcom/` yet. From the
-repository root:
+Only when the user asks for capcom in a repository that has no `.capcom/` yet, or to finish or
+check a setup. Use the `capcom-setup` skill: it asks the user every choice in turn (the agents
+in use and their session hooks, the agent guide, the merge driver, `config.yaml`, the base
+Knowledge and the commit).
+
+Without the `capcom-setup` skill, from the repository root:
 
 1. `capcom init` creates `.capcom/` with `issues/`, `knowledge/` and `config.yaml`.
 2. `capcom agents` writes the capcom block into `AGENTS.md` and links it from `CLAUDE.md` and
    `GEMINI.md` when they exist, so every agent learns the commands.
-3. Optional: `capcom init --claude-hooks` adds the `capcom prime` hooks to
-   `.claude/settings.json`, so collaborators without this plugin get the Briefing too. This
-   plugin's own hook then stands down, and the Briefing never prints twice.
-4. Commit `.capcom/`, `AGENTS.md` and every file the commands changed.
+3. Commit `.capcom/`, `AGENTS.md` and every file the commands changed.
 
 ## 3. Work loop
 

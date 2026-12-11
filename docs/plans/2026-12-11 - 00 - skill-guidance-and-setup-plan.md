@@ -228,7 +228,11 @@ internal/cli/agents.go — blockAbsent, blockCurrent, blockStale; .capcom/knowle
 Depends on item 5.
 **Commit:** `feat(plugin): add the capcom-setup skill`
 
-## 7. Point the main skill and the docs at capcom-setup
+## 7. Point the main skill and the docs at capcom-setup — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the SKILL.md fallback drops the old optional `capcom init --claude-hooks` step to keep the Goal's three steps (init, agents, commit); the hooks choice now lives in capcom-setup's Step 3. The section's trigger also covers "finish or check a setup", matching capcom-setup's description.
+NOTES (2026-12-11): README gains a short paragraph under the Quick start block (the Goal's "setup" bullet) besides the plugin bullet; the agent-setup capcom skill bullet now names filing and editing (item 2) instead of the setup commands, which moved to the new capcom-setup bullet.
+NOTES (2026-12-11): left untouched although in Read first: .claude-plugin/marketplace.json (its description stays true), docs/site/getting-started/faq.md (plugin line stays true) and llms.txt's install line, which still says "skill plus session hooks" though the plugin now ships two skills.
 
 **What:**
 **Goal:** Section 2 of `plugins/capcom/skills/capcom/SKILL.md` points to the `capcom-setup` skill

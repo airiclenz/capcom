@@ -1,7 +1,7 @@
 {
   "name": "capcom",
   "displayName": "capcom",
-  "description": "Git-native issue tracker and knowledge base for coding agents: issues and Notes are markdown files under .capcom/, versioned with your code. Teaches Claude the capcom work loop and runs capcom prime at session start.",
+  "description": "Git-native issue tracker and knowledge base for coding agents: issues and Notes are markdown files under .capcom/, versioned with your code. Teaches Claude the capcom work loop, guides the setup of a repository step by step, and runs capcom prime at session start.",
   "author": {
     "name": "Airic Lenz",
     "url": "https://airiclenz.com/"
