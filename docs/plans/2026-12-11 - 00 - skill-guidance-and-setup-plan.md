@@ -68,7 +68,10 @@ Append `adr-0024` and `adr-0025` lines to the record list in `.capcom/knowledge/
 - `capcom know show adr-0024 adr-0025` prints both; `capcom check` reports no problems.
 **Commit:** `docs(decisions): record the open-question and store-only-write conventions`
 
-## 2. Add a "Filing and editing" section to the capcom skill
+## 2. Add a "Filing and editing" section to the capcom skill — ✅ DONE (2026-12-11)
+
+NOTES (2026-12-11): the `capcom create` and `capcom apply` bullets left the work loop for the new section; the Tree lock paragraph (now section 5) scopes its advice to code or docs and adds "filing or editing Issues and Notes needs none (adr-0025)".
+NOTES (2026-12-11): skill-filing-guidance's third Acceptance bullet (Briefing tells a repo without the block how to get the guidance) is item 3's, so the ticket only closes once item 3 lands.
 
 **What:**
 **Goal:** `plugins/capcom/skills/capcom/SKILL.md` has a section "Filing and editing" that answers

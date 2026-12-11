@@ -48,10 +48,6 @@ This plugin runs `capcom prime` at session start and before compaction in any re
 - `capcom log <id> <text>`: note progress as work lands.
 - `capcom finish <id> --reason <text>`: close it and free the Tree lock; the output
   names the Issues this made Ready and the one to work on next.
-- `capcom create --id <slug> --title <title> [--dep <id>]`: file new work. The body says what is
-  wrong or wanted, why, and how to tell it is done, under `## Acceptance`.
-- `capcom apply <file>`: file a linked set of Issues in one call, all or none; `--dry-run` shows
-  the outcome without writing it.
 - `capcom know tree`, then `capcom know show <id>`: read project Knowledge before starting.
 - `capcom know seed`: add the base set of Notes capcom ships, rules that hold in any repository;
   it never changes a Note that exists, and `--dry-run` shows the outcome without writing it.
@@ -66,15 +62,42 @@ A standing Issue only groups its children: never claim or close it. Every comman
 would have under `.capcom/issues/`, but under `.capcom/issues-closed/`: close and reopen move the
 file, and `capcom check` moves one a hand edit of its status left in the wrong directory.
 
-## 4. Tree lock
+## 4. Filing and editing
 
-`capcom start` and `capcom finish` take and free the lock with an Issue. For a change that spans
-several files or commits outside an Issue, claim the worktree with
-`capcom lock acquire --purpose <text>`; running the same acquire again resumes the lock and
-prints its token again. Every capcom write you make under the lock renews it, so run
-`capcom lock touch` only when work outlasts the lock's TTL (two hours by default) without one, and
-`capcom lock release` when done; in the session that holds the lock neither needs a token. When
-`capcom lock check` exits 3, another session holds this worktree: ask the user before editing it.
+The conventions below are decision Notes: `capcom know show adr-0024 adr-0025`.
+
+- **Pick the record.** An Issue is work to do; a Note (`capcom know add`) is a fact, decision or
+  rule that lasts; `capcom log <id> <text>` is progress on an Issue. A request to describe the
+  repository or record knowledge is a Note.
+- **Search first.** `capcom search <word>... --excerpt` and `capcom know search <word>... --excerpt`
+  find duplicates; `capcom list <id>...` prints `not found` for an id that is free.
+- **The body.** `capcom create --id <slug> --title <title> [--dep <id>]`; the body says what is
+  wrong or wanted, why, and how to tell it is done under `## Acceptance`. A fact neither the user
+  nor the code gives is asked for, or written as an `Open:` line: never guessed.
+- **A linked set.** Write one file, check it with `capcom apply --dry-run <file>`, then run
+  `capcom apply <file>`: all or none.
+- **Grouping.** A standing parent (`capcom create --standing`) groups its children;
+  `capcom mv <id> --parent <id>` moves an existing Issue below it.
+- **Open questions (adr-0024).** File a `task` Issue labelled `question`, or `decision` for a
+  choice between options; its `## Acceptance` ends "the answer is recorded as a Note". Once it is
+  answered, add the Note and close the Issue with a `--reason` that names the Note.
+- **Editing.** `capcom update <id> --body-append` adds at the very end, after `## Acceptance`. To
+  change the description or a list, use `--body-replace-old` with `--body-replace-new`.
+- **Store-only writes (adr-0025).** Filing or editing Issues and Notes needs no Tree lock, however
+  many it writes; a write that warns still means ask the user before writing more. Never commit
+  them unasked: at the end of the turn, name the `.capcom/` files left uncommitted, unless the
+  repository's guide says otherwise.
+
+## 5. Tree lock
+
+`capcom start` and `capcom finish` take and free the lock with an Issue. For a change to code or
+docs that spans several files or commits outside an Issue, claim the worktree with
+`capcom lock acquire --purpose <text>`; filing or editing Issues and Notes needs none (adr-0025).
+Running the same acquire again resumes the lock and prints its token again. Every capcom write you
+make under the lock renews it, so run `capcom lock touch` only when work outlasts the lock's TTL
+(two hours by default) without one, and `capcom lock release` when done; in the session that holds
+the lock neither needs a token. When `capcom lock check` exits 3, another session holds this
+worktree: ask the user before editing it.
 The lock is signalled, not enforced: a capcom write is never refused, and your own writes under
 your lock are silent. A write that warns, naming the holder, means another session holds this
 worktree: ask the user before writing more.
