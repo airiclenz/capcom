@@ -274,6 +274,14 @@ agent's private memory, so another agent, or a person, picks up where it stopped
 No. Issues and Notes are files in your repository. The SQLite index is a local cache under the
 git directory, never committed, and capcom makes no network calls.
 
+**What does capcom store about me?**
+Each Log entry records an author name (from `git config user.name` or similar, never an email)
+and a date. The search index under the git directory keeps a full-text copy of every issue and
+Note so searches are fast; delete it and capcom rebuilds it. A Tree lock record stores who holds
+the lock (`user@host` by default), the host name, your user name and the holding process id, and
+small empty guard files stay beside the records after a lock is released. Nothing leaves your
+computer unless you commit and push it. [PRIVACY.md](PRIVACY.md) has the full detail.
+
 **How do a team and several agents share issues?**
 Through git: push, pull and merge. Each issue is its own file, so edits to different issues
 merge cleanly. Run `capcom check` after a merge

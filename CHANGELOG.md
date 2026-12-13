@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- capcom has a privacy policy, `PRIVACY.md`: what it reads and stores in the repository and the git directory, that it makes no network connections, and how to delete its data. The winget listing links it as `PrivacyUrl`.
+- Docs: the README and the FAQ answer "What does capcom store about me?": the Log author name, the full-text copy in the search index, what a Tree lock record holds, and the guard files left after a release.
+
 ## [0.19.1] - 2026-12-11
 
 - The capcom skill gains a "Filing and editing" section: which record to write, searching first, the body and its `## Acceptance`, linked sets through `capcom apply --dry-run` then `capcom apply`, grouping, open questions (ADR 0024), editing a body, and store-only writes needing no Tree lock and never being committed unasked (ADR 0025).
