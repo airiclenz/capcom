@@ -464,7 +464,7 @@ func TestWrites_BodyWithConflictMarkers_WriteAndWarnLikeCheck(t *testing.T) {
 		path string
 	}{
 		"create": {
-			[]string{"create", "--id", "new-one", "--title", "New one", "--body-file", "body.md"},
+			[]string{"create", "--id", "new-one", "--title", "New one", "--body-file", "body.md", "--acceptance", "A"},
 			".capcom/issues/new-one.md",
 		},
 		"update": {

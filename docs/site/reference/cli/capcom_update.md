@@ -19,6 +19,8 @@ Change an Issue's fields, labels or body in place; at least one flag that change
 
 --body-append and the --body-replace-old/--body-replace-new pair repeat: every pair applies in order, each against the body the pairs before it left, then every append in order, and when one pair fails nothing is written.
 
+An update that edits the body of an open Issue that is not standing and leaves it without an Acceptance section draws a warning.
+
 --standing marks the Issue a standing Parent that only groups its children: it is never Ready, and while it is marked a --status in the doing category is refused, as is close.
 
 An Issue that is closed or in the doing category cannot be marked.

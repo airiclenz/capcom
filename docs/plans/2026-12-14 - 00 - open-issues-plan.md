@@ -111,7 +111,15 @@ NOTES (2026-12-14): docs/site/concepts/issues.md ("The body") gains one sentence
 - `go run ./cmd/capcom check` exits 0 on this repository with no Acceptance warning
 **Commit:** `feat(check): warn about an open issue without an Acceptance section`
 
-## 3. Warn on create and update when the written body has no Acceptance section
+## 3. Warn on create and update when the written body has no Acceptance section — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): the decision reads the written issue file back and parses it (new `app.acceptanceWarnings(read, id, path, warning)` in internal/cli/create.go, calling `issue.NeedsAcceptanceWarning`), since ops.CreateResult and nodestore.Written carry no issue; its `read` parameter mirrors app.conflictMarkerWarnings so item 4 can pass a batch's staged content. A file that cannot be read or parsed gives no Acceptance warning.
+
+NOTES (2026-12-14): the JSON and KV create goldens were regenerated with -update, so they now pin the new create warning; four existing creates in write_test.go and check_test.go gained `--acceptance A` (or an Acceptance-bearing body) so their exact-warning assertions stay about what they test.
+
+NOTES (2026-12-14): consequential edit — internal/cli/testdata/help/create.txt: made necessary by the createLong help sentence on the new warning (TestHelp_NodeVerbs_MatchGolden pins create --help).
+
+NOTES (2026-12-14): consequential edit — docs/site/concepts/issues.md: made necessary by the new write-time warning ("The body" now says create and body-editing updates warn as check does).
 
 **What:** Part of `warn-missing-acceptance`. Depends on item 2.
 **Regression guard.** Acceptance runs the whole internal/cli package (`GOMEMLIMIT=2GiB go test -count=1 ./internal/cli/`), not a -run filter. The warning decision calls item 2's shared internal/issue decision on the written issue; no local restatement of the open/standing/HasAcceptance test. Caller rule: a create that already gives the no-body warning gives no Acceptance warning as well.

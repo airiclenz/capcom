@@ -1,3 +1,4 @@
+WARNING=login-hint has no ## Acceptance section: add one with capcom update login-hint --body-append <text>; create takes --acceptance
 ID=login-hint
 PATH=.capcom/issues/login-hint.md
 ETAG=<ETAG>

@@ -12,12 +12,17 @@ import (
 	"github.com/airiclenz/capcom/internal/diagnose"
 	"github.com/airiclenz/capcom/internal/frontmatter"
 	"github.com/airiclenz/capcom/internal/issue"
+	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/nodestore"
 	"github.com/airiclenz/capcom/internal/ops"
 )
 
 // flagNoStanding clears the standing mark of the issue capcom update changes.
 const flagNoStanding = "no-standing"
+
+// updateAcceptanceWarning is the warning of an update whose body edits leave the issue without an
+// Acceptance section; it takes the issue's id twice.
+const updateAcceptanceWarning = `%s has no ## Acceptance section: add one with capcom update %s --body-append <text>`
 
 // idPlaceholder stands in a hint for an issue id the failure does not know.
 const idPlaceholder = "<id>"
@@ -52,6 +57,8 @@ const (
 		"--body-append and the --body-replace-old/--body-replace-new pair repeat: every pair applies " +
 		"in order, each against the body the pairs before it left, then every append in order, and " +
 		"when one pair fails nothing is written.\n\n" +
+		"An update that edits the body of an open Issue that is not standing and leaves it without an " +
+		"Acceptance section draws a warning.\n\n" +
 		"--standing marks the Issue a standing Parent that only groups its children: it is never " +
 		"Ready, and while it is marked a --status in the doing category is refused, as is close.\n\n" +
 		"An Issue that is closed or in the doing category cannot be marked.\n\n" +
@@ -105,8 +112,13 @@ func (a *app) newUpdateCommand() *cobra.Command {
 				return err
 			}
 			result := writeResult(written.ID, written.Path, written.ETag)
+			if hasAnyFlag(cmd, flagBodyAppend, flagBodyAppendFile, flagBodyReplaceOld) {
+				result.Warnings = a.acceptanceWarnings(nodefile.ReadRegularFile, written.ID, written.Path,
+					updateAcceptanceWarning)
+			}
 			if cmd.Flags().Changed(flagPlan) {
-				result.Warnings = missingPlanWarnings(written.Path, a.ops().MissingPlan(options.plan))
+				result.Warnings = append(result.Warnings,
+					missingPlanWarnings(written.Path, a.ops().MissingPlan(options.plan))...)
 			}
 			return a.emit(cmd, result)
 		}),

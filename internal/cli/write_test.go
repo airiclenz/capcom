@@ -305,8 +305,8 @@ func TestCreate_InlineBodyWhyAndAcceptance_WritesComposedBody(t *testing.T) {
 		{
 			name:  "body file with why",
 			stdin: "What.\r\n",
-			args:  []string{"--body-file", "-", "--why", "Because."},
-			want:  "---\n\nWhat.\n\n## Why\n\nBecause.\n",
+			args:  []string{"--body-file", "-", "--why", "Because.", "--acceptance", "A"},
+			want:  "---\n\nWhat.\n\n## Why\n\nBecause.\n\n## Acceptance\n\n- A\n",
 		},
 	}
 	for _, tc := range cases {
@@ -737,7 +737,7 @@ func TestCreate_KV_BesideUnparseableFile_PrintsWarningBeforeRecord(t *testing.T)
 	writeIssueFiles(t, root, map[string]string{"broken-one.md": brokenFrontmatter})
 
 	stdout, stderr, exitCode := runCLIWith(t, root, "Body.\n", nil,
-		"create", "--kv", "--id", "good-one", "--title", "Good one", "--body-file", "-")
+		"create", "--kv", "--id", "good-one", "--title", "Good one", "--body-file", "-", "--acceptance", "A")
 
 	if exitCode != ExitOK {
 		t.Fatalf("exit = %d stderr = %q", exitCode, stderr)
@@ -1484,7 +1484,8 @@ func TestCreateAndUpdate_MissingPlan_WritesAndWarnsLikeCheck(t *testing.T) {
 		path string
 	}{
 		"create": {
-			[]string{"create", "--id", "new-one", "--title", "New one", "--body", "Body.", "--plan", "no-such-plan"},
+			[]string{"create", "--id", "new-one", "--title", "New one", "--body", "Body.", "--acceptance", "A",
+				"--plan", "no-such-plan"},
 			".capcom/issues/new-one.md",
 		},
 		"update": {[]string{"update", "login-flow", "--plan", "no-such-plan"}, ".capcom/issues/login-flow.md"},
@@ -1512,7 +1513,7 @@ func TestCreateAndUpdate_MissingPlan_WritesAndWarnsLikeCheck(t *testing.T) {
 
 func TestCreateAndUpdate_PlanThatResolvesOrIsCleared_DoesNotWarn(t *testing.T) {
 	commands := map[string][]string{
-		"create":       {"create", "--id", "new-one", "--title", "New one", "--body", "Body.", "--plan", "login-plan"},
+		"create":       {"create", "--id", "new-one", "--title", "New one", "--body", "Body.", "--acceptance", "A", "--plan", "login-plan"},
 		"update":       {"update", "login-flow", "--plan", "login-plan"},
 		"update clear": {"update", "login-flow", "--plan", ""},
 	}

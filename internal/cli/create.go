@@ -27,6 +27,11 @@ const (
 const emptyBodyWarning = `%s has no body: add what, why and acceptance with capcom update %s --body-append <text>; ` +
 	`create takes --body, --why and --acceptance`
 
+// createAcceptanceWarning is the warning of a create whose body leaves the new issue without an
+// Acceptance section; it takes the new issue's id twice.
+const createAcceptanceWarning = `%s has no ## Acceptance section: add one with capcom update %s --body-append <text>; ` +
+	`create takes --acceptance`
+
 // createOptions holds the flags of one capcom create.
 type createOptions struct {
 	id         string
@@ -54,7 +59,8 @@ const (
 		"--dep that names no Issue fails the create before anything is written.\n\n" +
 		"The body comes from --body, or --body-file (- reads stdin); --why adds a \"## Why\" section and " +
 		"each --acceptance a bullet under \"## Acceptance\". An Issue created without a body draws a " +
-		"warning.\n\n" +
+		"warning, and an open one whose body has no Acceptance section draws another, unless it is " +
+		"standing.\n\n" +
 		"--standing marks it a standing Parent that only groups its children: it is never Ready, and " +
 		"it is not claimed or closed while marked, so it cannot be created in the doing category.\n\n" +
 		"In a store below format 5, --standing fails, writes nothing and names capcom upgrade " +
@@ -119,10 +125,11 @@ func (a *app) newCreateCommand() *cobra.Command {
 
 // create writes the new issue the flags describe through ops.CreateIssue, with a warning for every
 // tree problem that concerns neither the issue's file nor its parent's, unless the index refresh
-// already warned about it, then a warning when the new issue has no body or only whitespace, then
-// one when its --plan is in none of the plans directories, then one per git conflict marker its
-// body brought in (app.conflictMarkerWarnings). A --dep that resolves to no issue, or an --ext
-// that is no key=value, fails the create before anything is written.
+// already warned about it, then a warning when the new issue has no body or only whitespace, or else
+// one when issue.NeedsAcceptanceWarning picks the written issue, then one when its --plan is in none
+// of the plans directories, then one per git conflict marker its body brought in
+// (app.conflictMarkerWarnings). A --dep that resolves to no issue, or an --ext that is no
+// key=value, fails the create before anything is written.
 func (a *app) create(cmd *cobra.Command, options *createOptions) (output.Result, error) {
 	spec, err := newIssue(cmd, options)
 	if err != nil {
@@ -137,6 +144,9 @@ func (a *app) create(cmd *cobra.Command, options *createOptions) (output.Result,
 	result.Warnings = append(result.Warnings, a.unwarnedTreeProblems(created.Problems)...)
 	if created.IsBodyEmpty {
 		result.Warnings = append(result.Warnings, fmt.Sprintf(emptyBodyWarning, created.ID, created.ID))
+	} else {
+		result.Warnings = append(result.Warnings,
+			a.acceptanceWarnings(nodefile.ReadRegularFile, created.ID, created.Path, createAcceptanceWarning)...)
 	}
 	result.Warnings = append(result.Warnings, missingPlanWarnings(created.Path, created.MissingPlan)...)
 	result.Warnings = append(result.Warnings, a.conflictMarkerWarnings(nodefile.ReadRegularFile, created.Path)...)
@@ -217,4 +227,21 @@ func missingPlanWarnings(issuePath string, message string) []string {
 		return nil
 	}
 	return []string{issuePath + ": " + message}
+}
+
+// acceptanceWarnings returns warning, formatted with id twice, for the issue file at path, relative
+// to the working tree root, once a write that set its body has put it there, when
+// issue.NeedsAcceptanceWarning picks the issue it holds; none otherwise. read reads the file by its
+// absolute path: nodefile.ReadRegularFile from disk, or the staged content of a batch. A file read
+// cannot read or that does not parse gives none: the write's other checks report it.
+func (a *app) acceptanceWarnings(read func(string) ([]byte, error), id string, path string, warning string) []string {
+	data, err := read(a.absoluteIssuePath(path))
+	if err != nil {
+		return nil
+	}
+	written, err := issue.Parse(path, data)
+	if err != nil || !issue.NeedsAcceptanceWarning(written, a.store.Config) {
+		return nil
+	}
+	return []string{fmt.Sprintf(warning, id, id)}
 }

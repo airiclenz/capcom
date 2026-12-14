@@ -1,1 +1,1 @@
-{"schema":1,"kind":"issue-write","data":{"etag":"<ETAG>","id":"login-hint","path":".capcom/issues/login-hint.md"},"elsewhere":[],"warnings":[]}
+{"schema":1,"kind":"issue-write","data":{"etag":"<ETAG>","id":"login-hint","path":".capcom/issues/login-hint.md"},"elsewhere":[],"warnings":["login-hint has no ## Acceptance section: add one with capcom update login-hint --body-append <text>; create takes --acceptance"]}
