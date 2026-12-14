@@ -4,6 +4,7 @@ status: open
 type: task
 priority: 2
 labels: [release]
+plan: 2026-12-14 - 00 - open-issues-plan
 created: 2026-12-13T09:36:13Z
 ---
 

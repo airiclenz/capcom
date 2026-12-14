@@ -4,6 +4,7 @@ status: open
 type: task
 priority: 3
 labels: [agent-ergonomics]
+plan: 2026-12-14 - 00 - open-issues-plan
 created: 2026-12-14T20:52:24Z
 ---
 
