@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - capcom has a privacy policy, `PRIVACY.md`: what it reads and stores in the repository and the git directory, that it makes no network connections, and how to delete its data. The winget listing links it as `PrivacyUrl`.
 - Docs: the README and the FAQ answer "What does capcom store about me?": the Log author name, the full-text copy in the search index, what a Tree lock record holds, and the guard files left after a release.
+- `capcom check` warns about every open issue that is not standing and whose body has no `## Acceptance` section (a heading of any level, an empty body included), naming its file and `capcom update <id> --body-append <text>`; the warning changes no exit code, and closed and standing issues never get one.
+- `capcom create` with a body, and `capcom update` with a `--body-append`, `--body-append-file` or `--body-replace-old` flag, now warn when the open, non-standing issue they write has no `## Acceptance` section, naming the command that adds one; an empty create body keeps only the existing no-body warning.
+- `capcom apply` now warns, once per issue, when a create op with a body or an update op that edits the body leaves an open, non-standing issue without a `## Acceptance` section, judged on the issue as the whole batch leaves it and worded as `capcom create` or `capcom update` words it; a create without a body keeps only the existing no-body warning.
+- `capcom check` warns about a backticked id-shaped word in the body of an open issue or a Note that names no issue, Note or Alias but lies within two edits of one, naming the file, the line and the closest id; words in fenced code blocks and ids that differ only in their digits (`adr-0076` beside `adr-0016`) get no warning, and the exit code is unchanged.
 
 ## [0.19.1] - 2026-12-11
 
