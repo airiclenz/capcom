@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -62,15 +64,18 @@ const threeCreates = `- op: create
   id: alpha
   title: Alpha
   body: The alpha.
+  acceptance: Alpha works.
 - op: create
   id: beta
   title: Beta
   body: The beta.
+  acceptance: Beta works.
   dep: alpha
 - op: create
   id: gamma
   title: Gamma
   body: The gamma.
+  acceptance: Gamma works.
   dep: [alpha, beta]
 `
 
@@ -94,7 +99,7 @@ func TestApply_ThreeCreatesWithDeps_WritesThemInOneCall(t *testing.T) {
 
 func TestApply_CreateWithLabels_CarriesBothLabels(t *testing.T) {
 	root := newApplyStore(t)
-	writeApplyFile(t, root, "- op: create\n  id: alpha\n  title: Alpha\n  body: The alpha.\n  labels: [a, b]\n")
+	writeApplyFile(t, root, "- op: create\n  id: alpha\n  title: Alpha\n  body: The alpha.\n  acceptance: A\n  labels: [a, b]\n")
 
 	stdout := mustRun(t, root, "apply", applyFile)
 
@@ -156,7 +161,7 @@ func TestApply_FailingOperation_LeavesStoreUntouchedAndNamesIt(t *testing.T) {
 		{
 			name:    "unknown op last",
 			content: threeCreates + "- op: reopen\n  id: shipped\n",
-			want:    applyFile + ":15: operation 4: ",
+			want:    applyFile + ":18: operation 4: ",
 		},
 		{
 			name:    "unknown id in the middle",
@@ -222,6 +227,7 @@ const closeAndCreate = `- op: close
   id: delta
   title: Delta
   body: The delta.
+  acceptance: Delta works.
 `
 
 func TestApply_DryRunText_ReportsTheRealOutcomeAndWritesNothing(t *testing.T) {
@@ -516,5 +522,100 @@ func TestApply_ClosedRootInUse_DryRun_MovesNothing(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(root, ".capcom", "issues-closed")); !os.IsNotExist(err) {
 		t.Errorf(".capcom/issues-closed: Lstat err = %v, want it missing", err)
+	}
+}
+
+func TestApply_OpLeavingNoAcceptance_WarnsOnceInItsCommandsWording(t *testing.T) {
+	createWarning := fmt.Sprintf(createAcceptanceWarning, "new-one", "new-one")
+	updateWarning := fmt.Sprintf(updateAcceptanceWarning, "bare-one", "bare-one")
+	const createBare = "- op: create\n  id: new-one\n  title: New one\n  body: No way to tell it is done.\n"
+	cases := []struct {
+		name    string
+		content string
+		want    []string
+	}{
+		{
+			name:    "create without acceptance",
+			content: createBare,
+			want:    []string{createWarning},
+		},
+		{
+			name:    "create with acceptance",
+			content: createBare + "  acceptance: It works.\n",
+		},
+		{
+			name:    "update of the priority only",
+			content: "- op: update\n  id: bare-one\n  priority: 1\n",
+		},
+		{
+			name:    "standing create",
+			content: createBare + "  standing: true\n",
+		},
+		{
+			name:    "create then an update appending acceptance",
+			content: createBare + "- op: update\n  id: new-one\n  body-append: \"## Acceptance\\n\\n- It works.\"\n",
+		},
+		{
+			name:    "create then a close",
+			content: createBare + "- op: close\n  id: new-one\n  reason: done\n",
+		},
+		{
+			name:    "create without a body",
+			content: "- op: create\n  id: new-one\n  title: New one\n",
+			want:    []string{fmt.Sprintf(emptyBodyWarning, "new-one", "new-one")},
+		},
+		{
+			name:    "create without a body then an update appending one",
+			content: "- op: create\n  id: new-one\n  title: New one\n- op: update\n  id: new-one\n  body-append: More.\n",
+			want:    []string{fmt.Sprintf(emptyBodyWarning, "new-one", "new-one")},
+		},
+		{
+			name:    "create then an update appending rules",
+			content: createBare + "- op: update\n  id: new-one\n  body-append: \"## Rules\\n\\n- It works.\"\n",
+			want:    []string{createWarning},
+		},
+		{
+			name:    "update appending to an issue without acceptance",
+			content: "- op: update\n  id: bare-one\n  body-append: More.\n",
+			want:    []string{updateWarning},
+		},
+		{
+			name:    "update replacing in an issue without acceptance",
+			content: "- op: update\n  id: bare-one\n  body-replace-old: No way\n  body-replace-new: Still no way\n",
+			want:    []string{updateWarning},
+		},
+		{
+			name:    "two updates appending to an issue without acceptance",
+			content: "- op: update\n  id: bare-one\n  body-append: More.\n- op: update\n  id: bare-one\n  body-append: Even more.\n",
+			want:    []string{updateWarning},
+		},
+		{
+			name:    "update appending to a standing issue",
+			content: "- op: update\n  id: standing-one\n  body-append: More.\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newAcceptanceStore(t)
+			writeApplyFile(t, root, tc.content)
+
+			warnings := jsonWarnings(t, root, "", "apply", applyFile)
+
+			if !slices.Equal(warnings, tc.want) {
+				t.Errorf("warnings = %q, want %q", warnings, tc.want)
+			}
+		})
+	}
+}
+
+func TestApply_DryRunOfACreateWithoutAcceptance_WarnsInText(t *testing.T) {
+	root := newAcceptanceStore(t)
+	writeApplyFile(t, root, "- op: create\n  id: new-one\n  title: New one\n  body: What.\n")
+
+	stdout := mustRun(t, root, "apply", applyFile, "--dry-run")
+
+	want := "warning: " + fmt.Sprintf(createAcceptanceWarning, "new-one", "new-one") + "\n"
+	if !strings.HasPrefix(stdout, want) {
+		t.Errorf("stdout = %q, want it to open with %q", stdout, want)
 	}
 }

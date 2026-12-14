@@ -20,7 +20,11 @@ This apply file creates two Issues, the second waiting for the first, then logs 
     - op: create
       id: parse-config
       title: Parse the config file
-      body: capcom ignores its config file.
+      body: |
+        capcom ignores its config file.
+
+        ## Acceptance
+        - capcom reads every key of its config file.
 
     - op: create
       id: load-plugins

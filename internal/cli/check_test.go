@@ -488,7 +488,7 @@ func TestWrites_BodyWithConflictMarkers_WriteAndWarnLikeCheck(t *testing.T) {
 				t.Fatalf("WriteFile: %v", err)
 			}
 			body := "    " + strings.ReplaceAll(strings.TrimSuffix(conflictedBody, "\n"), "\n", "\n    ")
-			writeApplyFile(t, root, "- op: create\n  id: merged\n  title: Merged\n  body: |\n"+body+"\n")
+			writeApplyFile(t, root, "- op: create\n  id: merged\n  title: Merged\n  body: |\n"+body+"\n  acceptance: A\n")
 
 			stdout, stderr, exitCode := runCLI(t, root, append(command.args, "--json")...)
 			checkOut, _, _ := runCLI(t, root, "check")
@@ -511,7 +511,7 @@ func TestWrites_BodyWithConflictMarkers_WriteAndWarnLikeCheck(t *testing.T) {
 func TestApply_DryRunWithConflictMarkers_WarnsAndWritesNothing(t *testing.T) {
 	root := newKnowStore(t)
 	writeApplyFile(t, root, "- op: create\n  id: merged\n  title: Merged\n  body: |\n    <<<<<<< HEAD\n    ours\n"+
-		"    =======\n    theirs\n    >>>>>>> other\n")
+		"    =======\n    theirs\n    >>>>>>> other\n  acceptance: A\n")
 
 	stdout, stderr, exitCode := runCLI(t, root, "apply", applyFile, "--dry-run", "--json")
 

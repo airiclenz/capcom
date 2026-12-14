@@ -51,7 +51,10 @@ const (
 		"    - op: create\n" +
 		"      id: parse-config\n" +
 		"      title: Parse the config file\n" +
-		"      body: capcom ignores its config file.\n\n" +
+		"      body: |\n" +
+		"        capcom ignores its config file.\n\n" +
+		"        ## Acceptance\n" +
+		"        - capcom reads every key of its config file.\n\n" +
 		"    - op: create\n" +
 		"      id: load-plugins\n" +
 		"      title: Load the plugins the config names\n" +
@@ -154,7 +157,7 @@ func (a *app) apply(cmd *cobra.Command, path string, isDryRun bool) (output.Resu
 		}
 	}
 	result := applyResult(operations, outcome, isDryRun)
-	result.Warnings = a.batchWarnings(overlay, outcome)
+	result.Warnings = a.batchWarnings(overlay, operations, outcome)
 	return result, nil
 }
 
@@ -271,8 +274,10 @@ func (a *app) commitBatch(overlay *stage.Overlay, outcome batch.Outcome) error {
 // once the whole batch ran, which a later close of the batch may have moved to the closed issues'
 // root. It adds the warnings of each write's Effects to the write warnings (app.warnEffectsAt): the
 // frontmatter comments the writes dropped, each naming the file at that path too, and the Notes a
-// close's relocation could not check and the emptied directories it could not remove.
-func (a *app) batchWarnings(overlay *stage.Overlay, outcome batch.Outcome) []string {
+// close's relocation could not check and the emptied directories it could not remove. Last come
+// the Acceptance warnings of the issues whose body the batch wrote (bodyWrites), each decided on
+// the issue as the whole batch left it.
+func (a *app) batchWarnings(overlay *stage.Overlay, operations []batch.Op, outcome batch.Outcome) []string {
 	finalPaths := make(map[string]string, len(outcome.Results))
 	for _, result := range outcome.Results {
 		finalPaths[result.ID] = result.Path
@@ -299,7 +304,44 @@ func (a *app) batchWarnings(overlay *stage.Overlay, outcome batch.Outcome) []str
 		addOnce(a.conflictMarkerWarnings(overlay.ReadRegularFile, path)...)
 		a.warnEffectsAt(result.ID, result.Effects, movedTo)
 	}
+	for _, written := range bodyWrites(operations, outcome) {
+		addOnce(a.acceptanceWarnings(overlay.ReadRegularFile, written.id, finalPaths[written.id], written.warning)...)
+	}
 	return warnings
+}
+
+// bodyWrite is an issue whose body a create or update op of a batch wrote, and the Acceptance
+// warning it takes.
+type bodyWrite struct {
+	id      string
+	warning string
+}
+
+// bodyWrites returns the issues whose body a create op with a body, or an update op with a body
+// append or replacement, wrote, once each in the order the batch first wrote them, each keyed by
+// the id its Result resolved, which outcome.Results holds at its op's index. An issue a create op
+// of the batch made takes createAcceptanceWarning, any other updateAcceptanceWarning; one a create
+// op left without a body is left out, since it got the no-body warning. A create op is always the
+// first op of the batch on its issue: the id is free until it runs.
+func bodyWrites(operations []batch.Op, outcome batch.Outcome) []bodyWrite {
+	var writes []bodyWrite
+	isSeen := make(map[string]bool)
+	for index, result := range outcome.Results {
+		operation := operations[index]
+		isBodyUpdate := operation.Kind == batch.KindUpdate &&
+			len(operation.Update.Appends)+len(operation.Update.Replacements) > 0
+		switch {
+		case operation.Kind == batch.KindCreate:
+			isSeen[result.ID] = true
+			if !result.IsBodyEmpty {
+				writes = append(writes, bodyWrite{id: result.ID, warning: createAcceptanceWarning})
+			}
+		case isBodyUpdate && !isSeen[result.ID]:
+			isSeen[result.ID] = true
+			writes = append(writes, bodyWrite{id: result.ID, warning: updateAcceptanceWarning})
+		}
+	}
+	return writes
 }
 
 // applyResult is the result of a batch: in text a line "<n>  <op>  <id>  <outcome>" per operation,

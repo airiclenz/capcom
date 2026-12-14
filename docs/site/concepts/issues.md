@@ -344,8 +344,9 @@ $ capcom create --id login-copy --title "Reword the login errors" --body "The er
 a [Standing Parent](#standing-parent) and whose body has no Acceptance section, a heading of any
 level named Acceptance, an empty body included; the warning changes no exit code. `capcom create`
 with a body, and `capcom update` with a `--body-append`, `--body-append-file` or
-`--body-replace-old` flag, warn the same way about the Issue they write; an update that leaves the
-body alone stays quiet.
+`--body-replace-old` flag, warn the same way about the Issue they write, and so do the create and
+update operations of `capcom apply`, judged on the Issue as the whole batch leaves it; an update
+that leaves the body alone stays quiet.
 
 ## Next
 
