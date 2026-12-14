@@ -10,6 +10,7 @@ PackageName: capcom
 PackageUrl: https://github.com/airiclenz/capcom
 License: MIT
 LicenseUrl: https://github.com/airiclenz/capcom/blob/main/LICENSE
+PrivacyUrl: https://github.com/airiclenz/capcom/blob/main/PRIVACY.md
 ShortDescription: Git-native issue tracker and knowledge store for coding agents
 Moniker: capcom
 ReleaseNotesUrl: https://github.com/airiclenz/capcom/releases/tag/v0.0.0

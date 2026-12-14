@@ -39,7 +39,9 @@ Acceptance section, and `capcom check` warns about a backticked near-miss of an 
 - Unbackticked mentions and wholly wrong ids (edit distance > 2).
 - Requiring `## Why`; any change to existing issue bodies other than the rule written into `check-body-id-mentions`.
 
-## 1. Emit PrivacyUrl in the winget defaultLocale manifest
+## 1. Emit PrivacyUrl in the winget defaultLocale manifest — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): cmd/release/render_test.go left unchanged: TestRenderWingetManifestsMatchTheGoldenManifests compares the rendered defaultLocale manifest byte for byte with the updated golden, which pins the PrivacyUrl line (the plan's Tests line allows the golden comparison).
 
 **What:** Defect: a rendered winget defaultLocale manifest lacks `PrivacyUrl`, which winget policy 1.5.1 requires, so a regenerated submission is held at moderation.
 **Regression guard.** The item records no CHANGELOG entry: CHANGELOG.md [Unreleased] already says the winget listing links it as PrivacyUrl.
