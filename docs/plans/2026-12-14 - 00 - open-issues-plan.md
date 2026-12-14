@@ -56,7 +56,7 @@ NOTES (2026-12-14): cmd/release/render_test.go left unchanged: TestRenderWingetM
 - `grep -n 'PrivacyUrl: https://github.com/airiclenz/capcom/blob/main/PRIVACY.md' cmd/release/templates/winget/winget.defaultLocale.yaml.tmpl`
 **Commit:** `fix(release): emit PrivacyUrl in the winget defaultLocale manifest`
 
-## 1a. Give the on-disk format fixture stores' open issues an Acceptance section
+## 1a. Give the on-disk format fixture stores' open issues an Acceptance section — ✅ DONE (2026-12-14)
 
 **What:** Added at the regression check (2026-12-14): the fixture fallout of item 2, split out so internal/cli stays green on its own. Test-only; no production change.
 **Regression guard.** Writer decision on item 2: every open, non-standing issue in the internal/cli test fixture stores gets an Acceptance section, with no production change, so the whole internal/cli package stays green on its own; the fixture sites exceed ~8 files, so this item covers the on-disk stores read through `copyFixtureStore` and item 1b the in-test fixture builders.
