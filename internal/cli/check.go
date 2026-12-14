@@ -36,6 +36,10 @@ const (
 		"A Note that capcom know seed added, that is still as it was seeded and that this capcom " +
 		"ships a newer text for is no problem: check prints a warning: line for it, naming capcom " +
 		"know seed --update, and the exit code stays as it is without it.\n\n" +
+		"An open issue that is not standing and whose body has no Acceptance section, a heading of " +
+		"any level named Acceptance, is no problem either: check prints a warning: line for it, " +
+		"naming its file and capcom update <id> --body-append, and the exit code stays as it is. " +
+		"Closed and standing issues never get one.\n\n" +
 		"The --json data is the list of problems as {path, line, code, message} objects; the " +
 		"warnings, each merged: and moved: line and the hint among them, are in the envelope's " +
 		"warnings member."
@@ -45,8 +49,9 @@ const (
 
 // newCheckCommand validates the whole store, reading the files and never the index, and lists
 // every problem as `path:line: message`. Any problem exits 1 after the list; the --json data is the
-// list itself, as {path, line, code, message} objects. An outdated seeded Note is a warning, not a
-// problem: it is in the result's Warnings, with or without problems, and changes no exit code.
+// list itself, as {path, line, code, message} objects. Each outdated seeded Note, and each open,
+// non-standing issue without an Acceptance section, is a warning, not a problem: it is in the
+// result's Warnings, with or without problems, and changes no exit code.
 // Before the check, each issue a merge left in both roots of the issue tree is merged back into
 // one file, and each issue in the wrong root moves to the right one (app.checkStore): a
 // checkMergedLine for each merge, a checkMovedLine for each move and, after any merge, the
@@ -127,8 +132,8 @@ const checkMergedLine = "merged: %s -> %s"
 const checkMergedHint = "capcom stages nothing: once check reports no conflict, run git add -A %s and commit the merge"
 
 // checked is what check found in a store: the issues it merged back into one file (check.Rejoin)
-// and those it moved (check.Heal), both first, then the problems and the warnings of its outdated
-// seeded Notes.
+// and those it moved (check.Heal), both first, then the problems and the warnings: those of its
+// outdated seeded Notes, then those of its open issues without an Acceptance section.
 type checked struct {
 	merges   []check.Rejoined
 	moves    []nodestore.Written
@@ -139,8 +144,10 @@ type checked struct {
 // checkStore opens the store of the git working tree containing cwd, merges back each issue a
 // merge left in both roots (app.rejoinSplitIssues), moves each issue a hand edit or a merge left in
 // the wrong root to the root it belongs in (app.healIssueRoots), and then checks it, returning the
-// merges, the moves, its problems and the warnings of its outdated seeded Notes
-// (check.SeedWarnings). It keeps the store on the app. A config.yaml that cannot be used is the
+// merges, the moves, its problems and its warnings: those of its outdated seeded Notes
+// (check.SeedWarnings), then those of its open, non-standing issues without an Acceptance section,
+// which check.RunWithWarnings decides from the issues it reads for the problems. It keeps the
+// store on the app. A config.yaml that cannot be used is the
 // one problem reported, not a failure, and such a store is neither healed nor gives a warning; a
 // failed move is typed as app.healIssueRoots types it, and any other open, merge or check failure
 // is returned as the store failure it is.
@@ -161,7 +168,7 @@ func (a *app) checkStore(cwd string) (checked, error) {
 	if err != nil {
 		return checked{}, err
 	}
-	problems, err := check.Run(opened)
+	problems, acceptanceWarnings, err := check.RunWithWarnings(opened)
 	if err != nil {
 		return checked{}, output.StoreFailure(err)
 	}
@@ -169,6 +176,7 @@ func (a *app) checkStore(cwd string) (checked, error) {
 	if err != nil {
 		return checked{}, output.StoreFailure(err)
 	}
+	warnings = append(warnings, acceptanceWarnings...)
 	return checked{merges: merges, moves: moves, problems: problems, warnings: warnings}, nil
 }
 

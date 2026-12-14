@@ -72,7 +72,8 @@ type parsedIssue struct {
 // issues checks the issue tree: its load problems, each file's frontmatter and fields, its plan,
 // its deps and the dependency cycles. The dependency graph holds the issue files Load left out for
 // a repeated id too, so a dep on one of them is no missing dep and a cycle through one is reported,
-// but only the loaded issues are checked one by one.
+// but only the loaded issues are checked one by one, and only they can give a warning for a
+// missing Acceptance section.
 func (c *checker) issues() error {
 	parsed := map[string]issue.Issue{}
 	fields := map[string][]diagnose.Finding{}
@@ -123,6 +124,7 @@ func (c *checker) issues() error {
 		}
 	}
 	c.checkCycles(entries, graph)
+	c.warnings = c.acceptanceWarnings(entries[:loadedCount])
 	return nil
 }
 

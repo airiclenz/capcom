@@ -340,7 +340,9 @@ $ capcom create --id login-copy --title "Reword the login errors" --body "The er
 ```
 
 `capcom create` warns when a new Issue has no body; add one with
-`capcom update <id> --body-append <text>`.
+`capcom update <id> --body-append <text>`. `capcom check` warns about every open Issue that is not
+a [Standing Parent](#standing-parent) and whose body has no Acceptance section, a heading of any
+level named Acceptance, an empty body included; the warning changes no exit code.
 
 ## Next
 

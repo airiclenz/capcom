@@ -86,7 +86,15 @@ NOTES (2026-12-14): no change needed in closed_root_test.go (newClosedRootStore 
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/cli/`
 **Commit:** `test(cli): give in-test fixture issues an Acceptance section`
 
-## 2. Report an issue body without an Acceptance section in capcom check
+## 2. Report an issue body without an Acceptance section in capcom check — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): re-derived from the assumed exported `check.AcceptanceWarnings` beside `check.SeedWarnings`: a standalone exported function would have to re-read the issue tree, so the warnings are decided by the unexported `checker.acceptanceWarnings` (internal/check/acceptance.go) from the entries `checker.issues` already parsed, and exposed through the new `check.RunWithWarnings(s) ([]Problem, []string, error)`; `check.Run` keeps its signature and delegates to it, so internal/ui/editor.go is untouched.
+
+NOTES (2026-12-14): the shared decision is `issue.NeedsAcceptanceWarning(issue, cfg)` (internal/issue/acceptance.go) beside the predicate `issue.HasAcceptance(body)`; a status the config does not declare counts as open (Validate already reports it); doing and waiting categories warn like todo.
+
+NOTES (2026-12-14): the JSON goldens (check.golden.json, check-problems.golden.json) needed no regeneration: after items 1a and 1b no golden store holds an open issue without an Acceptance section, and the whole internal/cli package passes unchanged.
+
+NOTES (2026-12-14): docs/site/concepts/issues.md ("The body") gains one sentence on the new check warning, as user-facing documentation of the changed behaviour.
 
 **What:** Recast at the regression check (2026-12-14). Part of `warn-missing-acceptance`. Depends on items 1a and 1b.
 **Regression guard.** Acceptance runs the whole internal/cli package (`GOMEMLIMIT=2GiB go test -count=1 ./internal/cli/`), not a -run filter, because goldens, fixture stores and exact-stdout tests there can change. The item defines ONE shared decision in internal/issue — whether an issue needs an Acceptance warning: open status category, not standing, and no Acceptance section per issue.HasAcceptance, an empty body included (so `capcom check` warns about an empty-bodied open issue too) — and check, create/update (item 3) and apply (item 4) all call it; no caller restates the status/standing test. The one exception is a caller rule in items 3 and 4, not in the shared decision: a create or apply create that already gives the no-body warning gives no Acceptance warning as well. Re-check (writer decision): the fixture fallout is split out into items 1a and 1b (every open, non-standing fixture issue gets an Acceptance section, test-only); item 2 Depends on them and only adjusts tests that assert the new warning. The warnings are decided from the issues `checker.issues` (internal/check/issues.go) already parses — one read gives both the problems and these warnings — not from a second loadTree over `.capcom/issues/`, so BenchmarkCheck (bench.yml, 25% gate) does not regress. Acceptance also runs `./internal/clidoc/` (checkLong changes; TestReferenceUpToDate pins capcom_check.md).

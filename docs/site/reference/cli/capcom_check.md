@@ -27,6 +27,8 @@ capcom stages nothing: once check reports no conflict, run git add -A on the sto
 
 A Note that capcom know seed added, that is still as it was seeded and that this capcom ships a newer text for is no problem: check prints a warning: line for it, naming capcom know seed --update, and the exit code stays as it is without it.
 
+An open issue that is not standing and whose body has no Acceptance section, a heading of any level named Acceptance, is no problem either: check prints a warning: line for it, naming its file and capcom update <id> --body-append, and the exit code stays as it is. Closed and standing issues never get one.
+
 The --json data is the list of problems as {path, line, code, message} objects; the warnings, each merged: and moved: line and the hint among them, are in the envelope's warnings member.
 
 ```

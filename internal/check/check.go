@@ -21,7 +21,9 @@
 // never writes.
 //
 // Apart from the problems, SeedWarnings lists the seeded Notes the base set of this binary holds a
-// newer text for, as warnings: such a Note is valid, and Run never reports it.
+// newer text for, as warnings: such a Note is valid, and Run never reports it. RunWithWarnings
+// also lists, from the issues it read, the open, non-standing issues whose body has no Acceptance
+// section, as warnings too.
 package check
 
 import (
@@ -39,20 +41,30 @@ import (
 // Run validates the opened store s and returns every problem it finds, ordered by path and line,
 // or nil for a valid store. It fails when a store file or directory cannot be read.
 func Run(s *store.Store) ([]Problem, error) {
+	problems, _, err := RunWithWarnings(s)
+	return problems, err
+}
+
+// RunWithWarnings validates the opened store s as Run does and also returns, from the same read
+// of the issue tree, one warning for every open, non-standing issue whose body has no Acceptance
+// section (issue.NeedsAcceptanceWarning), ordered by path, or nil when there is none. Each names
+// the issue's file and the command that adds the section. A warning is no Problem: a store whose
+// only findings are warnings is valid.
+func RunWithWarnings(s *store.Store) ([]Problem, []string, error) {
 	run := checker{store: s}
 	if err := run.issues(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := run.notes(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := run.agentsBlock(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	slices.SortStableFunc(run.problems, func(a, b Problem) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 	})
-	return run.problems, nil
+	return run.problems, run.warnings, nil
 }
 
 // ConfigProblems turns err, a store.Open failure, into the problems check reports for it: the one
@@ -71,10 +83,14 @@ func ConfigProblems(err error) []Problem {
 	}}
 }
 
-// checker collects the problems of one store.
+// checker collects the problems of one store, and the warnings of its issues without an
+// Acceptance section.
 type checker struct {
 	store    *store.Store
 	problems []Problem
+	// warnings is the warnings of the open, non-standing issues without an Acceptance section
+	// (checker.acceptanceWarnings), set once the issue tree is loaded.
+	warnings []string
 	// mu guards problems, and the maps the issue and Note read callbacks fill, while
 	// tree.LoadParallelOnRetry calls those callbacks concurrently. Every other step runs on one
 	// goroutine, before or after the load, and takes no lock.

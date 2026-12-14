@@ -367,6 +367,80 @@ func TestCheck_ProblemAndOutdatedSeededNote_KeepsTheProblemListAndExitOne(t *tes
 	}
 }
 
+// missingAcceptanceStore returns the root of a store holding an open issue with an Acceptance
+// section, an open issue with a Rules section in its place, a standing issue and a closed issue
+// without one, and the one warning capcom check gives for them.
+func missingAcceptanceStore(t *testing.T) (root string, warning string) {
+	t.Helper()
+	const rulesBody = "\n## Rules\n\n- It works\n"
+	root = newIssueStore(t, map[string]string{
+		"valid-issue.md":   validIssue,
+		"rules-instead.md": strings.Replace(validIssue, acceptanceSection, rulesBody, 1),
+		"grouping.md":      strings.Replace(validIssue, "---\n"+acceptanceSection, "standing: true\n---\n"+rulesBody, 1),
+	})
+	closed := "---\ntitle: Finished\nstatus: done\ntype: task\npriority: 2\ncreated: 2026-10-11T09:00:00Z\n" +
+		"closed: 2026-10-12T09:00:00Z\nreason: finished\n---\n" + rulesBody
+	closedDir := filepath.Join(root, ".capcom", "issues-closed")
+	if err := os.MkdirAll(closedDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(closedDir, "finished.md"), []byte(closed), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	warning = ".capcom/issues/rules-instead.md: issue rules-instead has no ## Acceptance section: " +
+		"add one with capcom update rules-instead --body-append <text>"
+	return root, warning
+}
+
+func TestCheck_OpenIssueWithoutAcceptance_WarnsOnStdoutAndExitsZero(t *testing.T) {
+	root, warning := missingAcceptanceStore(t)
+
+	stdout, stderr, exitCode := runCLI(t, root, "check")
+
+	if want := "warning: " + warning + "\n"; exitCode != ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%s", exitCode, stdout, stderr, want)
+	}
+}
+
+func TestCheck_JSONWithOpenIssueWithoutAcceptance_CarriesTheWarningAndNoProblem(t *testing.T) {
+	root, warning := missingAcceptanceStore(t)
+
+	stdout, _, exitCode := runCLI(t, root, "check", "--json")
+
+	var envelope struct {
+		Kind     string            `json:"kind"`
+		Data     []json.RawMessage `json:"data"`
+		Error    json.RawMessage   `json:"error"`
+		Warnings []string          `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
+		t.Fatalf("Unmarshal: %v\n%s", err, stdout)
+	}
+	if exitCode != ExitOK || envelope.Kind != "check" || len(envelope.Data) != 0 || envelope.Error != nil {
+		t.Errorf("check --json = %d: %s\nwant 0, kind check, no problem and no error", exitCode, stdout)
+	}
+	if want := []string{warning}; !reflect.DeepEqual(envelope.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", envelope.Warnings, want)
+	}
+}
+
+func TestCheck_FormatSixStore_ClosedIssueWithoutAcceptanceUnderIssues_WarnsNothing(t *testing.T) {
+	root := copyFixtureStore(t, 6)
+	closed, err := os.ReadFile(filepath.Join(root, ".capcom", "issues", "drop-legacy-flag.md"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if !strings.Contains(string(closed), "status: done") || strings.Contains(string(closed), "Acceptance") {
+		t.Fatalf("fixture drop-legacy-flag is no closed issue without an Acceptance section:\n%s", closed)
+	}
+
+	stdout, stderr, exitCode := runCLI(t, root, "check")
+
+	if exitCode != ExitOK || strings.Contains(stdout+stderr, "Acceptance") {
+		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and no Acceptance warning", exitCode, stdout, stderr)
+	}
+}
+
 func TestPrime_OutdatedSeededNote_CountsNoCheckProblem(t *testing.T) {
 	root, _ := outdatedSeedStore(t)
 
