@@ -154,7 +154,15 @@ NOTES (2026-12-14): consequential edit — docs/site/concepts/issues.md: made ne
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/`
 **Commit:** `feat(apply): warn when an op leaves an issue without Acceptance`
 
-## 5. Report backticked near-miss item ids in capcom check
+## 5. Report backticked near-miss item ids in capcom check — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): consequential edit — internal/check/check.go: made necessary by the new check.MentionWarnings (the package doc enumerates the warning sources beside SeedWarnings and RunWithWarnings).
+
+NOTES (2026-12-14): consequential edit — docs/site/concepts/issues.md: made necessary by the new check warning (the page already documents check's Acceptance warning; one paragraph added for mention warnings).
+
+NOTES (2026-12-14): a mention is an inline code span whose whole text is id-shaped (backtick runs paired by length, per line); a span holding more than an id, such as `capcom show <id>`, is not a mention. Retired Notes are scanned like any Note. A tie between candidates goes to the first by name.
+
+NOTES (2026-12-14): the checkLong text is split into two paragraphs to stay within TestHelpText_EveryCommand_PrintsExamplesBeforeShortRules's four-line limit at 100 columns.
 
 **What:** Implements `check-body-id-mentions` under the ratified mention rule and scope. Depends on item 2 (shares `internal/cli/check.go`).
 **Regression guard.** Acceptance runs the whole internal/cli package (`GOMEMLIMIT=2GiB go test -count=1 ./internal/cli/`), not a -run filter. Skip a candidate whose rune length differs from the token's by more than `nearest.SuggestionDistance` before calling `EditDistance`, and score each distinct token once. As `SeedWarnings` does, a file that does not parse gives no warning and no error (only an unreadable file fails); candidate ids come from every node's file name, Aliases via `rawfm.Aliases` when unparsed. Open means a status not in a closed category per the parsed frontmatter, whichever root holds the file. Acceptance also runs `./internal/clidoc/`.

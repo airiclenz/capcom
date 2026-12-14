@@ -441,6 +441,40 @@ func TestCheck_FormatSixStore_ClosedIssueWithoutAcceptanceUnderIssues_WarnsNothi
 	}
 }
 
+// nearMissIssue is an open issue with an Acceptance section whose body names valid-issue as
+// `valid-isue` on its line 13, and nearMissWarning is the warning capcom check gives for it in
+// near-miss.md.
+const (
+	nearMissIssue   = validIssue + "\nSee `valid-isue` for the cause.\n"
+	nearMissWarning = ".capcom/issues/near-miss.md:13: `valid-isue` names no issue or Note; closest: valid-issue"
+)
+
+func TestCheck_BacktickedNearMissOfAnID_WarnsOnStdoutAndExitsZero(t *testing.T) {
+	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue, "near-miss.md": nearMissIssue})
+
+	stdout, stderr, exitCode := runCLI(t, root, "check")
+
+	if want := "warning: " + nearMissWarning + "\n"; exitCode != ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%s", exitCode, stdout, stderr, want)
+	}
+}
+
+func TestCheck_UnparsedFileAndNearMiss_ListsTheProblemsAndExitsOne(t *testing.T) {
+	root := newIssueStore(t, map[string]string{
+		"valid-issue.md": validIssue,
+		"near-miss.md":   nearMissIssue,
+		"broken.md":      "no frontmatter at all\nSee `valid-isue` too.\n",
+	})
+
+	stdout, stderr, exitCode := runCLI(t, root, "check")
+
+	if exitCode != ExitError || stderr != "" ||
+		!strings.HasPrefix(stdout, "warning: "+nearMissWarning+"\n.capcom/issues/broken.md:") {
+		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 1, the one warning, then the problems of broken.md",
+			exitCode, stdout, stderr)
+	}
+}
+
 func TestPrime_OutdatedSeededNote_CountsNoCheckProblem(t *testing.T) {
 	root, _ := outdatedSeedStore(t)
 

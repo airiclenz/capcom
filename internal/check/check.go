@@ -23,7 +23,8 @@
 // Apart from the problems, SeedWarnings lists the seeded Notes the base set of this binary holds a
 // newer text for, as warnings: such a Note is valid, and Run never reports it. RunWithWarnings
 // also lists, from the issues it read, the open, non-standing issues whose body has no Acceptance
-// section, as warnings too.
+// section, as warnings too, and MentionWarnings lists each backticked near miss of an item id in
+// the body of an open issue or of a Note.
 package check
 
 import (

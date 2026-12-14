@@ -29,6 +29,10 @@ A Note that capcom know seed added, that is still as it was seeded and that this
 
 An open issue that is not standing and whose body has no Acceptance section, a heading of any level named Acceptance, is no problem either: check prints a warning: line for it, naming its file and capcom update <id> --body-append, and the exit code stays as it is. Closed and standing issues never get one.
 
+In the body of an open issue or of a Note, a backticked id-shaped word, such as `d2-desktop-frst`, that names no issue, Note or Alias but lies within two edits of one gets a warning: line too, naming the file, the line and the closest id; the exit code stays.
+
+One inside a fenced code block gets none, and neither does one that differs from the closest id in its digits alone, such as adr-0076 beside adr-0016.
+
 The --json data is the list of problems as {path, line, code, message} objects; the warnings, each merged: and moved: line and the hint among them, are in the envelope's warnings member.
 
 ```

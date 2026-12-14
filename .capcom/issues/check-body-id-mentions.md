@@ -24,3 +24,13 @@ Cross-references are how issues and Notes point agents at the decision behind th
 - `capcom check` reports a mention under that rule that names no issue or Note, as a `warning:` line with the file, the line and the closest existing id when one is near
 - The rule gives no warning on the bodies of capcom's own `.capcom/` store as it stands, apart from real dangling mentions
 - Tests cover a dangling mention, a valid one and an ordinary hyphenated word that must not be flagged
+
+## Rule
+
+Decided 2026-12-14:
+
+- A mention is an inline code span (in backticks) whose whole text is shaped like an id, the pattern `[a-z0-9]+(-[a-z0-9]+)+`, on a body line outside any fenced code block. Unbackticked words are never mentions.
+- A mention that names an issue (open or closed), a Note or an Alias is valid.
+- Any other mention is dangling when an issue id, Note id or Alias lies within edit distance 2 of it, and check names the closest one. A candidate equal to the mention once the digits are removed from both (`adr-0076` beside `adr-0016`) is no near miss, and a mention more than 2 edits from every id is not reported.
+- Scope: the bodies of open issues and of Notes. Closed issues are not scanned; their ids still count as valid targets.
+- Only `capcom check` reports mentions, as `warning:` lines that leave the exit code as it is; create and update do not check them.

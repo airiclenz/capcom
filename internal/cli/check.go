@@ -40,6 +40,11 @@ const (
 		"any level named Acceptance, is no problem either: check prints a warning: line for it, " +
 		"naming its file and capcom update <id> --body-append, and the exit code stays as it is. " +
 		"Closed and standing issues never get one.\n\n" +
+		"In the body of an open issue or of a Note, a backticked id-shaped word, such as " +
+		"`d2-desktop-frst`, that names no issue, Note or Alias but lies within two edits of one gets " +
+		"a warning: line too, naming the file, the line and the closest id; the exit code stays.\n\n" +
+		"One inside a fenced code block gets none, and neither does one that differs from the " +
+		"closest id in its digits alone, such as adr-0076 beside adr-0016.\n\n" +
 		"The --json data is the list of problems as {path, line, code, message} objects; the " +
 		"warnings, each merged: and moved: line and the hint among them, are in the envelope's " +
 		"warnings member."
@@ -51,7 +56,8 @@ const (
 // every problem as `path:line: message`. Any problem exits 1 after the list; the --json data is the
 // list itself, as {path, line, code, message} objects. Each outdated seeded Note, and each open,
 // non-standing issue without an Acceptance section, is a warning, not a problem: it is in the
-// result's Warnings, with or without problems, and changes no exit code.
+// result's Warnings, with or without problems, and changes no exit code; so is each backticked
+// near miss of an item id in an open issue or Note body.
 // Before the check, each issue a merge left in both roots of the issue tree is merged back into
 // one file, and each issue in the wrong root moves to the right one (app.checkStore): a
 // checkMergedLine for each merge, a checkMovedLine for each move and, after any merge, the
@@ -133,7 +139,8 @@ const checkMergedHint = "capcom stages nothing: once check reports no conflict, 
 
 // checked is what check found in a store: the issues it merged back into one file (check.Rejoin)
 // and those it moved (check.Heal), both first, then the problems and the warnings: those of its
-// outdated seeded Notes, then those of its open issues without an Acceptance section.
+// outdated seeded Notes, then those of its open issues without an Acceptance section, then those of
+// the backticked near misses of an item id in its bodies.
 type checked struct {
 	merges   []check.Rejoined
 	moves    []nodestore.Written
@@ -146,11 +153,12 @@ type checked struct {
 // the wrong root to the root it belongs in (app.healIssueRoots), and then checks it, returning the
 // merges, the moves, its problems and its warnings: those of its outdated seeded Notes
 // (check.SeedWarnings), then those of its open, non-standing issues without an Acceptance section,
-// which check.RunWithWarnings decides from the issues it reads for the problems. It keeps the
-// store on the app. A config.yaml that cannot be used is the
-// one problem reported, not a failure, and such a store is neither healed nor gives a warning; a
-// failed move is typed as app.healIssueRoots types it, and any other open, merge or check failure
-// is returned as the store failure it is.
+// which check.RunWithWarnings decides from the issues it reads for the problems, then those of the
+// backticked near misses of an item id in its open issue and Note bodies (check.MentionWarnings).
+// It keeps the store on the app. A config.yaml that cannot be used is the one problem reported,
+// not a failure, and such a store is neither healed nor gives a warning; a failed move is typed as
+// app.healIssueRoots types it, and any other open, merge or check failure is returned as the store
+// failure it is.
 func (a *app) checkStore(cwd string) (checked, error) {
 	opened, err := store.Open(cwd)
 	if err != nil {
@@ -176,7 +184,12 @@ func (a *app) checkStore(cwd string) (checked, error) {
 	if err != nil {
 		return checked{}, output.StoreFailure(err)
 	}
+	mentionWarnings, err := check.MentionWarnings(opened)
+	if err != nil {
+		return checked{}, output.StoreFailure(err)
+	}
 	warnings = append(warnings, acceptanceWarnings...)
+	warnings = append(warnings, mentionWarnings...)
 	return checked{merges: merges, moves: moves, problems: problems, warnings: warnings}, nil
 }
 

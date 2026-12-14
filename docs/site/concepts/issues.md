@@ -348,6 +348,12 @@ with a body, and `capcom update` with a `--body-append`, `--body-append-file` or
 update operations of `capcom apply`, judged on the Issue as the whole batch leaves it; an update
 that leaves the body alone stays quiet.
 
+A body that names another item by id should name it exactly. `capcom check` warns about a
+backticked id-shaped word, such as `` `d2-desktop-frst` ``, in the body of an open Issue or of a
+Note that names no Issue, Note or Alias but lies within two edits of one, and names the closest id;
+the warning changes no exit code. Words inside a fenced code block, and an id that differs from an
+existing one in its digits alone, get no warning.
+
 ## Next
 
 - [Dependencies](dependencies.md): Dependencies, Related links and the order of `capcom ready`.
