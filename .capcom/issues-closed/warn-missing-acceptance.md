@@ -1,11 +1,13 @@
 ---
 title: An issue body without an Acceptance section passes create, update and check silently
-status: open
+status: done
 type: task
 priority: 2
 labels: [agent-ergonomics]
 plan: 2026-12-14 - 00 - open-issues-plan
 created: 2026-12-14T20:52:24Z
+closed: 2026-12-14T22:19:44Z
+reason: resolved by plan 2026-12-14 - 00 - open-issues-plan (archived in 00fd1ae), items 2-4
 ---
 
 `capcom create` warns when an issue has no body (`emptyBodyWarning`, `internal/cli/create.go:27`), but not when the body has no `## Acceptance` section, and `capcom check` does not report one either. capcom's own agent guide says every issue body says how to tell it is done under `## Acceptance`.

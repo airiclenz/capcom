@@ -1,11 +1,13 @@
 ---
 title: A misspelt item id in an issue or Note body passes check
-status: open
+status: done
 type: task
 priority: 3
 labels: [agent-ergonomics]
 plan: 2026-12-14 - 00 - open-issues-plan
 created: 2026-12-14T20:52:24Z
+closed: 2026-12-14T22:19:44Z
+reason: resolved by plan 2026-12-14 - 00 - open-issues-plan (archived in 00fd1ae), item 5
 ---
 
 An issue or Note body that names another item by id gets no check that the id exists. `capcom check` verifies Note Refs (files, directories, symbols), not item ids written in body text, so a typo in an id passes every write and every check.
