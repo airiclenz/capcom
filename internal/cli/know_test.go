@@ -53,7 +53,7 @@ func textETag(output string) string {
 func newKnowStore(t *testing.T) string {
 	t.Helper()
 	root := newIssueStore(t, map[string]string{
-		"release-flow.md": readIssue("Release flow issue", "open", "", "\nShip the tag.\n"),
+		"release-flow.md": readIssue("Release flow issue", "open", "", "\nShip the tag.\n"+acceptanceSection),
 	})
 	writeNoteFiles(t, root, map[string]string{
 		"testing-rules.md":                       "---\ntitle: Testing rules\nlabels: [invariant]\n---\n\nTests use real temp dirs.\n",

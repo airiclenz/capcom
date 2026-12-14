@@ -38,8 +38,8 @@ func runCLIWith(
 func newWriteStore(t *testing.T) string {
 	t.Helper()
 	root := newIssueStore(t, map[string]string{
-		"login-flow.md":    readIssue("Login flow", "open", "labels: [auth]\n", "\nThe old text stays old.\n"),
-		"renamed-issue.md": readIssue("Renamed", "open", "aliases: [former-name]\n", ""),
+		"login-flow.md":    readIssue("Login flow", "open", "labels: [auth]\n", "\nThe old text stays old.\n"+acceptanceSection),
+		"renamed-issue.md": readIssue("Renamed", "open", "aliases: [former-name]\n", acceptanceSection),
 	})
 	writeClosedIssueFiles(t, root, map[string]string{
 		"shipped-fix.md": readIssue("Shipped fix", "done", "", "\nDone.\n"),
@@ -409,7 +409,7 @@ func TestUpdate_BodyReplace_MustMatchExactlyOnce(t *testing.T) {
 			t.Errorf("%q: exit = %d stderr = %q, want %d", tc.old, exitCode, stderr, tc.wantExit)
 		}
 	}
-	if content := readStoreFile(t, root, "login-flow.md"); !strings.HasSuffix(content, "\nThe new text stays old.\n") {
+	if content := readStoreFile(t, root, "login-flow.md"); !strings.HasSuffix(content, "\nThe new text stays old.\n"+acceptanceSection) {
 		t.Errorf("content = %q", content)
 	}
 }
@@ -419,7 +419,7 @@ func TestUpdate_BodyAppend_IsLiteral(t *testing.T) {
 
 	mustRun(t, root, "update", "login-flow", "--body-append", "@alice")
 
-	if content := readStoreFile(t, root, "login-flow.md"); !strings.HasSuffix(content, "stays old.\n\n@alice\n") {
+	if content := readStoreFile(t, root, "login-flow.md"); !strings.HasSuffix(content, "stays old.\n"+acceptanceSection+"\n@alice\n") {
 		t.Errorf("content = %q", content)
 	}
 }
@@ -435,7 +435,7 @@ func TestUpdate_BodyAppendFile_FromFileAndStdin(t *testing.T) {
 	_, stderr, exitCode := runCLIWith(t, root, "From stdin.\n", nil, "update", "login-flow", "--body-append-file", "-")
 
 	content := readStoreFile(t, root, "login-flow.md")
-	if exitCode != ExitOK || !strings.HasSuffix(content, "stays old.\n\nFrom a file.\n\nFrom stdin.\n") {
+	if exitCode != ExitOK || !strings.HasSuffix(content, "stays old.\n"+acceptanceSection+"\nFrom a file.\n\nFrom stdin.\n") {
 		t.Errorf("exit = %d stderr = %q content = %q", exitCode, stderr, content)
 	}
 }
@@ -613,7 +613,7 @@ func TestLog_CreatesSectionThenAppends(t *testing.T) {
 	mustRun(t, root, "log", "login-flow", "started")
 	mustRun(t, root, "log", "login", "finished")
 
-	want := "\nThe old text stays old.\n\n## Log\n\n- " + today() + " Test Author: started\n- " +
+	want := "\nThe old text stays old.\n" + acceptanceSection + "\n## Log\n\n- " + today() + " Test Author: started\n- " +
 		today() + " Test Author: finished\n"
 	if content := readStoreFile(t, root, "login-flow.md"); !strings.HasSuffix(content, "---\n"+want) {
 		t.Errorf("content = %q\nwant suffix %q", content, want)
@@ -1016,10 +1016,11 @@ func TestCreate_IndexWarnedFileSelfAlias_WarnsOnce(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := newWriteStore(t)
 			writeIssueFiles(t, root, map[string]string{
-				"self-alias.md": readIssue("Self alias", "open", tc.aliases, ""),
+				"self-alias.md": readIssue("Self alias", "open", tc.aliases, acceptanceSection),
 			})
 
-			stdout, stderr, exitCode := runCLI(t, root, "create", "--id", "good-one", "--title", "Good one")
+			stdout, stderr, exitCode := runCLI(t, root, "create", "--id", "good-one", "--title", "Good one",
+				"--acceptance", "It works")
 
 			if exitCode != ExitOK {
 				t.Fatalf("exit = %d stderr = %q", exitCode, stderr)

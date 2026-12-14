@@ -229,9 +229,10 @@ func newGoldenStore(t *testing.T) string {
 		"--body", "The refresh in internal/auth/refresh.go fires after logout.",
 		"--acceptance", "No refresh after logout")
 	mustRun(t, root, "create", "--id", "refresh-retry", "--parent", "login-flow",
-		"--title", "Retry a failed refresh", "--dep", "session-timeout", "--body", "Retry once on failure.")
+		"--title", "Retry a failed refresh", "--dep", "session-timeout", "--body", "Retry once on failure.",
+		"--acceptance", "A failed refresh is retried once")
 	mustRun(t, root, "create", "--id", "login-copy", "--title", "Reword the login errors",
-		"--priority", "3", "--body", "The errors say too little.")
+		"--priority", "3", "--body", "The errors say too little.", "--acceptance", "Each error names its cause")
 	mustRun(t, root, "create", "--id", "old-login-page", "--title", "Remove the old login page",
 		"--body", "The old page is unused.")
 	mustRun(t, root, "close", "old-login-page", "--reason", "removed")

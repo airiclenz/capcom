@@ -472,7 +472,7 @@ func newMisplacedStore(t *testing.T) string {
 	t.Helper()
 	root := newClosedRootStore(t,
 		map[string]string{"shipped.md": readIssue("Shipped", "done", "", "")},
-		map[string]string{"back.md": readIssue("Back", "open", "", "")},
+		map[string]string{"back.md": readIssue("Back", "open", "", acceptanceSection)},
 	)
 	writeNoteFiles(t, root, map[string]string{
 		"guide.md": "---\ntitle: Guide\nrefs: [.capcom/issues/shipped.md]\n---\n",
@@ -659,7 +659,7 @@ func TestList_ClosedRootInUse_MoveStoppedAfterItsLink_Warns(t *testing.T) {
 
 func TestCheck_ClosedRootInUse_CleanStore_ExitsZeroWithNoOutput(t *testing.T) {
 	root := newClosedRootStore(t,
-		map[string]string{"open-task.md": readIssue("Open task", "open", "", "")},
+		map[string]string{"open-task.md": readIssue("Open task", "open", "", acceptanceSection)},
 		map[string]string{"shipped.md": readIssue("Shipped", "done", "", "")},
 	)
 
@@ -683,7 +683,7 @@ func TestCheck_ClosedRootInUse_MoveUnderAForeignLock_Warns(t *testing.T) {
 }
 
 func TestCheck_ClosedRootInUse_NothingToMoveUnderAForeignLock_IsSilent(t *testing.T) {
-	root := newClosedRootStore(t, map[string]string{"open-task.md": readIssue("Open task", "open", "", "")}, nil)
+	root := newClosedRootStore(t, map[string]string{"open-task.md": readIssue("Open task", "open", "", acceptanceSection)}, nil)
 	acquireToken(t, root, "other-session")
 
 	if stdout := mustRun(t, root, "check"); stdout != "" {

@@ -27,6 +27,10 @@ func readIssue(title, status, extra, body string) string {
 	)
 }
 
+// acceptanceSection is an issue body holding only an Acceptance section: an open issue whose body
+// has none draws a capcom check warning, so a fixture that check runs on gives its open issues one.
+const acceptanceSection = "\n## Acceptance\n\n- It works\n"
+
 // longTitle is longer than any terminal, to prove output is never wrapped.
 var longTitle = "Session refresh " + strings.Repeat("races the login timeout ", 8) + "end"
 

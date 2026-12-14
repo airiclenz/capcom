@@ -25,7 +25,10 @@ func newIssueStore(t *testing.T, files map[string]string) string {
 	return root
 }
 
-const validIssue = "---\ntitle: Valid\nstatus: open\ntype: task\npriority: 2\ncreated: 2026-10-11T09:00:00Z\n---\n"
+// validIssue is an open issue file that capcom check passes without a problem or a warning, so
+// its body carries an Acceptance section.
+const validIssue = "---\ntitle: Valid\nstatus: open\ntype: task\npriority: 2\ncreated: 2026-10-11T09:00:00Z\n---\n" +
+	acceptanceSection
 
 func TestReindex_AfterDeletingIndex_RebuildsIt(t *testing.T) {
 	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})

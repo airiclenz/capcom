@@ -68,7 +68,13 @@ NOTES (2026-12-14): cmd/release/render_test.go left unchanged: TestRenderWingetM
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/cli/`
 **Commit:** `test(cli): give fixture issues an Acceptance section`
 
-## 1b. Give the in-test fixture stores' open issues an Acceptance section
+## 1b. Give the in-test fixture stores' open issues an Acceptance section — ✅ DONE (2026-12-14)
+
+NOTES (2026-12-14): fixture sites found by running the whole internal/cli package against a throwaway check warning for open, non-standing issues without `## Acceptance` (reverted, not part of the diff); every site it flagged now carries one, and the package passes with and without it.
+NOTES (2026-12-14): new shared constant acceptanceSection (read_test.go) beside readIssue; validIssue (reindex_test.go) now ends in it. readIssue itself is unchanged: the per-fixture sites pass acceptanceSection as the body, because folding it into readIssue would change the many bodies other tests pin.
+NOTES (2026-12-14): fixtures given an Acceptance section: newKnowStore's release-flow issue (know_test.go), newWriteStore's login-flow and renamed-issue plus the self-alias test's issue and its `create good-one` (now `--acceptance`) (write_test.go), newMisplacedStore's back and the two open-task stores (check_test.go), the rejoin parent login.md (check_rejoin_test.go), and newGoldenStore's refresh-retry and login-copy creates via `--acceptance` (golden_test.go).
+NOTES (2026-12-14): know_test.go and write_test.go are outside the plan's Files list: they hold the fixture builders newKnowStore and newWriteStore that check runs on. Four write_test.go tests pinning newWriteStore's login-flow body (BodyReplace, BodyAppend, BodyAppendFile, Log_CreatesSection) now expect the Acceptance section in the suffix.
+NOTES (2026-12-14): no change needed in closed_root_test.go (newClosedRootStore writes the caller's maps), rejoinIssueFiles (its open copy is merged into the closed root before check looks) or any golden file (`go test -run Golden -update` rewrote none; no golden pins the two changed bodies).
 
 **What:** Added at the regression check (2026-12-14): the rest of item 2's fixture fallout. Test-only; no production change.
 **Regression guard.** Writer decision on item 2: every open, non-standing issue in the internal/cli test fixture stores gets an Acceptance section, through the shared fixture/issue-writing helper where one exists, otherwise per fixture, with no production change, so the whole internal/cli package stays green on its own.

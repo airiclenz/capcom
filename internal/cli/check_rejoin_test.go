@@ -149,7 +149,7 @@ func TestCheck_ClosedRootInUse_RejoinedNestedIssue_RemovesTheEmptiedChildrenDire
 	base, closed, edited := rejoinIssueFiles("Login copy", "Login copy")
 	root := newRejoinStore(t, rejoinMerge{
 		rel:    "login/login-copy.md",
-		open:   map[string]string{"login.md": readIssue("Login", "open", "", "")},
+		open:   map[string]string{"login.md": readIssue("Login", "open", "", acceptanceSection)},
 		base:   base,
 		closed: closed,
 		edited: edited,
