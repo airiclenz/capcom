@@ -279,7 +279,7 @@ func TestEntryOf_ParsedIssue_EqualsTheEntryARefreshStores(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	content := issueWith("Session refresh", "done", "labels: [auth, ui]\ndeps: [token-store]\n"+
-		"related: [login-flow]\naliases: [apogee-kk0.2]\nplan: auth-plan\n")
+		"related: [login-flow]\naliases: [apogee-kk0.2]\nplan: auth-plan\next:\n  due: 2026-12-24\n  note: \"\"\n")
 	writeIssue(t, s, "login-flow.md", issueWith("Login flow", "open", ""))
 	path := writeIssue(t, s, "login-flow/session-refresh.md", content)
 	x := openIndex(t, s)
@@ -294,6 +294,10 @@ func TestEntryOf_ParsedIssue_EqualsTheEntryARefreshStores(t *testing.T) {
 
 	if !reflect.DeepEqual(got, stored) {
 		t.Errorf("EntryOf = %+v; want the stored %+v", got, stored)
+	}
+	got.Ext["due"] = "changed"
+	if parsed.Ext["due"] != "2026-12-24" {
+		t.Errorf("the parsed issue's ext due = %q after the entry's map changed, want 2026-12-24", parsed.Ext["due"])
 	}
 }
 

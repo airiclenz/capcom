@@ -213,6 +213,50 @@ func BenchmarkScale(b *testing.B) {
 	})
 }
 
+// treeExtIssueCount is how many open Issues BenchmarkTreeExt lists, and treeExtGroupSize how many
+// of them one top-level Issue and its children make up.
+const (
+	treeExtIssueCount = 1000
+	treeExtGroupSize  = 10
+)
+
+// BenchmarkTreeExt measures Tree over treeExtIssueCount open Issues, as a program that keeps its
+// own fields in the ext map lists them: with no ext map on any Issue, and with one on each.
+func BenchmarkTreeExt(b *testing.B) {
+	ctx := context.Background()
+	for _, bc := range []struct {
+		name string
+		ext  string
+	}{
+		{"without-ext", ""},
+		{"with-ext", "ext:\n  due: 2026-12-24\n  order: \"0042\"\n  start: 2026-12-20\n"},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			root := newBareStore(b)
+			for number := range treeExtIssueCount {
+				group := number / treeExtGroupSize
+				path := fmt.Sprintf(".capcom/issues/group-%03d.md", group)
+				if number%treeExtGroupSize != 0 {
+					path = fmt.Sprintf(".capcom/issues/group-%03d/task-%04d.md", group, number)
+				}
+				writeScaleFile(b, root, path, "---\ntitle: Renew the library card\nstatus: open\ntype: task\n"+
+					"priority: 2\nlabels: [home]\ncreated: 2026-12-10T10:00:00Z\n"+bc.ext+"---\n\nBring a photo.\n")
+			}
+			waitOutRacySecond()
+			handle := openScaleHandle(b, root)
+			for b.Loop() {
+				nodes, err := handle.Tree(ctx, store.TreeOptions{})
+				if err != nil {
+					b.Fatalf("Tree: %v", err)
+				}
+				if want := treeExtIssueCount / treeExtGroupSize; len(nodes) != want {
+					b.Fatalf("Tree shows %d top-level Issues, want %d", len(nodes), want)
+				}
+			}
+		})
+	}
+}
+
 // openScaleHandle opens root and closes the handle when the benchmark ends.
 func openScaleHandle(b *testing.B, root string) *store.Store {
 	b.Helper()
@@ -249,9 +293,9 @@ func removeScaleIndex(b *testing.B, root string) {
 	}
 }
 
-// newScaleStore creates a bare store in a new git repository in a temp dir of b and writes the
-// generated Issues and Notes into it as files, as a program that never commits leaves them.
-func newScaleStore(b *testing.B) scaleStore {
+// newBareStore creates a bare store in a new git repository in a temp dir of b and returns its
+// root.
+func newBareStore(b *testing.B) string {
 	b.Helper()
 	root := b.TempDir()
 	b.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -267,6 +311,22 @@ func newScaleStore(b *testing.B) scaleStore {
 	if err := handle.Close(); err != nil {
 		b.Fatalf("Close: %v", err)
 	}
+	return root
+}
+
+// waitOutRacySecond returns once the second the files were written in has passed. The index
+// re-reads a file whose mtime or change time falls in the second of the refresh that recorded it
+// (racy-clean), so the first Open must start after that second, or every later call re-reads the
+// files and the index is never warm.
+func waitOutRacySecond() {
+	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
+}
+
+// newScaleStore creates a bare store and writes the generated Issues and Notes into it as files,
+// as a program that never commits leaves them.
+func newScaleStore(b *testing.B) scaleStore {
+	b.Helper()
+	root := newBareStore(b)
 
 	random := rand.New(rand.NewPCG(scaleSeed, scaleIssueCount))
 	issues := scaleIssues(random)
@@ -281,10 +341,7 @@ func newScaleStore(b *testing.B) scaleStore {
 		path, content := scaleNote(random, number)
 		writeScaleFile(b, root, path, content)
 	}
-	// The index re-reads a file whose mtime or change time falls in the second of the refresh that
-	// recorded it (racy-clean), so the first Open must start after the second the files were
-	// written in, or every later call re-reads them and the index is never warm.
-	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
+	waitOutRacySecond()
 	return scaleStore{root: root, openLeaves: openLeaves}
 }
 

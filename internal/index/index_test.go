@@ -1217,6 +1217,57 @@ func TestRefresh_IndexFromBeforeTheStandingMark_RebuildsWithIt(t *testing.T) {
 	}
 }
 
+func TestRefresh_IndexFromBeforeTheExtColumn_RebuildsWithIt(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeIssue(t, s, "epic.md", relatedIssueText("Epic", "ext:\n  due: 2026-12-24\n"))
+	x := openIndex(t, s, laterClock())
+	refresh(t, x)
+	db, err := sql.Open(driverName, Path(s))
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	// Schema version 15, the last one without the ext column, is written out, so the test fails
+	// when the column comes without a new version.
+	_, err = db.Exec(`ALTER TABLE issues DROP COLUMN ext`)
+	if err == nil {
+		_, err = db.Exec(`UPDATE meta SET value = '15' WHERE key = ?`, metaSchemaVersion)
+	}
+	if closeErr := db.Close(); err != nil || closeErr != nil {
+		t.Fatalf("downgrade the index: %v, %v", err, closeErr)
+	}
+
+	report := refresh(t, x)
+
+	if !report.rebuilt {
+		t.Errorf("report = %+v, want a rebuild", report)
+	}
+	if entry := mustIssue(t, x, "epic"); !maps.Equal(entry.Ext, map[string]string{"due": "2026-12-24"}) {
+		t.Errorf("Issue(epic).Ext = %v after the rebuild, want due 2026-12-24", entry.Ext)
+	}
+}
+
+func TestRefresh_ExtValues_ReadBackAsWritten(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	writeIssue(t, s, "epic.md", relatedIssueText("Epic", "ext:\n  control: \"a\\0b\\x1b\\nc\"\n  empty: \"\"\n"+
+		"  markup: \"<a href='x'>&\\\"\\\\</a>\"\n  unicode: \"\\u2028\\uFFFD\\U0001F389\"\n"))
+	writeIssue(t, s, "hollow.md", relatedIssueText("Hollow", "ext: {}\n"))
+	x := openIndex(t, s, laterClock())
+
+	refresh(t, x)
+
+	want := map[string]string{
+		"control": "a\x00b\x1b\nc", "empty": "", "markup": `<a href='x'>&"\</a>`, "unicode": "\u2028\uFFFD\U0001F389",
+	}
+	if got := mustIssue(t, x, "epic").Ext; !maps.Equal(got, want) {
+		t.Errorf("Issue(epic).Ext = %q, want %q", got, want)
+	}
+	if got := mustIssue(t, x, "hollow").Ext; got != nil {
+		t.Errorf("Issue(hollow).Ext = %#v, want nil", got)
+	}
+}
+
 func TestRefresh_IndexFromBeforeClaims_RebuildsWithThem(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

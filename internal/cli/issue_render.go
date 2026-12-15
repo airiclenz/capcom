@@ -51,7 +51,8 @@ type issueData struct {
 	Excerpt []string `json:"excerpt,omitempty"`
 }
 
-// newIssueData converts an indexed issue to its --json form.
+// newIssueData converts an indexed issue to its --json form, without its ext map, which newShowData
+// adds.
 func newIssueData(entry index.Entry) issueData {
 	return issueData{
 		ID:         entry.ID,
@@ -70,7 +71,6 @@ func newIssueData(entry index.Entry) issueData {
 		Created:    formatTimestamp(entry.Created),
 		Closed:     formatTimestamp(entry.Closed),
 		Reason:     entry.Reason,
-		Ext:        entry.Ext,
 	}
 }
 
@@ -205,6 +205,7 @@ func newShowData(entry index.Entry, facts showFacts) showData {
 		Dependents: facts.dependents,
 		Children:   facts.children,
 	}
+	shown.Ext = entry.Ext
 	if facts.readiness != nil {
 		shown.Ready = &facts.readiness.IsReady
 		for _, blocker := range facts.readiness.Blocking {

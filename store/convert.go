@@ -87,6 +87,7 @@ func issueSummaryFrom(entry index.Entry) IssueSummary {
 		Created:    entry.Created,
 		Closed:     entry.Closed,
 		Reason:     entry.Reason,
+		Ext:        maps.Clone(entry.Ext),
 	}
 }
 

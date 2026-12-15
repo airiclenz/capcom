@@ -99,6 +99,11 @@ An Issue name is resolved as the command resolves it: its id, one of its aliases
 one id. capcom never invents an id: a program that creates Issues picks one, checks it with
 `store.ValidID` and asks `IDTaken` before it creates.
 
+The lists, trees and walks return an `IssueSummary` or a `NoteSummary` for each Issue or Note: every
+field but the body and the etag, which `Issue` and `Note` read from its file. An `IssueSummary`
+carries the Issue's [ext map](file-format.md#fields) in `Ext`, nil when it has none, so a program
+can list Issues by a field it keeps there without reading each one.
+
 Every read first brings the store's index up to date with the files, so a hand edit, a merge, a
 `git pull` or a `capcom` command is seen by the next read without a call.
 

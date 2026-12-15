@@ -223,8 +223,7 @@ type Entry struct {
 	Deps       []string
 	Related    []string
 	Aliases    []string
-	// Ext is the issue's ext map (ADR 0023). The index never stores it: it is set only on an
-	// entry taken from a read of the issue's file, and nil on every entry a query returns.
+	// Ext is the issue's ext map (ADR 0023), nil when it has none.
 	Ext map[string]string
 }
 
@@ -405,7 +404,7 @@ var issueLists = []struct {
 
 // issueRowsQuery selects the issue row columns scanIssues reads; a WHERE clause follows it.
 const issueRowsQuery = `SELECT id, path, parent, status, category, type, priority,
-	plan, created, closed, reason, title, standing FROM issues`
+	plan, created, closed, reason, title, standing, ext FROM issues`
 
 // loadIssues reads the usable issue of each of ids through q, keyed by id, in one row query plus
 // one query per list field, however many ids there are. The ids go in as one JSON array, so no
@@ -702,11 +701,11 @@ func (x *Index) scanIssues(rows *sql.Rows) (map[string]*Entry, []string, error) 
 	paths := []string{}
 	for rows.Next() {
 		entry := &Entry{}
-		var created, closed string
+		var created, closed, ext string
 		if err := rows.Scan(
 			&entry.ID, &entry.Path, &entry.ParentID, &entry.Status, &entry.Category, &entry.Type,
 			&entry.Priority, &entry.Plan, &created, &closed, &entry.Reason, &entry.Title,
-			&entry.IsStanding,
+			&entry.IsStanding, &ext,
 		); err != nil {
 			return nil, nil, fmt.Errorf("%s: read issues: %w", Path(x.store), err)
 		}
@@ -716,6 +715,9 @@ func (x *Index) scanIssues(rows *sql.Rows) (map[string]*Entry, []string, error) 
 		}
 		if entry.Closed, err = parseTime(closed); err != nil {
 			return nil, nil, err
+		}
+		if entry.Ext, err = parseExt(ext); err != nil {
+			return nil, nil, fmt.Errorf("%s: read issue %q: %w", Path(x.store), entry.ID, err)
 		}
 		byPath[entry.Path] = entry
 		paths = append(paths, entry.Path)
@@ -941,4 +943,29 @@ func parseTime(value string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("index holds a bad time %q: %w", value, err)
 	}
 	return parsed, nil
+}
+
+// formatExt spells an ext map as the ext column stores it: a JSON object, or "" when it holds no
+// key.
+func formatExt(ext map[string]string) (string, error) {
+	if len(ext) == 0 {
+		return "", nil
+	}
+	encoded, err := json.Marshal(ext)
+	if err != nil {
+		return "", fmt.Errorf("store the ext map: %w", err)
+	}
+	return string(encoded), nil
+}
+
+// parseExt reads an ext map formatExt stored: nil for "".
+func parseExt(value string) (map[string]string, error) {
+	if value == "" {
+		return nil, nil
+	}
+	var ext map[string]string
+	if err := json.Unmarshal([]byte(value), &ext); err != nil {
+		return nil, fmt.Errorf("index holds a bad ext map %q: %w", value, err)
+	}
+	return ext, nil
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -443,7 +444,8 @@ func (n snapshotNames) refusal(ctx context.Context, name string) (tree.NameMatch
 // EntryOf returns the Entry a refresh stores for the valid issue i, parsed from the file at path
 // (relative to the working tree root, either separator) whose id and parentID that path gives: the
 // path with forward slashes, the Category cfg gives i's status ("" for a status cfg does not
-// declare), the times in UTC to the second and an empty list as nil. It shares no slice with i.
+// declare), the times in UTC to the second and an empty list or ext map as nil. It shares no slice
+// or map with i.
 func EntryOf(path, id, parentID string, i issue.Issue, cfg config.Config) Entry {
 	category, _ := cfg.CategoryOf(i.Status)
 	return Entry{
@@ -464,6 +466,7 @@ func EntryOf(path, id, parentID string, i issue.Issue, cfg config.Config) Entry 
 		Deps:       storedList(i.Deps),
 		Related:    storedList(i.Related),
 		Aliases:    storedList(i.Aliases),
+		Ext:        storedExt(i.Ext),
 	}
 }
 
@@ -479,6 +482,14 @@ func storedList(values []string) []string {
 		return nil
 	}
 	return slices.Clone(values)
+}
+
+// storedExt returns a copy of ext as the index reads it back: nil when it holds no key.
+func storedExt(ext map[string]string) map[string]string {
+	if len(ext) == 0 {
+		return nil
+	}
+	return maps.Clone(ext)
 }
 
 // Node returns the issue as the ready rules and the Dependency graph see it.

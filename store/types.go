@@ -103,9 +103,9 @@ type Config struct {
 	Types []string
 }
 
-// IssueSummary is an Issue as the store's index lists it: every field of Issue but its ext map,
-// body and etag, which only its file holds; Issue reads those. It shares no slice with the store
-// or with any other value the package returned.
+// IssueSummary is an Issue as the store's index lists it: every field of Issue but its body and
+// etag, which only its file holds; Issue reads those. It shares no slice or map with the store or
+// with any other value the package returned.
 type IssueSummary struct {
 	// ID is the Issue's id, its file name without the .md extension.
 	ID string
@@ -137,6 +137,9 @@ type IssueSummary struct {
 	Closed time.Time
 	// Reason says why the Issue was closed.
 	Reason string
+	// Ext is the Issue's ext map: text a program keeps on the Issue, which capcom stores and
+	// writes back but never interprets. Nil when the Issue has none.
+	Ext map[string]string
 }
 
 // NoteSummary is a Note as the store's index lists it: every field of Note but its body and etag,

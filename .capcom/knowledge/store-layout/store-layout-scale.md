@@ -8,21 +8,27 @@ refs: [store/bench_test.go]
 on a generated store the size of a personal task store after about five years: 10,000 Issues,
 9,000 of them closed in `.capcom/issues-closed/`, and 300 Notes, written as files and never
 committed. Run it with
-`GOMEMLIMIT=2GiB go test -count=1 -run '^$' -bench . -benchtime 5x ./store`.
+`GOMEMLIMIT=2GiB go test -count=1 -run '^$' -bench Scale -benchtime 5x ./store`.
 
-Measured on 2026-12-10 on commit 7ece481 with the `walk-reopen-new-dir` fix, two consecutive runs of 5 iterations each, on a
+Measured on 2026-12-15 on commit a60fe08 with the `list-ext-fields` change, two runs of 5 iterations each, on a
 Raspberry Pi 5 Model B Rev 1.1 (4 cores, 8 GB RAM), Linux 6.18 arm64, go1.26.11, the store in a
 tmpfs temp dir (RAM-backed: slower storage only adds to these times).
 
 | Operation | Call | Budget | Run 1 | Run 2 | Verdict |
 |---|---|---|---|---|---|
-| cold index build | `Open` with no index | 10 s | 3.25 s | 3.25 s | within |
-| warm refresh | `Refresh`, nothing changed | 300 ms | 139 ms | 140 ms | within |
-| ready | `Ready` | 200 ms | 187 ms | 188 ms | within |
-| show | `Issue`, one in full | 200 ms | 140 ms | 146 ms | within |
-| search | `Search`, one word in ~5% of Issues | 200 ms | 203 ms | 198 ms | at the budget |
-| create | `Create`, one top-level Issue | 300 ms | 255 ms | 254 ms | within |
-| close | `CloseIssue`, one open leaf Issue | 300 ms | 294 ms | 290 ms | within |
+| cold index build | `Open` with no index | 10 s | 3.27 s | 3.27 s | within |
+| warm refresh | `Refresh`, nothing changed | 300 ms | 140 ms | 139 ms | within |
+| ready | `Ready` | 200 ms | 185 ms | 188 ms | within |
+| show | `Issue`, one in full | 200 ms | 142 ms | 141 ms | within |
+| search | `Search`, one word in ~5% of Issues | 200 ms | 204 ms | 205 ms | at the budget |
+| create | `Create`, one top-level Issue | 300 ms | 256 ms | 255 ms | within |
+| close | `CloseIssue`, one open leaf Issue | 300 ms | 291 ms | 298 ms | within |
+
+Commit a60fe08 without that change, run in turns with it, measured the same within noise (search
+203 ms in both runs). The generated Issues carry no ext map. `BenchmarkTreeExt` measures what
+reading one costs: `Tree` over 1,000 open Issues with three ext keys each took 29.0 to 30.3 ms over
+four runs, against 23.6 to 23.9 ms before the index held the map, and 24.2 to 24.6 ms with no ext
+map on any Issue.
 
 At commit e1ec795, before the walk probed an earlier root for a directory only a later root
 held, the same benchmark measured cold index build 3.20 s, warm refresh 133 ms, ready 176 ms,

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Go API (experimental): `store.IssueSummary`, which `Tree`, `Ready`, `Search`, `Deps` and `Dependents` return, carries `Ext`, the Issue's ext map: a copy of its own, nil when the Issue has none. A program that lists Issues by a field it keeps there, such as a due date, no longer reads each Issue with `Issue`. The index stores the map, so the first command or `store` call of this version rebuilds an index an older capcom wrote; an older capcom, or a program built with an older `store` package, used on the same worktree rebuilds it back, and a call that reads at that very moment can fail once with `no such column: ext`; retry it, or update both. What the capcom commands print is unchanged.
+
 ## [0.19.2] - 2026-12-15
 
 - capcom has a privacy policy, `PRIVACY.md`: what it reads and stores in the repository and the git directory, that it makes no network connections, and how to delete its data. The winget listing links it as `PrivacyUrl`.

@@ -222,3 +222,37 @@ func TestSearch_ExtValue_FindsNothing(t *testing.T) {
 		t.Errorf("search exit = %d, want %d: search ignores the ext map", exitCode, ExitNotFound)
 	}
 }
+
+func TestJSON_IssueWithExt_OnlyShowCarriesIt(t *testing.T) {
+	root := newIssueStore(t, map[string]string{
+		extIssue:          readIssue("Renew the domain", "active", "ext:\n  due: 2026-12-24\n", "\nRenew it.\n"),
+		"find-card.md":    readIssue("Find the card", "open", "ext:\n  due: 2026-12-20\n", ""),
+		"pay-registry.md": readIssue("Pay the registry", "open", "deps: [find-card]\n", ""),
+	})
+	tests := []struct {
+		id        string
+		args      []string
+		isCarried bool
+	}{
+		{"renew-domain", []string{"show", "renew-domain"}, true},
+		{"find-card", []string{"next"}, true},
+		{"renew-domain", []string{"list"}, false},
+		{"renew-domain", []string{"list", "--tree"}, false},
+		{"find-card", []string{"ready"}, false},
+		{"renew-domain", []string{"search", "domain"}, false},
+		{"renew-domain", []string{"prime"}, false},
+		{"find-card", []string{"dep", "list", "pay-registry"}, false},
+	}
+	for _, test := range tests {
+		t.Run(strings.Join(test.args, " "), func(t *testing.T) {
+			stdout := mustRun(t, root, append([]string{"--json"}, test.args...)...)
+
+			if !strings.Contains(stdout, `"`+test.id+`"`) {
+				t.Fatalf("output does not name %s:\n%s", test.id, stdout)
+			}
+			if isCarried := strings.Contains(stdout, `"ext"`); isCarried != test.isCarried {
+				t.Errorf("output carries ext: %v, want %v:\n%s", isCarried, test.isCarried, stdout)
+			}
+		})
+	}
+}
