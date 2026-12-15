@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-15
+
 - capcom has a privacy policy, `PRIVACY.md`: what it reads and stores in the repository and the git directory, that it makes no network connections, and how to delete its data. The winget listing links it as `PrivacyUrl`.
 - Docs: the README and the FAQ answer "What does capcom store about me?": the Log author name, the full-text copy in the search index, what a Tree lock record holds, and the guard files left after a release.
 - `capcom check` warns about every open issue that is not standing and whose body has no `## Acceptance` section (a heading of any level, an empty body included), naming its file and `capcom update <id> --body-append <text>`; the warning changes no exit code, and closed and standing issues never get one.
