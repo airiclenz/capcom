@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-16
+
 - Go API (experimental): `store.IssueSummary`, which `Tree`, `Ready`, `Search`, `Deps` and `Dependents` return, carries `Ext`, the Issue's ext map: a copy of its own, nil when the Issue has none. A program that lists Issues by a field it keeps there, such as a due date, no longer reads each Issue with `Issue`. The index stores the map, so the first command or `store` call of this version rebuilds an index an older capcom wrote; an older capcom, or a program built with an older `store` package, used on the same worktree rebuilds it back, and a call that reads at that very moment can fail once with `no such column: ext`; retry it, or update both. What the capcom commands print is unchanged.
 
 ## [0.19.2] - 2026-12-15
