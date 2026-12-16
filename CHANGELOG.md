@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.4] - 2026-12-16
+
 - `capcom know seed` adds a new base Note, `baseline-context`: spend context sparingly (search before reading, limit long output), give bulk work to sub-agents in small, fully briefed pieces where that pays off, and record progress as you go. The title of the root Note `baseline` now names context too, so a store seeded earlier gets an outdated warning for it from `capcom check` while it is unedited; `capcom know seed --update` replaces it and adds the new Note.
 
 ## [0.19.3] - 2026-12-16
