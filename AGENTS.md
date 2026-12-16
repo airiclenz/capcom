@@ -14,6 +14,21 @@ starting work, run `capcom know tree --depth 2`, then `capcom know tree <id>` to
 and `capcom know show <id>` on every Note whose title matches the task. `--depth 2` prints the
 top level and its direct children only.
 
+## Before you change anything
+
+Think before you build: when given a task, do not start by editing files. First work out what
+needs to be done, what it touches and how you will know it is done. Then pick the way to work:
+
+- Several items or steps that build on each other: write a plan with the `implement-plan` skill.
+- One task where a mistake would be costly or hard to notice: run it through the `execute-task` skill.
+- A question, or a small edit that is plainly correct and cheap to undo: do it directly, without either.
+
+## Context usage
+
+Before a task that means reading or changing a lot, read the Note `baseline-context`
+(`capcom know show baseline-context`): spend your context sparingly, and give bulk work to
+sub-agents in small pieces.
+
 ## Working rules
 
 - Commit to `main`; no feature branches or pull requests unless asked.
