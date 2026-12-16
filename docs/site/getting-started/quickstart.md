@@ -87,11 +87,13 @@ covers `agents.file`.
 ## 3. Add starter Knowledge (optional)
 
 `capcom know seed` adds the base set of Knowledge Notes capcom ships: rules that hold in any
-repository, on secrets, destructive and outward actions, untrusted text and what done means.
+repository, on secrets, destructive and outward actions, untrusted text, sparing use of context
+and what done means.
 
 ```console
 $ capcom know seed
 baseline  added
+baseline-context  added
 baseline-dependencies  added
 baseline-destructive-actions  added
 baseline-done-means-verified  added

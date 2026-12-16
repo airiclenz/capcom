@@ -1,5 +1,5 @@
 ---
-title: "Before your first change in a session: rules for every repository on secrets, destructive and outward actions, guards, untrusted text, dependencies and done"
+title: "Before your first change in a session: rules for every repository on secrets, destructive and outward actions, guards, untrusted text, dependencies, context and done"
 labels: [seed:baseline, seed-text:0.17.0:5a0e74ef41a0]
 ---
 

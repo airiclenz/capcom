@@ -216,13 +216,13 @@ Note with its outcome:
 ```console
 $ capcom know seed
 baseline  added
+baseline-context  added
 baseline-dependencies  added
-baseline-destructive-actions  added
 ...
 $ capcom know seed
 baseline  skipped (same)
+baseline-context  skipped (same)
 baseline-dependencies  skipped (same)
-baseline-destructive-actions  skipped (same)
 ...
 ```
 

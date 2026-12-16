@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `capcom know seed` adds a new base Note, `baseline-context`: spend context sparingly (search before reading, limit long output), give bulk work to sub-agents in small, fully briefed pieces where that pays off, and record progress as you go. The title of the root Note `baseline` now names context too, so a store seeded earlier gets an outdated warning for it from `capcom check` while it is unedited; `capcom know seed --update` replaces it and adds the new Note.
+
 ## [0.19.3] - 2026-12-16
 
 - Go API (experimental): `store.IssueSummary`, which `Tree`, `Ready`, `Search`, `Deps` and `Dependents` return, carries `Ext`, the Issue's ext map: a copy of its own, nil when the Issue has none. A program that lists Issues by a field it keeps there, such as a due date, no longer reads each Issue with `Issue`. The index stores the map, so the first command or `store` call of this version rebuilds an index an older capcom wrote; an older capcom, or a program built with an older `store` package, used on the same worktree rebuilds it back, and a call that reads at that very moment can fail once with `no such column: ext`; retry it, or update both. What the capcom commands print is unchanged.
