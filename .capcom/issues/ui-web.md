@@ -31,6 +31,10 @@ a browser, so an agent can start it and hand the user a URL.
   at +5.8 MB (21.7 -> 27.5 MB, release flags), while a minimal HTTP/1.1 + websocket layer on
   `net` (already linked) with gzipped xterm.js measured +0.8 MB. Startup time did not change in
   either probe (`capcom ready` 16.9 vs 17.0 ms).
+- **A web layer of its own (2026-12-18).** The HTTP/1.1 and websocket code, the token check, the
+  loopback binding on a free port, and the exit on idle or when the anchor process is gone go into
+  their own internal package (working name `internal/websrv`). That package knows nothing of the
+  UI. `agent-board` reuses it to serve its message board, so the layer is built once.
 
 ## Security
 
@@ -87,4 +91,6 @@ best review surface capcom has, and a URL is the easiest thing an agent can hand
 - With `--allow-writes` and a Tree lock held by the agent that started the server, a web write
   asks first, warns as a foreign write and leaves the lock's heartbeat unchanged.
 - The store-layout Note and `docs/site/reference/file-format.md` name `ui-web.json`.
+- The HTTP, websocket, token and lifecycle code lives in an internal package that imports
+  nothing from `internal/ui`, with its own tests.
 - Tested on the CI matrix (Linux, macOS, Windows); the coverage floor holds.
