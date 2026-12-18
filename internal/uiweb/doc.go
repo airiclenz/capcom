@@ -14,4 +14,11 @@
 // connect-src to 'self' only, never default-src or style-src, because xterm.js creates <style>
 // elements and calls insertRule, so a style policy blanks the terminal; static_test.go pins the
 // exact value.
+//
+// The routes (routes.go) are those files and a Session route at /ws; RecordPath names the
+// server record, `<git-dir>/capcom/ui-web.json`. Each browser session (session.go) runs one
+// capcom ui program on a store and an index of its own: it waits up to 5s for the first size
+// frame, then runs read-only unless writes are allowed, never with the editor or the host
+// clipboard. Binary frames carry keys in and the screen out; each later size frame resizes the
+// program, and a text frame that is not a size closes the session with 1008.
 package uiweb
