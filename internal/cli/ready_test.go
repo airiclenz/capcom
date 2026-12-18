@@ -364,6 +364,64 @@ func TestReady_AllReadyHidden_TextIsOnlyTheWarning(t *testing.T) {
 	}
 }
 
+// nothingReadyStores are stores with no Ready issue and nothing that makes ready warn: one whose
+// only issue is closed, one whose open issue waits for a parked one.
+var nothingReadyStores = []struct {
+	name  string
+	files map[string]string
+}{
+	{
+		name:  "all closed",
+		files: map[string]string{"closed.md": readyIssue("Closed", "done", 0, "")},
+	},
+	{
+		name: "all blocked",
+		files: map[string]string{
+			"parked.md":  readyIssue("Parked", "parked", 2, ""),
+			"blocked.md": readyIssue("Blocked", "open", 1, "deps: [parked]\n"),
+		},
+	},
+}
+
+// newNothingReadyStore creates a store whose config is readyConfig, holding files.
+func newNothingReadyStore(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := newIssueStore(t, nil)
+	writeStoreConfig(t, root, readyConfig)
+	writeIssueFiles(t, root, files)
+	return root
+}
+
+func TestReady_NothingReady_TextSaysSoOnStderr(t *testing.T) {
+	for _, current := range nothingReadyStores {
+		t.Run(current.name, func(t *testing.T) {
+			root := newNothingReadyStore(t, current.files)
+
+			stdout, stderr, exitCode := runCLI(t, root, "ready")
+
+			want := nothingReadyMessage + "\n"
+			if exitCode != ExitOK || stdout != "" || stderr != want {
+				t.Errorf("exit = %d stdout = %q stderr = %q, want stderr %q", exitCode, stdout, stderr, want)
+			}
+		})
+	}
+}
+
+func TestReady_NothingReady_JSONEnvelopeUnchanged(t *testing.T) {
+	for _, current := range nothingReadyStores {
+		t.Run(current.name, func(t *testing.T) {
+			root := newNothingReadyStore(t, current.files)
+
+			stdout, stderr, exitCode := runCLI(t, root, "ready", "--json")
+
+			want := `{"schema":1,"kind":"ready","data":[],"elsewhere":[],"warnings":[]}` + "\n"
+			if exitCode != ExitOK || stderr != "" || stdout != want {
+				t.Errorf("exit = %d stderr = %q stdout = %q, want stdout %q", exitCode, stderr, stdout, want)
+			}
+		})
+	}
+}
+
 func TestReady_HiddenNotice_Warnings(t *testing.T) {
 	cases := []struct {
 		name  string

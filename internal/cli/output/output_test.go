@@ -99,6 +99,53 @@ func TestTextRenderer_Render_KeepsElsewhereAndFailureAfterResult(t *testing.T) {
 	}
 }
 
+func TestTextRenderer_Render_WritesNoticeToStderrAfterResult(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	result := Result{
+		Text:      "done\n",
+		Elsewhere: []elsewhere.Entry{{ID: "login", Branch: "feature", Change: elsewhere.Added}},
+		Notice:    "nothing to show",
+	}
+
+	err := NewRenderer(FormatText, &stdout, &stderr).Render(result)
+
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if want := "done\nelsewhere: login: added on feature (unmerged)\n"; stdout.String() != want {
+		t.Errorf("stdout = %q, want %q", stdout.String(), want)
+	}
+	if want := "nothing to show\n"; stderr.String() != want {
+		t.Errorf("stderr = %q, want %q", stderr.String(), want)
+	}
+}
+
+func TestRender_Notice_OmittedByJSONAndKV(t *testing.T) {
+	cases := []struct {
+		name   string
+		format OutputFormat
+		want   string
+	}{
+		{"json", FormatJSON, `{"schema":1,"kind":"ready","data":[],"elsewhere":[],"warnings":[]}` + "\n"},
+		{"kv", FormatKV, ""},
+	}
+	for _, current := range cases {
+		t.Run(current.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			result := Result{Kind: "ready", Data: []string{}, KV: []KVRecord{}, Notice: "nothing to show"}
+
+			err := NewRenderer(current.format, &stdout, &stderr).Render(result)
+
+			if err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			if stdout.String() != current.want || stderr.Len() != 0 {
+				t.Errorf("stdout = %q stderr = %q, want stdout %q", stdout.String(), stderr.String(), current.want)
+			}
+		})
+	}
+}
+
 func TestJSONRenderer_RenderError_CarriesLocation(t *testing.T) {
 	var stdout bytes.Buffer
 	failure := &Error{Code: CodeInvalid, Message: "unknown key", Path: "issue.md", Line: 4}
@@ -353,6 +400,11 @@ func TestTextRenderer_ControlCharacters_EscapedInEveryStream(t *testing.T) {
 			name:       "warning",
 			result:     Result{Warnings: []string{controlInput}},
 			wantStdout: textWarnLabel + controlEscaped + "\n",
+		},
+		{
+			name:       "notice",
+			result:     Result{Notice: controlInput},
+			wantStderr: controlEscaped + "\n",
 		},
 		{
 			name:       "failure",

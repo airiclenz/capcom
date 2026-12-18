@@ -61,7 +61,9 @@ const (
 // in the envelope's elsewhere member, and --kv leaves them out. Match, set only by the search
 // commands, tells --json whether the hits hold every query word (MatchAll) or some (MatchAny);
 // text and --kv leave it out. Warnings are written in text mode as one warning: line each,
-// before the result.
+// before the result. Notice is one line saying the command had nothing to show (the output layer
+// ends it with a newline): text writes it to stderr after the result and its Elsewhere lines, so
+// stdout stays empty for scripts, and --json and --kv leave it out.
 type Result struct {
 	Kind      string
 	Match     string
@@ -70,6 +72,7 @@ type Result struct {
 	KV        []KVRecord
 	Elsewhere []elsewhere.Entry
 	Warnings  []string
+	Notice    string
 	Failure   *Error
 }
 
@@ -134,7 +137,7 @@ const (
 )
 
 // NewRenderer returns the Renderer for format, writing results to stdout and, in text mode,
-// failures to stderr.
+// a result's Notice and failures to stderr.
 func NewRenderer(format OutputFormat, stdout, stderr io.Writer) Renderer {
 	switch format {
 	case FormatJSON:
@@ -146,7 +149,8 @@ func NewRenderer(format OutputFormat, stdout, stderr io.Writer) Renderer {
 	}
 }
 
-// textRenderer writes plain text: any warnings, then the result, to stdout; failures to stderr.
+// textRenderer writes plain text: any warnings, then the result, to stdout; a result's Notice and
+// failures to stderr.
 type textRenderer struct {
 	stdout io.Writer
 	stderr io.Writer
@@ -163,6 +167,11 @@ func (r textRenderer) Render(result Result) error {
 	}
 	if _, err := io.WriteString(r.stdout, termsafe.Escape(out.String())); err != nil {
 		return err
+	}
+	if result.Notice != "" {
+		if _, err := io.WriteString(r.stderr, termsafe.Escape(result.Notice+"\n")); err != nil {
+			return err
+		}
 	}
 	if result.Failure == nil {
 		return nil

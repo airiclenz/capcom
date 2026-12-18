@@ -74,7 +74,9 @@ internal/check/acceptance_test.go — runCheckWithWarnings; internal/check/check
 - `go run ./cmd/gendocs && git diff --stat docs/site/reference/cli/` shows `capcom_check.md` changed.
 **Commit:** `fix(check): end a clean run with a no-problems verdict`
 
-## 2. ready says when nothing is ready
+## 2. ready says when nothing is ready — ✅ DONE (2026-12-18)
+
+NOTES (2026-12-18): output.Result gains a text-only Notice field; textRenderer writes it to stderr, escaped and newline-terminated, after the stdout write (warnings, result, Elsewhere lines) and before any Failure; JSON and KV renderers ignore it. ready sets it when nothing is listed and allHiddenWarnings returned none.
 
 **What:**
 **Goal:** In plain text mode, `capcom ready` with nothing to show prints exactly one stderr line

@@ -58,9 +58,11 @@ const (
 		"--all also lists the todo Issues that are not Ready, with what holds each one back; a " +
 		"standing Issue, which only groups its children, is never Ready and is held back by " +
 		"\"standing: holds children\".\n\n" +
+		"With nothing to list it prints \"" + nothingReadyMessage + "\" on stderr, leaves stdout empty " +
+		"and exits 0; --json carries an empty list.\n\n" +
 		"Issues carrying a label listed under ready.hide in the config stay out unless --show-hidden " +
 		"is given; when they are the only Ready Issues, a warning says how many are hidden and by " +
-		"which labels.\n\n" +
+		"which labels, in place of that line.\n\n" +
 		"--planned keeps the Issues with a plan that resolves to a file in one of the config's plans " +
 		"directories; --unplanned keeps the rest, a plan that names no file included.\n\n" +
 		"Changes to Issues on other branches are reported as Elsewhere unless --no-elsewhere is given."
@@ -102,6 +104,9 @@ func (a *app) newReadyCommand() *cobra.Command {
 				Data:     readyListData(listed),
 				Text:     readyLines(listed),
 				Warnings: append(droppedDepWarnings(listed), hiddenWarnings...),
+			}
+			if len(listed) == 0 && len(hiddenWarnings) == 0 {
+				result.Notice = nothingReadyMessage
 			}
 			return a.emit(cmd, a.addElsewhere(result, options.isElsewhereSkipped, a.store.IssuesPathspec()))
 		}),
