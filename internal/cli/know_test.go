@@ -121,6 +121,43 @@ func TestKnowTree_NegativeDepthOrUnknownNote_Fails(t *testing.T) {
 	}
 }
 
+func TestKnowTree_NothingToShow_TextSaysSoOnStderr(t *testing.T) {
+	cases := []struct {
+		name  string
+		notes map[string]string
+		want  string
+	}{
+		{"no Notes", nil, noNotesMessage},
+		{"only retired", map[string]string{"old-harness.md": "---\ntitle: Old harness\nretired: true\n---\n"}, notesLeftOutMessage},
+		{"only background", map[string]string{"lore.md": "---\ntitle: Lore\nlabels: [background]\n---\n"}, notesLeftOutMessage},
+	}
+
+	for _, current := range cases {
+		t.Run(current.name, func(t *testing.T) {
+			root := newIssueStore(t, nil)
+			writeNoteFiles(t, root, current.notes)
+
+			stdout, stderr, exitCode := runCLI(t, root, "know", "tree")
+
+			want := current.want + "\n"
+			if exitCode != ExitOK || stdout != "" || stderr != want {
+				t.Errorf("exit = %d stdout = %q stderr = %q, want stderr %q", exitCode, stdout, stderr, want)
+			}
+		})
+	}
+}
+
+func TestKnowTree_NothingToShowJSON_EnvelopeUnchanged(t *testing.T) {
+	root := newIssueStore(t, nil)
+
+	stdout, stderr, exitCode := runCLI(t, root, "know", "tree", "--json")
+
+	want := `{"schema":1,"kind":"know-tree","data":[],"elsewhere":[],"warnings":[]}` + "\n"
+	if exitCode != ExitOK || stderr != "" || stdout != want {
+		t.Errorf("exit = %d stderr = %q stdout = %q, want stdout %q", exitCode, stderr, stdout, want)
+	}
+}
+
 func TestKnowShow_WithChildren_ShowsTheNoteThenItsDirectChildren(t *testing.T) {
 	root := newKnowStore(t)
 

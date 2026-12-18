@@ -24,11 +24,20 @@ const (
 		"more\" line marks each Note whose children it cut.\n\n" +
 		"Retired subtrees are left out unless --retired is given, and Background subtrees, labelled " +
 		"background, unless --background is given.\n\n" +
-		"A Note named as the start is printed even when retired or background."
+		"A Note named as the start is printed even when retired or background.\n\n" +
+		"With no Note to show it prints one line on stderr, leaves stdout empty and exits 0: \"" +
+		noNotesMessage + "\" when the store holds none, otherwise \"" + notesLeftOutMessage +
+		"\"; --json carries an empty list."
 	knowTreeExample = "  capcom know tree                          # the whole Knowledge tree\n" +
 		"  capcom know tree --depth 2                # the top level and its direct children\n" +
 		"  capcom know tree release-steps            # one branch\n" +
 		"  capcom know tree --retired --background   # retired and background Notes included"
+)
+
+// The lines know tree prints on stderr when it has no Note to show.
+const (
+	noNotesMessage      = "no Notes in this store"
+	notesLeftOutMessage = "no Notes to show; --retired and --background include the ones left out"
 )
 
 // outlineData is one line of know tree in --json: a Note, its indentation depth in the outline and
@@ -74,7 +83,15 @@ func (a *app) newKnowTreeCommand() *cobra.Command {
 				})
 				rows = append(rows, line.outlineRow)
 			}
-			return a.emit(cmd, output.Result{Kind: "know-tree", Data: data, Text: renderOutline(rows)})
+			result := output.Result{Kind: "know-tree", Data: data, Text: renderOutline(rows)}
+			if len(lines) == 0 {
+				notice, err := a.emptyOutlineNotice()
+				if err != nil {
+					return err
+				}
+				result.Notice = notice
+			}
+			return a.emit(cmd, result)
 		}),
 	}
 	cmd.Flags().IntVar(&depth, flagDepth, unlimitedDepth,
@@ -82,6 +99,19 @@ func (a *app) newKnowTreeCommand() *cobra.Command {
 	cmd.Flags().BoolVar(&isRetiredIncluded, flagRetired, false, retiredFlagUsage)
 	cmd.Flags().BoolVar(&isBackgroundIncluded, flagBackground, false, backgroundFlagUsage)
 	return cmd
+}
+
+// emptyOutlineNotice returns the line know tree prints on stderr when it has no Note to show: that
+// the store holds no Note at all, or that the Notes it holds were all left out.
+func (a *app) emptyOutlineNotice() (string, error) {
+	notes, err := a.issueIndex.Notes(true)
+	if err != nil {
+		return "", err
+	}
+	if len(notes) == 0 {
+		return noNotesMessage, nil
+	}
+	return notesLeftOutMessage, nil
 }
 
 // outlineLine is one Note of an outline and its row: `id  title` at its indentation depth, with

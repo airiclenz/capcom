@@ -19,6 +19,8 @@ Retired subtrees are left out unless --retired is given, and Background subtrees
 
 A Note named as the start is printed even when retired or background.
 
+With no Note to show it prints one line on stderr, leaves stdout empty and exits 0: "no Notes in this store" when the store holds none, otherwise "no Notes to show; --retired and --background include the ones left out"; --json carries an empty list.
+
 ```
 capcom know tree [id|alias|prefix] [flags]
 ```

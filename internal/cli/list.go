@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -57,6 +58,9 @@ const (
 		"Without flags it lists every Issue that is not closed; --all includes closed ones, and the " +
 		"filters (--status, --category, --label, --type, --priority, --parent, --plan and more) narrow " +
 		"the list.\n\n" +
+		"With no Issue to show it prints one line on stderr, leaves stdout empty and exits 0: \"no issue " +
+		"matches\" and the filters given, \"no issues to list; closed ones need --all\" without filters, " +
+		"or \"no issues in this store\" with --all alone; --json carries an empty list.\n\n" +
 		"--tree prints the Issue outline instead: each Parent with its closed/total children, --depth " +
 		"levels deep. With --tree the filters but --limit and --parent (which starts the outline) keep " +
 		"the matching Issues and their ancestors, an ancestor that does not match ending in [context]; " +
@@ -171,11 +175,59 @@ func (a *app) listResult(options *listOptions) (output.Result, error) {
 	if err != nil {
 		return output.Result{}, err
 	}
-	return output.Result{
+	result := output.Result{
 		Kind: "issue-list",
 		Data: issueListData(entries),
 		Text: issueLines(entries, a.store.IssuesPathspec()),
-	}, nil
+	}
+	if len(entries) == 0 {
+		result.Notice = options.emptyNotice()
+	}
+	return result, nil
+}
+
+// emptyNotice returns the line list prints on stderr when it has no issue to show: the filters
+// given, when there are any; otherwise whether closed issues were included.
+func (o *listOptions) emptyNotice() string {
+	if filters := o.filterText(); filters != "" {
+		return "no issue matches " + filters
+	}
+	if o.isAll {
+		return "no issues in this store"
+	}
+	return "no issues to list; closed ones need --all"
+}
+
+// filterText returns the filters o holds as they are given on the command line, in the order list
+// defines them: `--status open --label x`. A slice flag's values are joined with commas and
+// --planned and --unplanned are the bare flag name; --all, --limit, --no-elsewhere, --tree and
+// --depth are not filters. It is empty when no filter is given.
+func (o *listOptions) filterText() string {
+	var parts []string
+	addValue := func(name string, value string) {
+		if value != "" {
+			parts = append(parts, "--"+name+" "+value)
+		}
+	}
+	priorities := make([]string, 0, len(o.priorities))
+	for _, priority := range o.priorities {
+		priorities = append(priorities, strconv.Itoa(priority))
+	}
+	addValue(flagStatus, strings.Join(o.statuses, ","))
+	addValue(flagCategory, strings.Join(o.categories, ","))
+	addValue(flagLabel, strings.Join(o.labels, ","))
+	addValue(flagNoLabel, strings.Join(o.noLabels, ","))
+	addValue(flagType, strings.Join(o.types, ","))
+	addValue(flagPriority, strings.Join(priorities, ","))
+	addValue(flagParent, o.parent)
+	addValue(flagPlan, o.plan)
+	if o.isPlanned {
+		parts = append(parts, "--"+flagPlanned)
+	}
+	if o.isUnplanned {
+		parts = append(parts, "--"+flagUnplanned)
+	}
+	return strings.Join(parts, " ")
 }
 
 // listNamedResult lists the issues args name, one row per argument in argument order: the usual
@@ -375,7 +427,11 @@ func (a *app) issueTreeResult(options *listOptions) (output.Result, error) {
 	for _, row := range issues.tree.Rows(start, options.depth) {
 		issues.add(row)
 	}
-	return output.Result{Kind: "issue-list", Data: issues.items, Text: renderOutline(issues.rows)}, nil
+	result := output.Result{Kind: "issue-list", Data: issues.items, Text: renderOutline(issues.rows)}
+	if len(issues.items) == 0 {
+		result.Notice = options.emptyNotice()
+	}
+	return result, nil
 }
 
 // issueOutline returns the outline list --tree prints over entries. Without a row filter Closed

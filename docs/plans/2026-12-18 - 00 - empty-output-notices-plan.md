@@ -105,7 +105,7 @@ internal/cli/next.go — nothingReadyMessage; internal/cli/ready_test.go — new
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/`
 **Commit:** `fix(ready): say when nothing is ready`
 
-## 3. list and know tree say when they have nothing to show
+## 3. list and know tree say when they have nothing to show — ✅ DONE (2026-12-18)
 
 **What:**
 **Goal:** In plain text mode, `capcom list` (flat and `--tree`) with no issue to show and

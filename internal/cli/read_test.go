@@ -426,6 +426,62 @@ func TestList_IDsWithFlags_ExitUsage(t *testing.T) {
 	}
 }
 
+// newClosedOnlyStore creates a store whose only issue is closed, so list without --all has none
+// to show.
+func newClosedOnlyStore(t *testing.T) string {
+	t.Helper()
+	root := newIssueStore(t, nil)
+	writeClosedIssueFiles(t, root, map[string]string{"old-idea.md": readIssue("Old idea", "dropped", "", "")})
+	return root
+}
+
+func TestList_NothingToShow_TextSaysSoOnStderr(t *testing.T) {
+	emptyRoot := newIssueStore(t, nil)
+	closedRoot := newClosedOnlyStore(t)
+	readRoot := newReadStore(t)
+	cases := []struct {
+		name string
+		root string
+		args []string
+		want string
+	}{
+		{"no flags", closedRoot, nil, "no issues to list; closed ones need --all"},
+		{"all on an empty store", emptyRoot, []string{"--all"}, "no issues in this store"},
+		{"status then label", readRoot, []string{"--status", "open", "--label", "x"}, "no issue matches --status open --label x"},
+		{"label then status", readRoot, []string{"--label", "x", "--status", "open"}, "no issue matches --status open --label x"},
+		{"slice values", readRoot, []string{"--label", "x", "--label", "y", "--priority", "4,3"}, "no issue matches --label x,y --priority 4,3"},
+		{"planned", emptyRoot, []string{"--planned"}, "no issue matches --planned"},
+		{"filter with all", readRoot, []string{"--all", "--type", "bug"}, "no issue matches --type bug"},
+	}
+
+	for _, current := range cases {
+		for _, extra := range [][]string{nil, {"--tree"}} {
+			args := append(append([]string{"list"}, current.args...), extra...)
+			t.Run(current.name+strings.Join(extra, ""), func(t *testing.T) {
+				stdout, stderr, exitCode := runCLI(t, current.root, args...)
+
+				want := current.want + "\n"
+				if exitCode != ExitOK || stdout != "" || stderr != want {
+					t.Errorf("%v: exit = %d stdout = %q stderr = %q, want stderr %q", args, exitCode, stdout, stderr, want)
+				}
+			})
+		}
+	}
+}
+
+func TestList_NothingToShowJSON_EnvelopeUnchanged(t *testing.T) {
+	root := newIssueStore(t, nil)
+
+	for _, args := range [][]string{{"list", "--json"}, {"list", "--json", "--tree"}} {
+		stdout, stderr, exitCode := runCLI(t, root, args...)
+
+		want := `{"schema":1,"kind":"issue-list","data":[],"elsewhere":[],"warnings":[]}` + "\n"
+		if exitCode != ExitOK || stderr != "" || stdout != want {
+			t.Errorf("%v: exit = %d stderr = %q stdout = %q, want stdout %q", args, exitCode, stderr, stdout, want)
+		}
+	}
+}
+
 // readStoreTree is the --tree outline of newReadStore without --all: the dropped old-idea is left
 // out, login-flow carries its one open child.
 var readStoreTree = "login-flow  open  P2  Login flow  (0/1 closed)\n" +

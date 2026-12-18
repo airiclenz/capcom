@@ -15,6 +15,8 @@ List Issues one per line with id, status, priority and title, each child indente
 
 Without flags it lists every Issue that is not closed; --all includes closed ones, and the filters (--status, --category, --label, --type, --priority, --parent, --plan and more) narrow the list.
 
+With no Issue to show it prints one line on stderr, leaves stdout empty and exits 0: "no issue matches" and the filters given, "no issues to list; closed ones need --all" without filters, or "no issues in this store" with --all alone; --json carries an empty list.
+
 --tree prints the Issue outline instead: each Parent with its closed/total children, --depth levels deep. With --tree the filters but --limit and --parent (which starts the outline) keep the matching Issues and their ancestors, an ancestor that does not match ending in [context]; --status and --category decide by themselves whether closed Issues match, the other filters follow --all.
 
 Given ids, it prints one line per id, in the order given: the Issue whose exact id or Alias it is, closed ones included, or the id marked not found, so one call answers each id's status and whether an id is still free; the exit code is 0 either way.
