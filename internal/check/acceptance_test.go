@@ -13,11 +13,11 @@ import (
 // test on error.
 func runCheckWithWarnings(t *testing.T, root string) ([]check.Problem, []string) {
 	t.Helper()
-	problems, warnings, err := check.RunWithWarnings(openStore(t, root))
+	result, err := check.RunWithWarnings(openStore(t, root))
 	if err != nil {
 		t.Fatalf("RunWithWarnings: %v", err)
 	}
-	return problems, warnings
+	return result.Problems, result.Warnings
 }
 
 const (

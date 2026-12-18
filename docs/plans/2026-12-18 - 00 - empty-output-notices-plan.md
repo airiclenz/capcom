@@ -37,7 +37,10 @@ have nothing to show. `--json` and `--kv` output and every exit code stay as the
 - `list <id>...` (named ids always print a line each).
 - Any change to exit codes or to `--json` / `--kv` output.
 
-## 1. check ends a clean run with a no-problems verdict
+## 1. check ends a clean run with a no-problems verdict — ✅ DONE (2026-12-18)
+
+NOTES (2026-12-18): check.RunWithWarnings now returns a check.Result (Problems, Warnings, IssueFiles, NoteFiles); the counts are taken from the tree loadTree returns (Nodes plus LeftOut), not counted in readAliases, so a retried load counts each file once without touching dropFirstPass.
+NOTES (2026-12-18): three tests whose names said "no output" were renamed to say what they now assert (TestCheck_CleanStore_ExitsZeroWithNoOutput, TestCheck_SeededStore_ExitsZeroWithNoOutput, TestCheck_ClosedRootInUse_CleanStore_ExitsZeroWithNoOutput -> ..._PrintsOnlyTheVerdictAndExitsZero); clean-check assertions with store-dependent counts use a new isCleanCheck helper in internal/cli/check_test.go.
 
 **What:**
 **Goal:** In text mode, `capcom check` with no problems ends its stdout with exactly one line

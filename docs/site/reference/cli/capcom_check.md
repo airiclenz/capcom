@@ -13,7 +13,7 @@ Validate every config, issue and Note file of the store
 
 Validate the whole store from its files, never the index: the config, every Issue and Note file, and the trees they form.
 
-Each problem is listed as path:line: message, and any problem fails the command, exit code 1, after the list.
+Each problem is listed as path:line: message, and any problem fails the command, exit code 1, after the list. With no problem, check ends with check: no problems and what it checked, such as (1 config, 42 issues, 118 Notes); the config is left out when the store has no config.yaml.
 
 A write made through a capcom command is already validated: one that leaves a problem check reports warns with check's own words for it. Run check after a hand edit of a store file, after a merge, and before committing hand-edited store files.
 

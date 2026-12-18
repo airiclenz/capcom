@@ -107,6 +107,9 @@ func (c *checker) issues() error {
 
 	loadedCount := len(loaded.Nodes())
 	nodes := slices.Concat(loaded.Nodes(), loaded.LeftOut())
+	// Counted from the tree the load returned, never in readAliases, so a load that starts over
+	// counts each file once.
+	c.issueFiles = len(nodes)
 	entries := make([]parsedIssue, 0, len(nodes))
 	for _, node := range nodes {
 		found, isParsed := parsed[node.Path]

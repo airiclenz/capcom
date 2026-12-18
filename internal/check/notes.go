@@ -47,6 +47,9 @@ func (c *checker) notes() error {
 	}
 
 	nodes := loaded.Nodes()
+	// Counted from the tree the load returned, never in readAliases, so a load that starts over
+	// counts each file once.
+	c.noteFiles = len(nodes) + len(loaded.LeftOut())
 	isRetired := retiredSubtrees(nodes, parsed)
 	leftOut := leftOutNames(loaded)
 	var live []knowledge.NoteFile

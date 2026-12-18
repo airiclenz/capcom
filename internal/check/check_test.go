@@ -1446,6 +1446,30 @@ func TestRun_FileMovedDuringARetriedLoad_ReportsItsProblemAtTheNewPathOnly(t *te
 	}
 }
 
+func TestRunWithWarnings_LoadsRetried_CountEachIssueAndNoteFileOnce(t *testing.T) {
+	root := newRepo(t)
+	writeFiles(t, root, map[string]string{
+		".capcom/config.yaml":  closedRootConfig,
+		issues + "bad.md":      badYAMLIssue,
+		issues + "gone.md":     issueFile(""),
+		issues + "ok.md":       issueFile(""),
+		knowledge + "bad.md":   "---\ntitle: [\n---\n",
+		knowledge + "gone.md":  "---\ntitle: Gone\n---\n",
+		knowledge + "rules.md": "---\ntitle: Rules\n---\n",
+	})
+	read := retryingRead(knowledge+"gone.md", nodefile.ReadRegularFile)
+	check.SetReadRegularFile(t, retryingRead(issues+"gone.md", read))
+
+	result, err := check.RunWithWarnings(openStore(t, root))
+	if err != nil {
+		t.Fatalf("RunWithWarnings: %v", err)
+	}
+
+	if result.IssueFiles != 2 || result.NoteFiles != 2 {
+		t.Errorf("IssueFiles, NoteFiles = %d, %d, want 2, 2", result.IssueFiles, result.NoteFiles)
+	}
+}
+
 func TestRun_IssueFileUnreadable_FailsNamingTheFile(t *testing.T) {
 	root := newRepo(t)
 	writeFiles(t, root, map[string]string{

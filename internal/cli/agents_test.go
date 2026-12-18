@@ -606,8 +606,8 @@ func TestAgentsAndCheck_NoBlockFileAndNoAgentsMD_CreateAGENTSMdWithoutAWarning(t
 		t.Errorf("agents = %d, stdout %q, stderr %q; want 0 and the block written to AGENTS.md", exitCode, stdout, stderr)
 	}
 	agentsBlockOf(t, readAgentsGuide(t, root))
-	if checkExit != ExitOK || checkOut != "" {
-		t.Errorf("check = %d, stdout %q; want 0 and no output", checkExit, checkOut)
+	if checkExit != ExitOK || !isCleanCheck(checkOut, "") {
+		t.Errorf("check = %d, stdout %q; want 0 and the verdict alone", checkExit, checkOut)
 	}
 }
 

@@ -19,7 +19,9 @@ const (
 	checkLong = "Validate the whole store from its files, never the index: the config, every Issue and " +
 		"Note file, and the trees they form.\n\n" +
 		"Each problem is listed as path:line: message, and any problem fails the command, exit code " +
-		"1, after the list.\n\n" +
+		"1, after the list. With no problem, check ends with check: no problems and what it " +
+		"checked, such as (1 config, 42 issues, 118 Notes); the config is left out when the store has " +
+		"no config.yaml.\n\n" +
 		"A write made through a capcom command is already validated: one that leaves a problem check " +
 		"reports warns with check's own words for it. Run check after a hand edit of a store file, " +
 		"after a merge, and before committing hand-edited store files.\n\n" +
@@ -62,7 +64,7 @@ const (
 // one file, and each issue in the wrong root moves to the right one (app.checkStore): a
 // checkMergedLine for each merge, a checkMovedLine for each move and, after any merge, the
 // checkMergedHint go ahead of the problems in text and among the warnings in --json, and change no
-// exit code either.
+// exit code either. With no problem, text mode ends with the checkVerdictLine.
 func (a *app) newCheckCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:     "check",
@@ -109,6 +111,9 @@ func (a *app) newCheckCommand() *cobra.Command {
 			for _, problem := range checked.problems {
 				text.WriteString(problem.String() + "\n")
 			}
+			if !a.isJSON && len(checked.problems) == 0 {
+				text.WriteString(checkVerdictLine(checked) + "\n")
+			}
 			result := output.Result{Kind: "check", Data: data, Text: text.String(), Warnings: warnings}
 			if err := a.emit(cmd, result); err != nil {
 				return err
@@ -137,21 +142,48 @@ const checkMergedLine = "merged: %s -> %s"
 // merge's index as it is, so the user stages the result.
 const checkMergedHint = "capcom stages nothing: once check reports no conflict, run git add -A %s and commit the merge"
 
+// checkVerdictLine is the line text mode ends a check without problems with: what it checked,
+// the config when the store has config.yaml, then the issue and Note files, each noun singular
+// at 1, as in "check: no problems (1 config, 42 issues, 118 Notes)".
+func checkVerdictLine(found checked) string {
+	var parts []string
+	if found.hasConfig {
+		parts = append(parts, "1 config")
+	}
+	parts = append(parts,
+		countNoun(found.issueFiles, "issue", "issues"),
+		countNoun(found.noteFiles, "Note", "Notes"))
+	return "check: no problems (" + strings.Join(parts, ", ") + ")"
+}
+
+// countNoun returns count followed by singular when count is 1 and by plural otherwise.
+func countNoun(count int, singular string, plural string) string {
+	if count == 1 {
+		return "1 " + singular
+	}
+	return fmt.Sprintf("%d %s", count, plural)
+}
+
 // checked is what check found in a store: the issues it merged back into one file (check.Rejoin)
 // and those it moved (check.Heal), both first, then the problems and the warnings: those of its
 // outdated seeded Notes, then those of its open issues without an Acceptance section, then those of
-// the backticked near misses of an item id in its bodies.
+// the backticked near misses of an item id in its bodies. Last come what it checked: whether the
+// store has config.yaml, and how many issue and Note files it read.
 type checked struct {
-	merges   []check.Rejoined
-	moves    []nodestore.Written
-	problems []check.Problem
-	warnings []string
+	merges     []check.Rejoined
+	moves      []nodestore.Written
+	problems   []check.Problem
+	warnings   []string
+	hasConfig  bool
+	issueFiles int
+	noteFiles  int
 }
 
 // checkStore opens the store of the git working tree containing cwd, merges back each issue a
 // merge left in both roots (app.rejoinSplitIssues), moves each issue a hand edit or a merge left in
 // the wrong root to the root it belongs in (app.healIssueRoots), and then checks it, returning the
-// merges, the moves, its problems and its warnings: those of its outdated seeded Notes
+// merges, the moves, its problems, its warnings, whether it has config.yaml and how many issue and
+// Note files it checked. The warnings are those of its outdated seeded Notes
 // (check.SeedWarnings), then those of its open, non-standing issues without an Acceptance section,
 // which check.RunWithWarnings decides from the issues it reads for the problems, then those of the
 // backticked near misses of an item id in its open issue and Note bodies (check.MentionWarnings).
@@ -176,7 +208,7 @@ func (a *app) checkStore(cwd string) (checked, error) {
 	if err != nil {
 		return checked{}, err
 	}
-	problems, acceptanceWarnings, err := check.RunWithWarnings(opened)
+	result, err := check.RunWithWarnings(opened)
 	if err != nil {
 		return checked{}, output.StoreFailure(err)
 	}
@@ -188,9 +220,19 @@ func (a *app) checkStore(cwd string) (checked, error) {
 	if err != nil {
 		return checked{}, output.StoreFailure(err)
 	}
-	warnings = append(warnings, acceptanceWarnings...)
+	warnings = append(warnings, result.Warnings...)
 	warnings = append(warnings, mentionWarnings...)
-	return checked{merges: merges, moves: moves, problems: problems, warnings: warnings}, nil
+	// Open has read config.yaml when it is there, so a failed stat means there is none.
+	_, statErr := os.Stat(opened.ConfigPath())
+	return checked{
+		merges:     merges,
+		moves:      moves,
+		problems:   result.Problems,
+		warnings:   warnings,
+		hasConfig:  statErr == nil,
+		issueFiles: result.IssueFiles,
+		noteFiles:  result.NoteFiles,
+	}, nil
 }
 
 // rejoinSplitIssues merges back each issue a merge left in both roots of the app's store's issue

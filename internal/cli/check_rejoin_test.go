@@ -119,7 +119,8 @@ func TestCheck_ClosedRootInUse_MergeLeftACloseAndAnEditInBothRoots_MergesThemInt
 
 			stdout, stderr, exitCode := runCLI(t, root, "check")
 
-			want := "merged: login-copy -> .capcom/issues-closed/login-copy.md\nhint: " + rejoinMergedHint + "\n"
+			want := "merged: login-copy -> .capcom/issues-closed/login-copy.md\nhint: " + rejoinMergedHint + "\n" +
+				"check: no problems (1 config, 1 issue, 0 Notes)\n"
 			if exitCode != ExitOK || stdout != want || stderr != "" {
 				t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%s", exitCode, stdout, stderr, want)
 			}
@@ -133,8 +134,8 @@ func TestCheck_ClosedRootInUse_MergeLeftACloseAndAnEditInBothRoots_MergesThemInt
 			if unmerged := gitOutput(t, root, "diff", "--name-only", "--diff-filter=U"); unmerged != ".capcom/issues/login-copy.md" {
 				t.Errorf("git holds %q unmerged, want the old path left for the user to stage", unmerged)
 			}
-			if again := mustRun(t, root, "check"); again != "" {
-				t.Errorf("second check = %q, want no output once merged", again)
+			if again := mustRun(t, root, "check"); !isCleanCheck(again, "") {
+				t.Errorf("second check = %q, want the verdict alone once merged", again)
 			}
 			runGit(t, root, "add", "-A", ".capcom")
 			runGit(t, root, "commit", "-q", "--no-edit")

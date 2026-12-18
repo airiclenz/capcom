@@ -157,7 +157,7 @@ func TestUpgrade_AcrossFormatSeven_MovesEveryClosedIssueToTheClosedRoot(t *testi
 	if got := lastLine(stdout); got != releasesLine(config.FormatClosedDir) {
 		t.Errorf("last line = %q, want %q", got, releasesLine(config.FormatClosedDir))
 	}
-	if checked := mustRun(t, root, "check"); checked != "" {
+	if checked := mustRun(t, root, "check"); !isCleanCheck(checked, "") {
 		t.Errorf("check after the upgrade = %q, want a clean store", checked)
 	}
 }
@@ -340,7 +340,7 @@ func TestUpgrade_AcrossFormatSevenWithACurrentBlock_RefreshesItToNameBothRoots(t
 	if block := agentsBlockOf(t, readGuideFile(t, root, fixtureBlockFile)); !strings.Contains(block, "`.capcom/issues-closed/`") {
 		t.Errorf("block =\n%s\nwant it to name .capcom/issues-closed/", block)
 	}
-	if checked := mustRun(t, root, "check"); checked != "" {
+	if checked := mustRun(t, root, "check"); !isCleanCheck(checked, "") {
 		t.Errorf("check after the upgrade = %q, want a clean store", checked)
 	}
 }

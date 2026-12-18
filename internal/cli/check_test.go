@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -14,13 +15,61 @@ import (
 	"github.com/airiclenz/capcom/internal/config"
 )
 
-func TestCheck_CleanStore_ExitsZeroWithNoOutput(t *testing.T) {
+// checkVerdictPattern matches the verdict line check ends its text with when it finds no problem.
+var checkVerdictPattern = regexp.MustCompile(`^check: no problems \((1 config, )?\d+ issues?, \d+ Notes?\)$`)
+
+// isCleanCheck reports whether stdout is check's text for a store without problems: before, then
+// the verdict line alone.
+func isCleanCheck(stdout string, before string) bool {
+	rest, isPrefixed := strings.CutPrefix(stdout, before)
+	verdict, isEnded := strings.CutSuffix(rest, "\n")
+	return isPrefixed && isEnded && checkVerdictPattern.MatchString(verdict)
+}
+
+func TestCheck_CleanStore_PrintsOnlyTheVerdictAndExitsZero(t *testing.T) {
 	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
 
 	stdout, stderr, exitCode := runCLI(t, root, "check")
 
-	if exitCode != ExitOK || stdout != "" || stderr != "" {
-		t.Fatalf("check = %d, stdout %q, stderr %q; want 0 and no output", exitCode, stdout, stderr)
+	want := "check: no problems (1 config, 1 issue, 0 Notes)\n"
+	if exitCode != ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("check = %d, stdout %q, stderr %q; want 0 and %q", exitCode, stdout, stderr, want)
+	}
+}
+
+func TestCheck_CleanStoreWithSeveralNotes_CountsInThePlural(t *testing.T) {
+	root := newKnowStore(t)
+	writeIssueFiles(t, root, map[string]string{"valid-issue.md": validIssue})
+
+	stdout, stderr, exitCode := runCLI(t, root, "check")
+
+	want := "check: no problems (1 config, 2 issues, 5 Notes)\n"
+	if exitCode != ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("check = %d, stdout %q, stderr %q; want 0 and %q", exitCode, stdout, stderr, want)
+	}
+}
+
+func TestCheck_OneIssueAndOneNote_CountsInTheSingular(t *testing.T) {
+	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
+	writeNoteFiles(t, root, map[string]string{"guide.md": "---\ntitle: Guide\n---\n"})
+
+	stdout, _, exitCode := runCLI(t, root, "check")
+
+	if want := "check: no problems (1 config, 1 issue, 1 Note)\n"; exitCode != ExitOK || stdout != want {
+		t.Fatalf("check = %d, stdout %q; want 0 and %q", exitCode, stdout, want)
+	}
+}
+
+func TestCheck_StoreWithoutConfig_LeavesTheConfigOutOfTheVerdict(t *testing.T) {
+	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
+	if err := os.Remove(filepath.Join(root, ".capcom", "config.yaml")); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+
+	stdout, _, exitCode := runCLI(t, root, "check")
+
+	if want := "check: no problems (1 issue, 0 Notes)\n"; exitCode != ExitOK || stdout != want {
+		t.Fatalf("check = %d, stdout %q; want 0 and %q", exitCode, stdout, want)
 	}
 }
 
@@ -134,6 +183,9 @@ func TestCheck_JSONCleanStore_IsAnEmptyList(t *testing.T) {
 	if data, isList := envelope["data"].([]any); exitCode != ExitOK || !isList || len(data) != 0 {
 		t.Fatalf("check --json = %d, data %v; want 0 and []", exitCode, envelope["data"])
 	}
+	if strings.Contains(stdout, "no problems") {
+		t.Errorf("check --json = %s, want no verdict text", stdout)
+	}
 }
 
 func TestCheck_WithoutStore_FailsNotInitialized(t *testing.T) {
@@ -179,8 +231,8 @@ func TestCheck_WithoutAgentsGuide_ExitsZero(t *testing.T) {
 
 	stdout, _, exitCode := runCLI(t, root, "check")
 
-	if _, err := os.Stat(filepath.Join(root, "AGENTS.md")); exitCode != ExitOK || stdout != "" || !os.IsNotExist(err) {
-		t.Errorf("check = %d, stdout %q, AGENTS.md stat %v; want 0, no output, no AGENTS.md", exitCode, stdout, err)
+	if _, err := os.Stat(filepath.Join(root, "AGENTS.md")); exitCode != ExitOK || !isCleanCheck(stdout, "") || !os.IsNotExist(err) {
+		t.Errorf("check = %d, stdout %q, AGENTS.md stat %v; want 0, the verdict alone, no AGENTS.md", exitCode, stdout, err)
 	}
 }
 
@@ -301,14 +353,14 @@ func outdatedSeedStore(t *testing.T) (root string, warning string) {
 	return root, warning
 }
 
-func TestCheck_SeededStore_ExitsZeroWithNoOutput(t *testing.T) {
+func TestCheck_SeededStore_PrintsOnlyTheVerdictAndExitsZero(t *testing.T) {
 	root := newSeedStore(t)
 	mustRun(t, root, "know", "seed")
 
 	stdout, stderr, exitCode := runCLI(t, root, "check")
 
-	if exitCode != ExitOK || stdout != "" || stderr != "" {
-		t.Fatalf("check = %d, stdout %q, stderr %q; want 0 and no output", exitCode, stdout, stderr)
+	if exitCode != ExitOK || !isCleanCheck(stdout, "") || stderr != "" {
+		t.Fatalf("check = %d, stdout %q, stderr %q; want 0 and the verdict alone", exitCode, stdout, stderr)
 	}
 }
 
@@ -317,8 +369,8 @@ func TestCheck_OutdatedSeededNote_WarnsOnStdoutAndExitsZero(t *testing.T) {
 
 	stdout, stderr, exitCode := runCLI(t, root, "check")
 
-	if want := "warning: " + warning + "\n"; exitCode != ExitOK || stdout != want || stderr != "" {
-		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%s", exitCode, stdout, stderr, want)
+	if want := "warning: " + warning + "\n"; exitCode != ExitOK || !isCleanCheck(stdout, want) || stderr != "" {
+		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%sthen the verdict", exitCode, stdout, stderr, want)
 	}
 }
 
@@ -397,7 +449,8 @@ func TestCheck_OpenIssueWithoutAcceptance_WarnsOnStdoutAndExitsZero(t *testing.T
 
 	stdout, stderr, exitCode := runCLI(t, root, "check")
 
-	if want := "warning: " + warning + "\n"; exitCode != ExitOK || stdout != want || stderr != "" {
+	want := "warning: " + warning + "\n" + "check: no problems (1 config, 4 issues, 0 Notes)\n"
+	if exitCode != ExitOK || stdout != want || stderr != "" {
 		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%s", exitCode, stdout, stderr, want)
 	}
 }
@@ -454,8 +507,8 @@ func TestCheck_BacktickedNearMissOfAnID_WarnsOnStdoutAndExitsZero(t *testing.T) 
 
 	stdout, stderr, exitCode := runCLI(t, root, "check")
 
-	if want := "warning: " + nearMissWarning + "\n"; exitCode != ExitOK || stdout != want || stderr != "" {
-		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%s", exitCode, stdout, stderr, want)
+	if want := "warning: " + nearMissWarning + "\n"; exitCode != ExitOK || !isCleanCheck(stdout, want) || stderr != "" {
+		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%sthen the verdict", exitCode, stdout, stderr, want)
 	}
 }
 
@@ -599,7 +652,7 @@ func TestCheck_ClosedRootInUse_HandEditedStatus_MovesBothWaysAndExitsZero(t *tes
 
 	stdout, stderr, exitCode := runCLI(t, root, "check")
 
-	want := strings.Join(checkMovedLines, "\n") + "\n"
+	want := strings.Join(checkMovedLines, "\n") + "\n" + "check: no problems (1 config, 2 issues, 1 Note)\n"
 	if exitCode != ExitOK || stdout != want || stderr != "" {
 		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%s", exitCode, stdout, stderr, want)
 	}
@@ -616,8 +669,8 @@ func TestCheck_ClosedRootInUse_HandEditedStatus_MovesBothWaysAndExitsZero(t *tes
 	if note, _ := readRootFile(t, root, ".capcom/knowledge/guide.md"); !strings.Contains(note, "refs: [.capcom/issues-closed/shipped.md]") {
 		t.Errorf("guide = %q, want its ref to follow shipped", note)
 	}
-	if again := mustRun(t, root, "check"); again != "" {
-		t.Errorf("second check = %q, want no output once healed", again)
+	if again := mustRun(t, root, "check"); !isCleanCheck(again, "") {
+		t.Errorf("second check = %q, want the verdict alone once healed", again)
 	}
 }
 
@@ -765,7 +818,7 @@ func TestList_ClosedRootInUse_MoveStoppedAfterItsLink_Warns(t *testing.T) {
 	}
 }
 
-func TestCheck_ClosedRootInUse_CleanStore_ExitsZeroWithNoOutput(t *testing.T) {
+func TestCheck_ClosedRootInUse_CleanStore_PrintsOnlyTheVerdictAndExitsZero(t *testing.T) {
 	root := newClosedRootStore(t,
 		map[string]string{"open-task.md": readIssue("Open task", "open", "", acceptanceSection)},
 		map[string]string{"shipped.md": readIssue("Shipped", "done", "", "")},
@@ -773,8 +826,9 @@ func TestCheck_ClosedRootInUse_CleanStore_ExitsZeroWithNoOutput(t *testing.T) {
 
 	stdout, stderr, exitCode := runCLI(t, root, "check")
 
-	if exitCode != ExitOK || stdout != "" || stderr != "" {
-		t.Fatalf("check = %d, stdout %q, stderr %q; want 0 and no output", exitCode, stdout, stderr)
+	want := "check: no problems (1 config, 2 issues, 0 Notes)\n"
+	if exitCode != ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("check = %d, stdout %q, stderr %q; want 0 and %q", exitCode, stdout, stderr, want)
 	}
 }
 
@@ -794,7 +848,7 @@ func TestCheck_ClosedRootInUse_NothingToMoveUnderAForeignLock_IsSilent(t *testin
 	root := newClosedRootStore(t, map[string]string{"open-task.md": readIssue("Open task", "open", "", acceptanceSection)}, nil)
 	acquireToken(t, root, "other-session")
 
-	if stdout := mustRun(t, root, "check"); stdout != "" {
-		t.Errorf("check = %q, want no output: a check that moves nothing writes nothing", stdout)
+	if stdout := mustRun(t, root, "check"); !isCleanCheck(stdout, "") {
+		t.Errorf("check = %q, want the verdict alone: a check that moves nothing writes nothing", stdout)
 	}
 }
