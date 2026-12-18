@@ -1,6 +1,7 @@
 package websrv
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -302,4 +303,89 @@ func okRoute(method, path, body string) Route {
 	return Route{Method: method, Path: path, Handle: func(context.Context, *Request) Response {
 		return Response{Status: 200, ContentType: "text/plain", Body: []byte(body)}
 	}}
+}
+
+// testWebsocketKey is the Sec-WebSocket-Key every test upgrade sends: RFC 6455 section 1.3's.
+const testWebsocketKey = "dGhlIHNhbXBsZSBub25jZQ=="
+
+// originField is the Origin field line of a page served by the test server under testHost.
+func originField() string {
+	return "Origin: http://" + testHost
+}
+
+// upgradeFields are the field lines of a websocket upgrade, without authentication or Origin.
+func upgradeFields() []string {
+	return []string{
+		"Upgrade: websocket",
+		"Connection: Upgrade",
+		"Sec-WebSocket-Version: 13",
+		"Sec-WebSocket-Key: " + testWebsocketKey,
+	}
+}
+
+// testPeer is the client end of a websocket session with the test server.
+type testPeer struct {
+	t      *testing.T
+	conn   net.Conn
+	reader *bufio.Reader
+}
+
+// openSession sends an upgrade for path with the given authentication and Origin field lines,
+// reads the server's 101 and returns the session's client end. It fails the test on any other
+// answer. The connection is closed when the test ends.
+func (s *testServer) openSession(path string, fields ...string) *testPeer {
+	s.t.Helper()
+	client := s.listener.dial(s.t)
+	s.t.Cleanup(func() { _ = client.Close() }) // the server may have closed it already
+	if err := client.SetDeadline(time.Now().Add(testWait)); err != nil {
+		s.t.Fatalf("SetDeadline: %v", err)
+	}
+	raw := request(methodGet, path, testHost, append(upgradeFields(), fields...)...)
+	// A net.Pipe write waits for the server to read; the server reads the whole head at once.
+	go func() { _, _ = io.WriteString(client, raw) }()
+
+	reader := bufio.NewReader(client)
+	var head strings.Builder
+	for !strings.HasSuffix(head.String(), "\r\n\r\n") {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			s.t.Fatalf("reading the answer to the upgrade of %s: %v (so far %q)", path, err, head.String())
+		}
+		head.WriteString(line)
+	}
+	if !strings.HasPrefix(head.String(), "HTTP/1.1 101 ") {
+		s.t.Fatalf("upgrade of %s answered %q, want 101", path, head.String())
+	}
+	if want := "Sec-WebSocket-Accept: " + acceptKey(testWebsocketKey) + "\r\n"; !strings.Contains(head.String(), want) {
+		s.t.Fatalf("upgrade answer %q lacks %q", head.String(), want)
+	}
+	return &testPeer{t: s.t, conn: client, reader: reader}
+}
+
+// send writes one masked client frame with first as its first byte and payload.
+func (p *testPeer) send(first byte, payload []byte) {
+	p.t.Helper()
+	if _, err := p.conn.Write(maskedFrame(p.t, first, payload)); err != nil {
+		p.t.Fatalf("send a client frame: %v", err)
+	}
+}
+
+// readFrame reads one server frame, failing the test on an error.
+func (p *testPeer) readFrame() frame {
+	p.t.Helper()
+	return mustReadServerFrame(p.t, p.reader)
+}
+
+// readClose reads one server frame, which must be a close frame, and returns its code and
+// reason.
+func (p *testPeer) readClose() (int, string) {
+	p.t.Helper()
+	received := p.readFrame()
+	return closeCodeOf(p.t, received), string(received.payload[closeCodeBytes:])
+}
+
+// answerClose sends the client's close frame that answers the server's, echoing code.
+func (p *testPeer) answerClose(code int) {
+	p.t.Helper()
+	p.send(frameHeaderFinalBit|opClose, closePayload(code, ""))
 }

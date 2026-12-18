@@ -21,9 +21,17 @@ const (
 	statusInternalServerError = 500
 )
 
-// fieldAuthorization is the header an AuthBearer client sends its token in, lower-cased as in
-// requestHead.header.
-const fieldAuthorization = "authorization"
+// The request fields the guards read, lower-cased as in requestHead.header.
+const (
+	// fieldAuthorization is the header an AuthBearer client sends its token in.
+	fieldAuthorization = "authorization"
+	// fieldOrigin is the origin of the page that opens a websocket.
+	fieldOrigin = "origin"
+)
+
+// originScheme starts the Origin an AuthCookie upgrade must carry: the page is served over plain
+// HTTP, so its origin is this scheme and the request's own Host.
+const originScheme = "http://"
 
 // The names the token travels under.
 const (
@@ -40,14 +48,35 @@ const (
 var loopbackHosts = []string{"127.0.0.1", "localhost", "[::1]"}
 
 // guard answers one request in the fixed guard order: parse (400/431) -> Host (403) -> token
-// (401) -> route (404/405) -> body cap (413) -> handler. A request that fails a guard never
-// reaches a later one, so an unauthenticated probe learns no paths.
+// (401) -> route (404/405) -> Origin on Session routes (403) -> body cap (413) -> handler or
+// upgrade (426). A request that fails a guard never reaches a later one, so an unauthenticated
+// probe learns no paths.
 type guard struct {
 	auth  Auth
 	token string
 	// cookieName is the AuthCookie cookie's name: cookiePrefix and the server's port.
 	cookieName string
 	routes     []Route
+	// sessions holds one token per websocket session running; its capacity is
+	// Config.MaxSessions.
+	sessions chan struct{}
+}
+
+// reply is the guard's answer to one request: a response to write, or a websocket session to
+// start.
+type reply struct {
+	response Response
+	// extra are the header fields the response carries beside writeResponse's own.
+	extra []header
+	// session is the Session route that takes the connection after the 101; nil for a response.
+	session *Route
+	// accept is the Sec-WebSocket-Accept value of the 101, set with session.
+	accept string
+}
+
+// plainReply is a reply that writes response with the extra fields.
+func plainReply(response Response, extra ...header) reply {
+	return reply{response: response, extra: extra}
 }
 
 // newGuard returns the guard of a server configured by config, listening on address and
@@ -57,42 +86,73 @@ func newGuard(config Config, address string, token string) (guard, error) {
 	if err != nil {
 		return guard{}, fmt.Errorf("websrv: listener address %s: %w", address, err)
 	}
-	return guard{auth: config.Auth, token: token, cookieName: cookiePrefix + port, routes: config.Routes}, nil
+	return guard{
+		auth:       config.Auth,
+		token:      token,
+		cookieName: cookiePrefix + port,
+		routes:     config.Routes,
+		sessions:   make(chan struct{}, config.MaxSessions),
+	}, nil
 }
 
-// answer reads one request from reader and returns the response to it, with the extra header
-// fields it carries. False means the request needs no answer: the connection failed or timed
-// out before a whole request arrived. A handler is called with ctx and only for a request that
-// passed every guard.
-func (g guard) answer(ctx context.Context, reader *bufio.Reader) (Response, []header, bool) {
+// answer reads one request from reader and returns the reply to it. False means the request
+// needs no answer: the connection failed or timed out before a whole request arrived. A handler
+// is called with ctx and only for a request that passed every guard; a Session route's request
+// that passed them is returned as a session to start, and its handler is not called here.
+func (g guard) answer(ctx context.Context, reader *bufio.Reader) (reply, bool) {
 	head, err := parseHead(reader)
 	if err != nil {
 		return refusalOf(err)
 	}
 	if g.auth == AuthCookie && !isLoopbackHost(head.header[fieldHost]) {
-		return statusResponse(statusForbidden), nil, true
+		return plainReply(statusResponse(statusForbidden)), true
 	}
 	isTokenInQuery := g.auth == AuthCookie && head.method == methodGet && g.isToken(head.query.Get(queryToken))
 	if isTokenInQuery {
 		return g.redirectWithCookie(head)
 	}
 	if !g.isAuthenticated(head) {
-		return statusResponse(statusUnauthorized), nil, true
+		return plainReply(statusResponse(statusUnauthorized)), true
 	}
 
 	route, allowed := g.route(head)
 	if route == nil && len(allowed) == 0 {
-		return statusResponse(statusNotFound), nil, true
+		return plainReply(statusResponse(statusNotFound)), true
 	}
 	if route == nil {
-		return statusResponse(statusMethodNotAllowed), []header{{"Allow", strings.Join(allowed, ", ")}}, true
+		return plainReply(statusResponse(statusMethodNotAllowed), header{"Allow", strings.Join(allowed, ", ")}), true
+	}
+	if route.Session != nil && g.auth == AuthCookie && !isSameOrigin(head) {
+		return plainReply(statusResponse(statusForbidden)), true
 	}
 	body, err := readBody(reader, head.contentLength, route.MaxBody)
 	if err != nil {
 		return refusalOf(err)
 	}
+	if route.Session != nil {
+		return upgradeReply(head, route)
+	}
 	request := &Request{Method: head.method, Path: head.path, Query: head.query, Body: body}
-	return route.Handle(ctx, request), nil, true
+	return plainReply(route.Handle(ctx, request)), true
+}
+
+// upgradeReply answers a request for route, a Session route, that passed every guard: a session
+// to start when head is a websocket upgrade this server speaks, else 426 naming the protocol.
+func upgradeReply(head requestHead, route *Route) (reply, bool) {
+	accept, err := checkUpgrade(head)
+	if err != nil {
+		refused, isAnswered := refusalOf(err)
+		refused.extra = []header{{"Upgrade", upgradeTokenWebsocket}, {"Sec-WebSocket-Version", websocketVersion}}
+		return refused, isAnswered
+	}
+	return reply{session: route, accept: accept}, true
+}
+
+// isSameOrigin reports whether head's Origin is the page this server serves under the Host the
+// request names: originScheme and the Host value. A missing Origin is not.
+func isSameOrigin(head requestHead) bool {
+	origin := head.header[fieldOrigin]
+	return origin != "" && strings.EqualFold(origin, originScheme+head.header[fieldHost])
 }
 
 // isAuthenticated reports whether head carries the token where the server's Auth looks for it:
@@ -118,13 +178,12 @@ func (g guard) isToken(candidate string) bool {
 
 // redirectWithCookie answers a GET that brought the token in the query: 303 to the same path
 // without the token, setting the cookie that authenticates every later request.
-func (g guard) redirectWithCookie(head requestHead) (Response, []header, bool) {
+func (g guard) redirectWithCookie(head requestHead) (reply, bool) {
 	cookie := g.cookieName + "=" + g.token + "; Path=/; HttpOnly; SameSite=Strict"
-	extra := []header{
-		{"Location", locationWithoutToken(head.path, head.query)},
-		{"Set-Cookie", cookie},
-	}
-	return statusResponse(statusSeeOther), extra, true
+	return plainReply(statusResponse(statusSeeOther),
+		header{"Location", locationWithoutToken(head.path, head.query)},
+		header{"Set-Cookie", cookie},
+	), true
 }
 
 // locationWithoutToken renders path and query, without the token parameter, as a Location on
@@ -181,12 +240,12 @@ func isLoopbackHost(value string) bool {
 
 // refusalOf answers a request the parser or the body reader refused with that refusal's status.
 // Any other error is the connection's own and needs no answer.
-func refusalOf(err error) (Response, []header, bool) {
+func refusalOf(err error) (reply, bool) {
 	var refusal *statusError
 	if !errors.As(err, &refusal) {
-		return Response{}, nil, false
+		return reply{}, false
 	}
-	return statusResponse(refusal.status), nil, true
+	return plainReply(statusResponse(refusal.status)), true
 }
 
 // statusResponse is a plain-text response naming status and its reason phrase.

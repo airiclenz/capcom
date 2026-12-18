@@ -59,9 +59,12 @@ type deps struct {
 // Order: validate config -> sweep a stale record -> bind -> claim the record (exclusive create,
 // mode 0600) -> Announce the record once -> accept. Each connection carries one request,
 // answered in the guard order parse (400/431) -> Host (403, AuthCookie only) -> token (401) ->
-// route (404/405) -> body cap (413) -> handler. On stop it accepts nothing more, cancels the
-// handlers' ctx, flushes the responses in flight for up to 5 seconds and removes the record
-// while it is still its own; it then returns Exit{Reason: Stopped}.
+// route (404/405) -> Origin on Session routes (403, AuthCookie only) -> body cap (413) ->
+// handler, or for a Session route the websocket upgrade (426 without one). At most
+// Config.MaxSessions sessions run at once; one more is upgraded and closed at once with 1013.
+// On stop it accepts nothing more, cancels the handlers' ctx, closes each session with 1001,
+// flushes the responses in flight and waits for the session handlers for up to 5 seconds, and
+// removes the record while it is still its own; it then returns Exit{Reason: Stopped}.
 //
 // When a live server already owns RecordPath, Announce is not called, nothing stays bound, and
 // Serve returns Exit{Reason: AlreadyLive, Instance: <the live one>} with no error. Errors come
@@ -227,9 +230,11 @@ func pauseAfterAcceptError(ctx context.Context, err error, address net.Addr, d d
 	return nil
 }
 
-// serveConnection answers the one request netConn carries, then closes it. Stopping ctx cuts
-// short a request still being read but lets a handler that already runs deliver its response;
-// cancelling hardStopCtx closes the connection whatever it is doing.
+// serveConnection answers the one request netConn carries, then closes it; a Session route's
+// request instead becomes a websocket session that runs until its handler returns. Stopping ctx
+// cuts short a request still being read but lets a handler that already runs deliver its
+// response, and closes a session with 1001; cancelling hardStopCtx closes the connection
+// whatever it is doing.
 func serveConnection(ctx, hardStopCtx context.Context, netConn net.Conn, g guard) {
 	// A connection's failures concern only its own peer, and there is nobody else to tell, so
 	// its deadline, write and close errors end the connection and nothing more.
@@ -242,14 +247,22 @@ func serveConnection(ctx, hardStopCtx context.Context, netConn net.Conn, g guard
 	cutRead := context.AfterFunc(ctx, func() { _ = netConn.SetReadDeadline(longAgo) })
 	defer cutRead()
 
-	response, extra, isAnswered := g.answer(ctx, bufio.NewReader(netConn))
+	reader := bufio.NewReader(netConn)
+	answered, isAnswered := g.answer(ctx, reader)
 	if !isAnswered {
+		return
+	}
+	if answered.session != nil {
+		// A session's reads run under its own keepalive deadlines, and a stop closes it with
+		// 1001 rather than cutting its reads short.
+		cutRead()
+		runSession(ctx, netConn, reader, answered, g.sessions)
 		return
 	}
 	if err := netConn.SetWriteDeadline(time.Now().Add(responseWriteTimeout)); err != nil {
 		return
 	}
-	if err := writeResponse(netConn, response, extra...); err != nil {
+	if err := writeResponse(netConn, answered.response, answered.extra...); err != nil {
 		// writeResponse writes nothing for a response it refuses (a handler's invalid status
 		// or header), so the peer still gets an answer; after a failed write this one fails too.
 		_ = writeResponse(netConn, statusResponse(statusInternalServerError))

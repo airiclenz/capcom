@@ -62,6 +62,9 @@ type Config struct {
 	Idle time.Duration
 	// Anchor is a process whose end ends the server; nil for none. Its PID is above 0.
 	Anchor *proc.Process
+	// MaxSessions caps the websocket sessions served at once; an upgrade past it is accepted and
+	// closed at once with 1013. 0 allows no Session route.
+	MaxSessions int
 	// Routes are the requests the server answers; any other method or path gets 404 or 405.
 	Routes []Route
 	// Announce, when set, receives the server's record once, after the record is claimed and
@@ -79,8 +82,12 @@ type Route struct {
 	// the handler is not called. A GET route leaves it 0, so a GET with a body gets 413.
 	MaxBody int
 	// Handle answers the request. Its ctx is cancelled when the server stops; the response it
-	// returns is still delivered.
+	// returns is still delivered. Exactly one of Handle and Session is set.
 	Handle func(context.Context, *Request) Response
+	// Session runs one websocket session on a GET route, after the upgrade: it owns conn until it
+	// returns, and the server then closes conn with 1000. Its ctx is cancelled when the server
+	// stops, which also closes conn with 1001 so a Read returns io.EOF.
+	Session func(ctx context.Context, conn *Conn)
 }
 
 // validate checks config and returns an error naming the first field that is invalid.
@@ -102,12 +109,15 @@ func (config Config) validate() error {
 	if config.Anchor != nil && config.Anchor.PID <= 0 {
 		return fmt.Errorf("websrv: Config.Anchor.PID %d is not above 0", config.Anchor.PID)
 	}
-	return validateRoutes(config.Routes)
+	if config.MaxSessions < 0 {
+		return fmt.Errorf("websrv: Config.MaxSessions %d is below 0", config.MaxSessions)
+	}
+	return validateRoutes(config.Routes, config.MaxSessions)
 }
 
 // validateRoutes checks each route and refuses a method and path that appear twice; the error
-// names the route by its index.
-func validateRoutes(routes []Route) error {
+// names the route by its index. A Session route needs maxSessions above 0.
+func validateRoutes(routes []Route, maxSessions int) error {
 	seen := make(map[string]bool, len(routes))
 	for i, route := range routes {
 		field := fmt.Sprintf("Config.Routes[%d]", i)
@@ -120,8 +130,14 @@ func validateRoutes(routes []Route) error {
 			return fmt.Errorf("websrv: %s.MaxBody %d is below 0", field, route.MaxBody)
 		case route.MaxBody > 0 && route.Method != methodPost:
 			return fmt.Errorf("websrv: %s.MaxBody is set on a %s route; only POST takes a body", field, route.Method)
-		case route.Handle == nil:
-			return fmt.Errorf("websrv: %s.Handle is nil", field)
+		case route.Handle == nil && route.Session == nil:
+			return fmt.Errorf("websrv: %s.Handle and .Session are both nil; set one", field)
+		case route.Handle != nil && route.Session != nil:
+			return fmt.Errorf("websrv: %s.Handle and .Session are both set; set one", field)
+		case route.Session != nil && route.Method != methodGet:
+			return fmt.Errorf("websrv: %s.Session is set on a %s route; a websocket upgrade is a GET", field, route.Method)
+		case route.Session != nil && maxSessions == 0:
+			return fmt.Errorf("websrv: %s.Session is set but Config.MaxSessions is 0", field)
 		}
 		key := route.Method + " " + route.Path
 		if seen[key] {

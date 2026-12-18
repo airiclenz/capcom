@@ -19,5 +19,7 @@
 // Serve (serve.go) binds, claims the record, announces it and serves one request per
 // connection until its ctx is cancelled; Config, Route, Auth and Exit (config.go) are what it
 // runs and how it ended. Every request passes the guards (guard.go) in a fixed order: parse,
-// Host, token, route, body cap, then the handler.
+// Host, token, route, Origin on Session routes, body cap, then the handler or the websocket
+// upgrade. A Session route's upgrade runs as a session (session.go): at most
+// Config.MaxSessions at once, one more closed with 1013, each closed with 1001 on a stop.
 package websrv
