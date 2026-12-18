@@ -34,3 +34,4 @@ The records:
 - `adr-0023`: An Issue carries an ext map of strings that capcom keeps, shows and sets but never interprets, from the store format after FormatClosedDir
 - `adr-0024`: Open questions and decisions are filed as Issues labelled question or decision, and a Note records the answer
 - `adr-0025`: Filing or editing Issues and Notes needs no Tree lock, and store-only writes are never committed unasked
+- `adr-0026`: capcom builds its own message board for agents in linked repositories, served by the web layer ui-web builds

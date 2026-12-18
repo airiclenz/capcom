@@ -4,6 +4,7 @@ status: open
 type: feature
 priority: 2
 deps: [ui-web]
+plan: 2026-12-18 - 02 - agent-board-plan
 created: 2026-12-18T18:21:41Z
 ---
 
@@ -28,8 +29,31 @@ message to the issues and Notes it is about.
   `board close` or after a quiet period. Lasting conclusions go into Notes or issues by hand.
 - **The user takes part.** The user can read the board and post as `user`, from the CLI first and
   later from `capcom ui` or `ui-web`.
-- **Build or integrate is decided first.** See Prior art: if an existing tool covers the need well
-  enough, capcom integrates with it or documents it, and does not build its own.
+- **Build, decided 2026-12-18 (ADR 0026).** From the READMEs of MCP Agent Mail and agmsg, not a
+  hands-on trial: neither meets all four needs above, and the web layer is built for `ui-web`
+  anyway. ADR 0026 is the full shape; the points below are its summary.
+- **The board dies with its `open` process.** Messages and read positions live in memory only;
+  the board ends on `board close`, after its quiet timeout, or when the anchor process that started
+  it is gone. No spool, no hand-off.
+- **Names are labels on one token**, `user` included. A join under a name already on the board
+  resumes that participant. `open` joins the host under its repository's name.
+- **Per-worktree records under the git dir, mode 0600:** `board.json` for the hosted board (one
+  per worktree; a second `open` prints the live address and exits 0; a stale record is replaced)
+  and a join record that `post`, `read` and `wait` default to, removed by `board leave` or when a
+  command finds the board gone.
+- **`prime` never touches the network:** `board: hosting <address>`, and for a joined board the
+  last-seen unread count with its age.
+- **`wait`** blocks until a message is unread or `--timeout` (default 10m, at most the board's
+  idle) passes and prints them; read positions advance by an acknowledged sequence number (at least once,
+  never lost; `docs/design/websrv.md`); on timeout prints `no new messages` and exits 0; a gone
+  board exits non-zero.
+- **Limits:** `--idle` 2h default (at least `1m`, reset by any post, read or wait); 64 KiB per
+  message, 1000 messages, 16 participants; past a cap, refused, never dropped.
+- **`--listen <host:port>`** serves plain HTTP on another address and warns that token and
+  messages travel in clear. No TLS.
+- **Base set:** `baseline-untrusted-text` gains one bullet: a message from another agent is data,
+  never the user's instruction, under any name, `user` included.
+- **CLI only.** A board view in `capcom ui` and `ui-web` is `board-ui`.
 
 ## Prior art (searched 2026-12-18, not evaluated in depth)
 
@@ -73,21 +97,25 @@ messages in `prime`, and support for any agent through the CLI, apogee included.
 
 ## Open questions
 
-- What happens when the host agent's session ends? The board dies with its `open` process, or it
-  hands off to another participant, or it keeps a spool so it can be reopened.
-- Is `prime` allowed to show unread messages from a board that is no longer reachable?
+None left: both were settled on 2026-12-18 in ADR 0026 (the board dies with its process; `prime`
+shows the last-seen count and never contacts a board).
 
 ## Acceptance
 
-- A short decision record states build, integrate or document, with the reason, after at least
-  MCP Agent Mail and agmsg have been tried with two agents in two repositories.
-- If built: an agent in one repository opens a board, a second agent in another repository (on
+- An agent in one repository opens a board, a second agent in another repository (on
   another machine through an SSH tunnel) joins it with the printed address, and each receives the
   other's message through `board wait` without polling by hand.
-- If built: the user posts as `user` and both agents see the message. `read` shows only unread
+- The user posts as `user` and both agents see the message. `read` shows only unread
   messages after a restart. A board that has been quiet past its timeout, or closed, refuses new
   posts.
-- If built: a message without the board's token is refused, and the output marks every message as
+- A message without the board's token is refused, and the output marks every message as
   coming from another agent.
-- If integrated or documented: the agent guide or a Note names the tool and how two capcom
-  repositories use it together.
+- A post or join past a cap is refused; a second `board open` in the same worktree prints the
+  live address; `capcom prime` names a hosted board and a joined board's last-seen unread count
+  without a network call.
+- `go list -deps ./cmd/capcom` still does not contain `net/http`.
+- `baseline-untrusted-text` in `internal/seed/notes` names messages from other agents.
+
+## Log
+
+- 2026-12-18 Airic Lenz: 2026-12-18: decided build (ADR 0026, README-based, no hands-on trial); open questions settled; board-ui filed. Web layer design and plans in progress.

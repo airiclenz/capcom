@@ -4,6 +4,7 @@ status: open
 type: feature
 priority: 2
 labels: [ui]
+plan: 2026-12-18 - 01 - ui-web-plan
 created: 2026-12-18T08:03:59Z
 ---
 
@@ -41,9 +42,11 @@ a browser, so an agent can start it and hand the user a URL.
 - A random token in the URL, exchanged for an HttpOnly cookie on first load; every request and
   the websocket upgrade without a valid token are refused. Any local user or process can reach a
   loopback port.
-- The `Host` header must be the loopback address and port (DNS rebinding); the websocket
-  `Origin` must match it (another web page must not drive the UI).
-- The hand-written HTTP layer accepts only `GET` of the page, the asset and the upgrade, with
+- The `Host` header must name a loopback host (`127.0.0.1`, `localhost`, `[::1]`), any port, so
+  a tunnel to another local port works (DNS rebinding; changed from "address and port" on
+  2026-12-18, `docs/design/websrv.md`); the websocket `Origin` must match Host (another web page
+  must not drive the UI).
+- The hand-written HTTP layer accepts only `GET` of the page, its assets and the upgrade for ui-web, with
   bounded request line, header size and count, and read deadlines.
 - Body text reaches xterm.js through the same terminal sanitising as in a real terminal.
 
@@ -94,3 +97,7 @@ best review surface capcom has, and a URL is the easiest thing an agent can hand
 - The HTTP, websocket, token and lifecycle code lives in an internal package that imports
   nothing from `internal/ui`, with its own tests.
 - Tested on the CI matrix (Linux, macOS, Windows); the coverage floor holds.
+
+## Log
+
+- 2026-12-18 Airic Lenz: 2026-12-18: web layer (internal/websrv) being designed for both ui-web and agent-board (ADR 0026); plan to follow.
