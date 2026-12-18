@@ -1,5 +1,8 @@
 # **capcom** - agent guide
 
+Ask the user any question through your question tool (in Claude Code, `AskUserQuestion`), not as
+plain text in the chat.
+
 capcom is a git-native issue tracker and knowledge store for coding agents, written in Go. Issues
 and knowledge notes are markdown files under `.capcom/`, versioned with the code; a disposable
 SQLite index lives under the git directory and is never committed. The binary is built from
@@ -9,10 +12,26 @@ process.
 `cmd/release` (the release tool), `cmd/gendocs` (generates the CLI reference) and `cmd/agenteval`
 (the agent eval harness) are dev tools, never shipped.
 
+## Session start
+
+At the start of every new session, before any other work, read these Knowledge Notes:
+
+- `capcom know tree baseline`: the baseline rules; read a child Note in full before you do what
+  its title names.
+- `capcom know show baseline-context`: spend your context sparingly, and give bulk work to
+  sub-agents in small pieces.
+
 Project knowledge lives in capcom's Knowledge tree (listed at the end of this file). Before
-starting work, run `capcom know tree --depth 2`, then `capcom know tree <id>` to open a branch,
+starting a task, run `capcom know tree --depth 2`, then `capcom know tree <id>` to open a branch,
 and `capcom know show <id>` on every Note whose title matches the task. `--depth 2` prints the
 top level and its direct children only.
+
+## Closing issues
+
+When you finish building an issue, or find that it is already built (check the code and its tests
+first), close it yourself with `capcom finish <id> --reason <text>`. Do not wait for the user to
+ask. Say in the reason what was verified and what was not. Then continue with `capcom next`.
+Never close a standing issue.
 
 ## Before you change anything
 
@@ -22,12 +41,6 @@ needs to be done, what it touches and how you will know it is done. Then pick th
 - Several items or steps that build on each other: write a plan with the `implement-plan` skill.
 - One task where a mistake would be costly or hard to notice: run it through the `execute-task` skill.
 - A question, or a small edit that is plainly correct and cheap to undo: do it directly, without either.
-
-## Context usage
-
-Before a task that means reading or changing a lot, read the Note `baseline-context`
-(`capcom know show baseline-context`): spend your context sparingly, and give bulk work to
-sub-agents in small pieces.
 
 ## Working rules
 
