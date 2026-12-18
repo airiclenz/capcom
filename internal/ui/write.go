@@ -37,6 +37,12 @@ const (
 	lockHeldFormat = "locked by %s, write anyway? (y/n)"
 	// lockReadFormat asks before a write when this worktree's lock record could not be read.
 	lockReadFormat = "lock unreadable: %s, write anyway? (y/n)"
+	// heldLockSuffixFormat ends the notice of a write that landed after the user said to write
+	// despite another session's lock, naming that lock's purpose as the question did.
+	heldLockSuffixFormat = "; written under another session's lock (%s)"
+	// unreadableLockSuffix ends the notice of a write that landed after the user said to write
+	// despite a lock record that could not be read.
+	unreadableLockSuffix = "; written despite an unreadable lock record"
 	// conflictFormat asks, after a write found its issue changed on disk, whether to run it again
 	// on the version just read.
 	conflictFormat = "changed on disk: %s — run %s again? (y/n)"
@@ -185,8 +191,10 @@ func logAction(text string) writeAction {
 
 // pendingWrite is one write on its way: the action, the issue's id, the ETag of the version on
 // screen it sends as if-match, that version itself and its parent's id, which a conflict compares
-// the file on disk with, whether the user already said to write despite the Tree lock, and whether
-// the session that built it is read-only, which land refuses.
+// the file on disk with, whether the user already said to write despite the Tree lock, the suffix
+// that then ends the notice of the write once it lands, set from the lock read when the question
+// was asked so it names that lock's purpose, and whether the session that built it is read-only,
+// which land refuses.
 type pendingWrite struct {
 	action          writeAction
 	id              string
@@ -194,6 +202,7 @@ type pendingWrite struct {
 	shown           issue.Issue
 	shownParentID   string
 	isLockConfirmed bool
+	lockSuffix      string
 	isReadOnly      bool
 }
 
@@ -235,9 +244,15 @@ func runWrite(s *session, write pendingWrite) tea.Cmd {
 // land runs the write once, the caller holding the session's mutex. A write built in a read-only
 // session is refused with errReadOnly before anything is read. Unless the user already said
 // to write anyway, it first reads this worktree's Tree lock: while another session holds it, live
-// or stale, or when its record cannot be read, it returns the question to ask and writes nothing.
-// Otherwise it makes the write through ops and, when it landed or conflicted, refreshes the index;
-// a conflict then reads the issue again.
+// or stale, or when its record cannot be read, it returns the question to ask, with the write
+// carrying the suffix its notice ends with once it lands, and writes nothing. Otherwise it makes
+// the write through ops and, when it landed or conflicted, refreshes the index; a conflict then
+// reads the issue again.
+//
+// A write under a held lock is never the holder's, even when the holder process is one the UI
+// descends from: internal/ui never calls CheckWrites, TouchHolder or Touch, so the lock record,
+// its heartbeat included, stays as it is, and the notice says the write was made under another
+// session's lock. Terminal and web sessions take this one path alike.
 func (w pendingWrite) land(opened *store.Store, issueIndex *index.Index) writtenMsg {
 	msg := writtenMsg{write: w}
 	if w.isReadOnly {
@@ -245,8 +260,10 @@ func (w pendingWrite) land(opened *store.Store, issueIndex *index.Index) written
 		return msg
 	}
 	if !w.isLockConfirmed {
-		msg.question = lockQuestion(lock.ForWorktree(opened).Read())
+		status, readErr := lock.ForWorktree(opened).Read()
+		msg.question = lockQuestion(status, readErr)
 		if msg.question != "" {
+			msg.write.lockSuffix = lockSuffix(status, readErr)
 			return msg
 		}
 	}
@@ -262,13 +279,13 @@ func (w pendingWrite) land(opened *store.Store, issueIndex *index.Index) written
 		msg.conflict = w.readAgain(opened, issueIndex, err)
 		return msg
 	}
-	msg.notice = notice
+	msg.notice = notice + w.lockSuffix
 	return msg
 }
 
 // lockQuestion returns the question a write asks before it goes ahead, given a read of this
 // worktree's Tree lock, and "" when the lock is free. The UI holds no token, so a held lock, live
-// or stale, is always another session's.
+// or stale, is always another session's, even one whose holder process the UI descends from.
 func lockQuestion(status lock.Status, err error) string {
 	if err != nil {
 		return fmt.Sprintf(lockReadFormat, oneLine(err.Error()))
@@ -277,6 +294,15 @@ func lockQuestion(status lock.Status, err error) string {
 		return ""
 	}
 	return fmt.Sprintf(lockHeldFormat, oneLine(status.Record.Purpose))
+}
+
+// lockSuffix returns what ends the notice of a write that lands after the user said to write
+// despite the Tree lock read as status and err, the read lockQuestion asked its question from.
+func lockSuffix(status lock.Status, err error) string {
+	if err != nil {
+		return unreadableLockSuffix
+	}
+	return fmt.Sprintf(heldLockSuffixFormat, oneLine(status.Record.Purpose))
 }
 
 // readAgain reads the issue of a write that conflictErr refused, as the detail pane reads it,

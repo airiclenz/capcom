@@ -410,8 +410,9 @@ func TestWrite_KnowledgeTab_WritesNothing(t *testing.T) {
 	}
 }
 
-// lockCallPattern matches a call that takes, renews or frees the Tree lock.
-var lockCallPattern = regexp.MustCompile(`\.(Acquire|Touch|Release)\(`)
+// lockCallPattern matches a call that takes, renews or frees the Tree lock, CheckWrites included,
+// which renews it for a caller that descends from the holder process.
+var lockCallPattern = regexp.MustCompile(`\.(Acquire|Touch|TouchHolder|CheckWrites|Release)\(`)
 
 func TestUIPackage_NeverTakesTheTreeLock(t *testing.T) {
 	names, err := filepath.Glob("*.go")
@@ -427,7 +428,7 @@ func TestUIPackage_NeverTakesTheTreeLock(t *testing.T) {
 			t.Fatalf("ReadFile %s: %v", name, err)
 		}
 		if match := lockCallPattern.Find(content); match != nil {
-			t.Errorf("%s calls %s: the UI never acquires, touches or releases the lock", name, match)
+			t.Errorf("%s calls %s: the UI never acquires, renews or releases the lock", name, match)
 		}
 	}
 }

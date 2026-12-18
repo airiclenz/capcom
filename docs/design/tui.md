@@ -209,8 +209,12 @@ the new ETag, n cancels.
 **The Tree lock.** The status bar always shows it. When another session holds this worktree's
 lock, live or stale, each write first asks "locked by <purpose>, write anyway? (y/n)"; `$EDITOR`
 asks the same, and a lock record that cannot be read asks with its error in place of the purpose.
-The UI never acquires, touches or releases the lock: its writes are single-file edits, not the
-multi-file changes the lock exists for (ADR 0013).
+A write that lands after y ends its notice with "; written under another session's lock
+(<purpose>)", the purpose read when the question was asked, or "; written despite an unreadable
+lock record"; a conflict's re-run keeps that suffix, and terminal and web sessions share the one
+path. The UI never acquires, touches or releases the lock, nor calls `CheckWrites`: its writes are
+single-file edits, not the multi-file changes the lock exists for (ADR 0013), and a UI write is never
+the holder's, even from a process that descends from the holder process.
 
 ## Keys
 
