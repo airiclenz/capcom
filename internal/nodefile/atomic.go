@@ -114,12 +114,29 @@ func ReplaceFileVerbatim(path string, content io.Reader) error {
 // system does not support is skipped; any other sync failure comes after the file is in place and
 // wraps ErrNotSynced, so a retry would fail with fs.ErrExist. Errors name path.
 func WriteFileExclusive(path string, content io.Reader) error {
-	temp, err := writeTemp(path, content, true, filePermissions, true)
+	return writeFileExclusive(path, content, true, filePermissions)
+}
+
+// WriteFileExclusiveVerbatim creates the file at path with everything read from content, byte for
+// byte, and gives it the permission bits of mode: CRLF line endings survive, unlike through
+// WriteFileExclusive. It never replaces a file, and it creates, places and fails exactly as
+// WriteFileExclusive does: when path already exists it fails with an error wrapping fs.ErrExist
+// and leaves that file as it was. Errors name path.
+func WriteFileExclusiveVerbatim(path string, content io.Reader, mode fs.FileMode) error {
+	return writeFileExclusive(path, content, false, mode.Perm())
+}
+
+// writeFileExclusive is the exclusive create of WriteFileExclusive and WriteFileExclusiveVerbatim:
+// it converts CRLF to LF when isConvertingCRLF and gives the file permissions perm. It writes a
+// temp file through writeTemp, places it through placeExclusive and syncs the directory through
+// syncWrittenDir; on any failure the temp file is removed.
+func writeFileExclusive(path string, content io.Reader, isConvertingCRLF bool, perm fs.FileMode) error {
+	temp, err := writeTemp(path, content, isConvertingCRLF, perm, true)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 
-	isTempRenamed, placeErr := placeExclusive(temp, path, filePermissions)
+	isTempRenamed, placeErr := placeExclusive(temp, path, perm)
 	var removeErr error
 	if !isTempRenamed {
 		removeErr = os.Remove(temp)

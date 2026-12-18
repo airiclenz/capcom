@@ -52,6 +52,87 @@ func TestWriteFileExclusive_PathExists_FailsWithErrExistAndLeavesFileAndNoTempFi
 	}
 }
 
+func TestWriteFileExclusiveVerbatim_FreePath_WritesBytesUnchangedWithGivenModeAndLeavesNoTempFile(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "capcom")
+	path := filepath.Join(dir, "ui-web.json")
+
+	err := nodefile.WriteFileExclusiveVerbatim(path, strings.NewReader("a\r\nb\r"), 0o600)
+
+	if err != nil {
+		t.Fatalf("WriteFileExclusiveVerbatim: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "a\r\nb\r" {
+		t.Fatalf("content = %q, want %q", got, "a\r\nb\r")
+	}
+	if info, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
+		t.Fatalf("Stat = %v, %v; want mode 0600", info, err)
+	}
+	if names := dirEntries(t, dir); !reflect.DeepEqual(names, []string{"ui-web.json"}) {
+		t.Fatalf("dir holds %v, want only ui-web.json", names)
+	}
+}
+
+func TestWriteFileExclusiveVerbatim_PathExists_FailsWithErrExistAndLeavesFileAndNoTempFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ui-web.json")
+	writeNodes(t, dir, "ui-web.json")
+
+	err := nodefile.WriteFileExclusiveVerbatim(path, strings.NewReader("new\r\n"), 0o600)
+
+	if !errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), path) {
+		t.Fatalf("WriteFileExclusiveVerbatim = %v, want fs.ErrExist naming %s", err, path)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "x\n" {
+		t.Fatalf("existing file changed to %q", got)
+	}
+	if info, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o644) {
+		t.Fatalf("Stat = %v, %v; want the existing mode 0644 kept", info, err)
+	}
+	if names := dirEntries(t, dir); !reflect.DeepEqual(names, []string{"ui-web.json"}) {
+		t.Fatalf("dir holds %v, want only ui-web.json", names)
+	}
+}
+
+// Without hard links, and then without a no-replace rename, the verbatim create still writes the
+// bytes unchanged with the given mode: the rename keeps the temp file's mode and the copy opens
+// the file with it.
+func TestWriteFileExclusiveVerbatim_Fallbacks_WriteBytesUnchangedWithGivenMode(t *testing.T) {
+	cases := []struct {
+		name   string
+		refuse func(t *testing.T)
+	}{
+		{"without hard links", func(t *testing.T) { refuseHardLinks(t) }},
+		{"without hard links or a no-replace rename", func(t *testing.T) {
+			refuseHardLinks(t)
+			refuseNoReplaceRenames(t)
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.refuse(t)
+			dir := t.TempDir()
+			path := filepath.Join(dir, "ui-web.json")
+
+			err := nodefile.WriteFileExclusiveVerbatim(path, strings.NewReader("a\r\nb"), 0o600)
+
+			if err != nil {
+				t.Fatalf("WriteFileExclusiveVerbatim: %v", err)
+			}
+			if got, _ := os.ReadFile(path); string(got) != "a\r\nb" {
+				t.Fatalf("content = %q, want %q", got, "a\r\nb")
+			}
+			if info, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
+				t.Fatalf("Stat = %v, %v; want mode 0600", info, err)
+			}
+			if names := dirEntries(t, dir); !reflect.DeepEqual(names, []string{"ui-web.json"}) {
+				t.Fatalf("dir holds %v, want only ui-web.json", names)
+			}
+		})
+	}
+}
+
 func TestReplaceFileAtomic_ExistingFile_ReplacesAsLFAndLeavesNoTempFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

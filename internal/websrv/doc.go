@@ -11,4 +11,8 @@
 // and an io.Writer, bounded by named limits. The websocket handshake check and frame codec
 // (ws.go) are pure functions too; Conn (conn.go) carries one websocket session's whole messages
 // over them, with a keepalive.
+//
+// The server record (record.go) is the 0600 file naming the one live server of a path: Instance,
+// its exclusive claim and release, and Live, which tells a live record from a stale one through
+// proc.Lookup and sweeps the stale one.
 package websrv
