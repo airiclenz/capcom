@@ -101,7 +101,8 @@ The error codes are `not_found`, `exists`, `invalid`, `conflict`, `locked` and `
 - **Human-readable text.** The plain-text output of every command, the wording of messages,
   warnings and hints, and help text. A script that needs a value reads it from `--json` or `--kv`,
   and tells failures apart by their `code`, never by their `message`.
-- **`capcom ui`.** The terminal UI's screens, keys and layout. It takes no `--json`.
+- **`capcom ui`.** The terminal UI's screens, keys and layout, in a terminal and in a browser,
+  and the page `capcom ui --web` serves. It takes `--json` only with `--web` (kind `ui-web`).
 - **The Go API.** The package `github.com/airiclenz/capcom/store` (see [Go API](go-api.md)) is
   experimental until a v1 is announced: any release may change or remove its types, functions and
   methods. **Every breaking change gets a CHANGELOG entry that starts `Go API (breaking):`**

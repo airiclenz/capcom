@@ -1,15 +1,17 @@
 ---
 title: "JSON and KV output"
-description: "The versioned --json envelope every command except capcom ui and the bare command groups prints, its error codes and exit codes, and the KEY=VALUE --kv format some commands offer."
+description: "The versioned --json envelope every command except the terminal UI and the bare command groups prints, its error codes and exit codes, and the KEY=VALUE --kv format some commands offer."
 sidebar: { order: 3 }
 ---
 
 Every capcom command prints plain text by default. For agents and scripts there are two
-machine-readable formats: `--json`, which every command except `capcom ui` takes (the terminal UI
-refuses it), and `--kv`, which some commands take. Both are stable: a script written against them
+machine-readable formats: `--json`, which every command takes except `capcom ui` in a terminal
+(`capcom ui` takes it only with `--web`, and refuses it without), and `--kv`, which some commands
+take. Both are stable: a script written against them
 keeps working as capcom grows. A command group called without a subcommand (`capcom`,
 `capcom know`, `capcom dep`, `capcom lock`, `capcom related`) prints its help in text, so with
-`--json` it is refused like `capcom ui`: a usage error `<path> does not support --json`, exit 2.
+`--json` it is refused: a usage error `<path> does not support --json`, exit 2; `capcom ui`
+without `--web` is refused the same way, as `capcom ui does not support --json without --web`.
 Help (`capcom help` and any `--help`) and `capcom completion` are not commands of the tracker: they
 print their text whatever `--json` says.
 
@@ -25,7 +27,7 @@ $ capcom show session-refresh --json
 | Member | Always present | Value |
 | --- | --- | --- |
 | `schema` | yes | The envelope's version, currently `1`. |
-| `kind` | yes | What `data` holds: `issue`, `issue-list`, `issue-write`, `issue-remove`, `close`, `apply`, `ready`, `next`, `start`, `finish`, `lock`, `context`, `deps`, `dep-graph`, `search`, `prime`, `recap`, `check`, `fmt`, `merge`, `reindex`, `export`, `init`, `agents`, `upgrade`, `version`, `note`, `note-write`, `note-remove`, `know-tree`, `know-search`, `know-verify`, `know-seed`, `know-seed-show`, or `error`. |
+| `kind` | yes | What `data` holds: `issue`, `issue-list`, `issue-write`, `issue-remove`, `close`, `apply`, `ready`, `next`, `start`, `finish`, `lock`, `context`, `deps`, `dep-graph`, `search`, `prime`, `recap`, `check`, `fmt`, `merge`, `reindex`, `export`, `init`, `agents`, `upgrade`, `version`, `note`, `note-write`, `note-remove`, `know-tree`, `know-search`, `know-verify`, `know-seed`, `know-seed-show`, `ui-web`, or `error`. |
 | `match` | no | Only on kinds `search` and `know-search`: `all` when every hit holds every word searched for, `any` when no item held them all and the hits hold some of them. |
 | `data` | no | The command's result. Left out when a command fails before it has one. `null` when `capcom next` finds nothing Ready (kind `next`, exit code 4). |
 | `error` | no | Present only when the command failed; see Errors below. |
@@ -115,6 +117,22 @@ the Briefing: `ready_planned`, `ready_unplanned`, `doing`, `locks`, `worktree`, 
 `broken_refs`, `unshared_refs`, `check_problems` and `agents_block`. A section whose source failed is left out, and
 the failure is one of the `warnings`. [The Briefing's JSON table](../agents/briefing.md#as-json) describes each
 member.
+
+### ui-web
+
+`capcom ui --web --json` prints one envelope of kind `ui-web` once the server is up, or at once
+when a server already runs for this worktree, then serves on, printing nothing more on stdout:
+
+```console
+$ capcom ui --web --json
+{"schema":1,"kind":"ui-web","data":{"url":"http://127.0.0.1:41733/?t=<token>","port":41733,"pid":48213,"reused":false},"elsewhere":[],"warnings":[]}
+```
+
+`data` holds `url`, the address a browser opens, its token included; `port`, the port the server
+listens on, a number; `pid`, the serving process; and `reused`, `true` when the server was already
+running and this command started none. A second launch that passes `--idle` or `--allow-writes`
+carries the warning `a web ui is already running: its settings stand`. The line on stderr that
+says why the server stopped is text, and is not part of the envelope.
 
 ### apply
 

@@ -1,6 +1,6 @@
 ---
 title: "Terminal UI"
-description: "Watch the Issues and Knowledge change while agents work, and claim, set a status, close, reopen or log an Issue from capcom ui."
+description: "Watch the Issues and Knowledge change while agents work, and claim, set a status, close, reopen or log an Issue from capcom ui, in a terminal or in a browser."
 sidebar: { order: 4 }
 ---
 
@@ -40,7 +40,8 @@ of a session that fails; `capcom ui` runs on as without the file. The file is de
 [The worktree state file](../reference/file-format.md#the-worktree-state-file).
 
 `capcom ui` needs a terminal: when stdin or stdout is not one, it fails with exit code 1. `--json`
-does not apply and is refused. `q` or ctrl+c quits. The flags are in the
+does not apply and is refused. `q` or ctrl+c quits. `capcom ui --web` serves the same UI to a
+browser instead and needs no terminal; see [In a browser](#in-a-browser). The flags are in the
 [CLI reference](../reference/cli/capcom_ui.md).
 
 ## The screen
@@ -260,7 +261,8 @@ as `closed login-timeout-race; now ready: session-store`.
 ### The editor
 
 `e` opens the selected file in `$VISUAL`, or in `$EDITOR` when `$VISUAL` is unset; with neither
-set it says so. The UI hands the terminal to the editor and comes back when it exits, clearing
+set it says so. In a browser session there is no editor: `e` shows
+`the editor is not available in a web session` (see [In a browser](#in-a-browser)). The UI hands the terminal to the editor and comes back when it exits, clearing
 the screen and repainting the frame, as ctrl+l does. It then runs
 the [`capcom check`](../reference/cli/capcom_check.md) checks and reports the first problem in the
 file you edited, else the first problem anywhere, with how many there are, or that check found
@@ -281,7 +283,10 @@ or Esc cancels. A write that lands after `y`, an `e` edit aside, says so in the 
 `; written despite an unreadable lock record` when the record could not be read. The UI never
 acquires, touches or releases the lock: its writes are single-file edits, not the multi-file changes
 the lock exists for (ADR 0013). A UI write is never the holder's own, even when the UI was started
-from the holder's session: it asks all the same and leaves the lock record unchanged.
+from the holder's session: it asks all the same and leaves the lock record unchanged. The same
+holds in a browser session, whose writes are never the lock holder's even when the session that
+holds the lock started `capcom ui --web`: the question comes first and the warning follows the
+write.
 
 ### Conflicts
 
@@ -382,7 +387,9 @@ and without trailing spaces, and the status bar shows `copied N chars` for about
 The copy goes to the terminal's clipboard (OSC 52), to your system clipboard when a clipboard
 program is installed (`pbcopy` on macOS; `wl-copy`, `xclip`, `xsel`, `termux-clipboard-set` or
 `clip.exe` elsewhere; Windows needs none), and to tmux's paste buffer when you run inside tmux. A
-clipboard program found inside the repository's working tree is never run.
+clipboard program found inside the repository's working tree is never run. In a browser session
+the copy goes to the browser's terminal through OSC 52 alone, never to the clipboard or the tmux
+buffer of the machine that serves it.
 
 A click without a drag copies nothing: on a link it follows the link, as before. A key press, a
 click elsewhere, opening another Issue or Note, or a resize that rewraps the selected lines clears
@@ -392,6 +399,71 @@ The UI turns on the terminal's mouse reporting, so a plain drag elsewhere on the
 sidebar, the tab bar, the status bar) no longer selects text; only the detail pane selects on its
 own. To select text anywhere else, hold Shift while you drag, or the modifier your terminal uses
 to bypass mouse reporting (Option in iTerm2).
+
+## In a browser
+
+`capcom ui --web` serves the UI to a browser, from the same store, in the foreground of the
+terminal you start it in:
+
+```sh
+capcom ui --web                       # serve it, read-only
+capcom ui --web issues --allow-writes # every browser session on the Issues tab, writes allowed
+```
+
+It listens on `127.0.0.1` on a free port and prints two lines:
+
+```text
+web ui: http://127.0.0.1:41733/?t=<token>
+from another machine: ssh -L 41733:127.0.0.1:41733 <this-host>, then open the same URL
+```
+
+Open the URL. Its `t` is the server's token: the first request trades it for a cookie, kept for
+that port, and moves the browser on to the same address without it, so the token does not stay
+in the address bar. A request without the token or the cookie is refused, and so is one that names
+a host other than a loopback address. The server listens on the loopback interface only: to reach
+it from another machine, run the printed `ssh -L` command there, with the serving machine's name
+for `<this-host>`, and open the same URL in that machine's browser.
+
+The page is xterm.js on xterm.js's dark default colours, and the screen, the keys and the mouse
+are those of the terminal UI; the [Theme](#theme) in your user config on the serving machine
+applies. A tab, and an id
+after it, open every new browser session there, as they open the terminal UI. Each session keeps
+`ui-state.yaml` and `state.yaml` as a terminal session does; when several sessions run, the last
+to write wins.
+
+- **Read-only unless `--allow-writes`.** Without the flag no browser session writes: `a`, `s`,
+  `c`, `R` and `L` show `read-only: restart capcom ui --web with --allow-writes to change Issues`
+  in the status bar, and the help screen leaves them out. `--allow-writes` lets every session make
+  the writes under [Writes](#writes), with the same Tree lock question.
+- **No editor.** `e` never runs `$VISUAL` or `$EDITOR`, which would open on the serving machine;
+  it shows `the editor is not available in a web session`, and the help screen leaves it out.
+- **Copy through the browser only.** A drag in the detail pane copies through OSC 52 to the
+  browser's terminal, and never to the clipboard or the tmux buffer of the serving machine.
+  `CAPCOM_UI_TRACE` applies to the terminal UI only.
+- **At most four sessions.** Each browser tab is one session, with its own copy of the UI. A fifth
+  is turned away, and its page says so: close another tab and reload.
+- **One server per worktree.** The server's record, the token included, is
+  `<git-dir>/capcom/ui-web.json` (see
+  [The web UI record](../reference/file-format.md#the-web-ui-record)). While a server runs,
+  `capcom ui --web` in the same worktree starts no second one: it prints the running one's two
+  lines and exits 0, with the warning `a web ui is already running: its settings stand` when you
+  pass `--idle` or `--allow-writes`, since the running server keeps its own.
+  [`capcom prime`](../agents/briefing.md) names the URL of a running server too.
+
+The server stops on its own, exiting 0 with one line on stderr that says why:
+
+| Line | When |
+|---|---|
+| `web ui: stopped: no browser for 30m` | no browser was connected or loading for `--idle` (30 minutes by default, at least 1 minute; never off) |
+| `web ui: stopped: the process that started it is gone` | the session it was started from has ended: the first process above `capcom ui --web` that is not a shell or a wrapper, such as an agent's; with no such process it never stops this way |
+| `web ui: stopped` | an interrupt, ctrl+c in its terminal or a SIGTERM |
+
+When a session ends, the page says how: `session ended; reload to open a new one` after `q`,
+the four-session line above, or, when the server stopped or the connection was lost, a line to run
+`capcom ui --web` again or reload.
+
+With `--json`, which `capcom ui` takes only with `--web`, it prints one envelope of kind `ui-web`
+once the server is up; see [JSON and KV output](../reference/json-output.md#ui-web).
 
 ## Theme
 

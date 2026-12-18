@@ -1,6 +1,6 @@
 ---
 title: "File format"
-description: "The files capcom keeps under .capcom/: issue files, Note files, the tree, config.yaml, the lock record, the Managed block, the two files capcom ui keeps outside the repository: its per-user config.yaml and its state.yaml, and its per-worktree ui-state.yaml under the git directory."
+description: "The files capcom keeps under .capcom/: issue files, Note files, the tree, config.yaml, the lock record, the Managed block, the two files capcom ui keeps outside the repository: its per-user config.yaml and its state.yaml, and its per-worktree ui-state.yaml and ui-web.json under the git directory."
 sidebar: { order: 2 }
 ---
 
@@ -10,7 +10,9 @@ the git directory instead; they are never committed, and deleting the index lose
 linked worktree also keeps its id in `<git-dir>/capcom/worktree-id` (see The lock record):
 deleting it, or the whole `<git-dir>/capcom` directory, orphans a lock held in that worktree.
 `ui-state.yaml` lives there too: in it `capcom ui` keeps the tab and the selections of one worktree
-(see The worktree state file), and deleting it only forgets them. Two files live outside the
+(see The worktree state file), and deleting it only forgets them. So does `ui-web.json`, the
+record of the server `capcom ui --web` runs for one worktree, its token included (see The web UI
+record), there only while that server runs. Two files live outside the
 repository altogether, both in your user config directory: the per-user config of `capcom ui`,
 `config.yaml` (see The user config), and its state file, `state.yaml` (see The state file).
 
@@ -973,6 +975,36 @@ that is not a string, or a file that cannot be read is reported once in the stat
 `capcom ui` starts as with no file; the first failed write of a session is reported there too, and
 the tab and the selections still apply. Deleting the file is safe: it only forgets the tab and the
 selections.
+
+## The web UI record
+
+`capcom ui --web` records the server it runs for a worktree in `<git-dir>/capcom/ui-web.json`,
+beside the index `index.db`. It lives under the git directory, so it is never committed, and each
+linked worktree of a clone has its own: one live server per worktree. It is JSON on one line,
+written by `capcom ui --web`, not by you, with mode `0600`, readable by you alone, since it holds
+the server's token in clear:
+
+```json
+{"pid":48213,"started":"1734512345","addr":"127.0.0.1:41733","token":"<token>"}
+```
+
+- **pid**: the process that serves.
+- **started**: that process's start stamp, as the operating system reports it, so a PID reused by
+  another process does not pass for the server.
+- **addr**: the address the server listens on, `127.0.0.1:<port>`.
+- **token**: the secret a browser authenticates with; the URL the server prints carries it as
+  `?t=<token>`.
+
+The server writes the file once it listens, creating it only where none exists, and removes it
+when it stops, on idle, when the session it was started from ends, or on an interrupt; it never
+removes a record that holds another server's token. While the file names a live server, a second
+`capcom ui --web` in the worktree prints that server's URL and starts none.
+
+A record is stale when its process is gone, when its PID now belongs to a process with another
+start stamp, or when it is not JSON naming a PID above 0, an address and a token: a server killed
+before it could clean up leaves one. `capcom ui --web` and `capcom prime`, which names the URL of
+the live server, remove a stale record when they read it, unless it changed since. Deleting the
+file by hand while the server runs leaves the server running, but lets a second one start.
 
 ## The lock record
 

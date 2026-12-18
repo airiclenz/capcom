@@ -79,8 +79,8 @@ line naming the command that fixes them, so an agent recovers without guessing.
 - **Validator and formatter.** `capcom check` reports problems as `path:line: message`;
   `capcom fmt` keeps files in canonical form. Both work in CI.
 - **Machine-readable output.** Every command prints plain text, or a versioned JSON envelope
-  with `--json` (all but `capcom ui` and the bare command groups). Many also take `--kv` for
-  `KEY=VALUE` lines. Shell completion completes Issue and Note ids.
+  with `--json` (all but `capcom ui` in a terminal and the bare command groups). Many also take
+  `--kv` for `KEY=VALUE` lines. Shell completion completes Issue and Note ids.
 - **Stable from release to release.** Every store format ever written is still read, and a
   format is raised only by `capcom upgrade`, never by a write
   ([Compatibility](docs/site/reference/compatibility.md)).
@@ -106,6 +106,8 @@ leaving the terminal.
 - **Live refresh:** changes made by agents or other tools show up within a second.
 - **Dark and light themes,** picked from your terminal, with custom colours. Priorities are
   coloured by urgency: P0 red, P1 amber.
+- **In a browser:** `capcom ui --web` serves the same UI on localhost behind a token, read-only
+  unless `--allow-writes`, reachable from another machine through `ssh -L`.
 - **Tree lock badge** in the status bar shows whether another session is editing.
 
 Full guide: [docs/site/getting-started/terminal-ui.md](docs/site/getting-started/terminal-ui.md).

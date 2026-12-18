@@ -234,7 +234,8 @@ func (report Report) isChanged() bool {
 }
 
 // Dir returns the directory the index of s lives in, `<git-dir>/capcom`: per worktree and never
-// committed, it also holds capcom ui's worktree state file, ui-state.yaml.
+// committed, it also holds capcom ui's worktree state file, ui-state.yaml, and the record of
+// capcom ui --web's server, ui-web.json.
 func Dir(s *store.Store) string {
 	return filepath.Join(s.GitDir, dirName)
 }
