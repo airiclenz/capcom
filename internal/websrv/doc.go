@@ -8,5 +8,7 @@
 // internal/uiweb or the board's package: they import websrv, not the other way round.
 //
 // The request parser and the response writer (http.go) are pure functions over a bufio.Reader
-// and an io.Writer, bounded by named limits.
+// and an io.Writer, bounded by named limits. The websocket handshake check and frame codec
+// (ws.go) are pure functions too; Conn (conn.go) carries one websocket session's whole messages
+// over them, with a keepalive.
 package websrv
