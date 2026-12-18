@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.5] - 2026-12-18
+
 - `capcom check` no longer ends a clean run in silence: with no problems it ends with `check: no problems (1 config, 42 issues, 118 Notes)`, naming what it checked (the config part is left out when the store has no config.yaml). It comes after any merged:, moved:, hint: and warning: lines; output with problems, `--json` and the exit codes are unchanged.
 - `capcom ready` no longer prints nothing at all when no Issue is Ready: in text mode it prints `nothing is ready to work on` (the same words as `capcom next`) on stderr, so stdout stays empty for scripts, and exits 0. When every Ready Issue is hidden by a `ready.hide` label the existing warning stays the only message; `--json` output is unchanged.
 - `capcom list` (flat and `--tree`) and `capcom know tree` now print one line on stderr when they have nothing to show, such as `no issue matches --status open --label x`, `no issues to list; closed ones need --all` or `no Notes in this store`, instead of printing nothing. Stdout stays empty, the exit code stays 0, and `--json` output is unchanged.
