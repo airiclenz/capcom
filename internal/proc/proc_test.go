@@ -2,12 +2,18 @@ package proc
 
 import (
 	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"reflect"
 	"runtime"
 	"strconv"
 	"testing"
 )
+
+// blockingChildEnv, set in a child's environment, makes TestLookupBlockingChild read its stdin
+// to the end before it returns, so the parent decides when the child exits.
+const blockingChildEnv = "CAPCOM_PROC_TEST_BLOCKING_CHILD"
 
 // fakeReader serves entries by PID and fails for any other PID.
 func fakeReader(entries ...entry) reader {
@@ -86,6 +92,81 @@ func TestAncestry_TestProcess_StartsAtTheParent(t *testing.T) {
 	}
 	if chain[0].PID != os.Getppid() || chain[0].Started == "" {
 		t.Errorf("first ancestor = %+v, want PID %d with a start stamp", chain[0], os.Getppid())
+	}
+}
+
+// skipWithoutReader skips a test on a system with no process reader.
+func skipWithoutReader(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+		t.Skip("no process reader on " + runtime.GOOS)
+	}
+}
+
+func TestLookup_Parent_MatchesAncestry(t *testing.T) {
+	skipWithoutReader(t)
+	chain := Ancestry()
+	if len(chain) == 0 {
+		t.Fatal("Ancestry is empty")
+	}
+
+	parent, found := Lookup(os.Getppid())
+
+	if !found || parent.PID != os.Getppid() || parent.Started != chain[0].Started {
+		t.Errorf("Lookup(%d) = (%+v, %v), want found with Started %q", os.Getppid(), parent, found, chain[0].Started)
+	}
+}
+
+func TestLookup_PIDNotAboveZero_NotFound(t *testing.T) {
+	for _, pid := range []int{0, -1} {
+		t.Run(strconv.Itoa(pid), func(t *testing.T) {
+			process, found := Lookup(pid)
+
+			if found {
+				t.Errorf("Lookup(%d) = %+v, want not found", pid, process)
+			}
+		})
+	}
+}
+
+func TestLookup_WaitedChild_NotFoundOrReused(t *testing.T) {
+	skipWithoutReader(t)
+	child := exec.Command(os.Args[0], "-test.run=^TestLookupBlockingChild$")
+	child.Env = append(os.Environ(), blockingChildEnv+"=1")
+	stdin, err := child.StdinPipe()
+	if err != nil {
+		t.Fatalf("stdin of child %s: %v", os.Args[0], err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatalf("start child %s: %v", os.Args[0], err)
+	}
+	pid := child.Process.Pid
+	alive, found := Lookup(pid)
+	if err := stdin.Close(); err != nil {
+		t.Fatalf("close stdin of child %d: %v", pid, err)
+	}
+	if err := child.Wait(); err != nil {
+		t.Fatalf("wait for child %d: %v", pid, err)
+	}
+	if !found {
+		t.Fatalf("Lookup(%d) of the running child: not found", pid)
+	}
+
+	after, foundAfter := Lookup(pid)
+
+	if foundAfter && after.Started == alive.Started {
+		t.Errorf("Lookup(%d) after wait = %+v, want not found or another Started than %q", pid, after, alive.Started)
+	}
+}
+
+// TestLookupBlockingChild is the child of TestLookup_WaitedChild_NotFoundOrReused: with
+// blockingChildEnv set it reads its stdin to the end; without, it does nothing.
+func TestLookupBlockingChild(t *testing.T) {
+	if os.Getenv(blockingChildEnv) == "" {
+		return
+	}
+	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+		t.Fatalf("read stdin: %v", err)
 	}
 }
 

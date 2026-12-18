@@ -1,6 +1,11 @@
 package proc
 
-import "testing"
+import (
+	"os"
+	"os/exec"
+	"testing"
+	"time"
+)
 
 func TestParseStat_CommWithSpacesAndParentheses_ReadsTheFieldsAfterIt(t *testing.T) {
 	stat := "4242 (my (odd) name) S 4241 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 987654 1000 10"
@@ -14,6 +19,7 @@ func TestParseStat_CommWithSpacesAndParentheses_ReadsTheFieldsAfterIt(t *testing
 		process:   Process{PID: 4242, Started: "987654", Name: "my (odd) name"},
 		parentPID: 4241,
 		order:     987654,
+		state:     "S",
 	}
 	if parsed != want {
 		t.Errorf("parseStat = %+v, want %+v", parsed, want)
@@ -25,5 +31,31 @@ func TestParseStat_Truncated_Fails(t *testing.T) {
 
 	if err == nil {
 		t.Error("parseStat of a truncated stat succeeded")
+	}
+}
+
+func TestLookup_ExitedChildNotWaitedFor_NotFound(t *testing.T) {
+	child := exec.Command(os.Args[0], "-test.run=^$")
+	if err := child.Start(); err != nil {
+		t.Fatalf("start child %s: %v", os.Args[0], err)
+	}
+	pid := child.Process.Pid
+	t.Cleanup(func() {
+		if err := child.Wait(); err != nil {
+			t.Errorf("wait for child %d: %v", pid, err)
+		}
+	})
+
+	deadline := time.Now().Add(10 * time.Second)
+	for _, found := Lookup(pid); found; _, found = Lookup(pid) {
+		if time.Now().After(deadline) {
+			t.Fatalf("Lookup(%d) still finds the child 10s after it started", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	zombie, err := readStat(pid)
+	if err != nil || zombie.state != zombieState {
+		t.Errorf("readStat(%d) = (%+v, %v), want state %q", pid, zombie, err, zombieState)
 	}
 }

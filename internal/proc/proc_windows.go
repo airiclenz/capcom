@@ -9,6 +9,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// stillActive is STILL_ACTIVE, the exit code GetExitCodeProcess reports for a process that is
+// still running; golang.org/x/sys/windows exports it only as STATUS_PENDING.
+const stillActive = uint32(windows.STATUS_PENDING)
+
 // listedProcess is one process of a toolhelp snapshot.
 type listedProcess struct {
 	parentPID uint32
@@ -65,6 +69,27 @@ func snapshotProcesses() (map[uint32]listedProcess, error) {
 	return listed, nil
 }
 
+// lookup opens the process with the given PID once, without a snapshot, and reads its creation
+// time; a failed open or an exit code other than STILL_ACTIVE counts as gone. The exit time
+// GetProcessTimes reports is undefined while a process runs, so it never decides liveness.
+func lookup(pid int) (Process, bool) {
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return Process{}, false
+	}
+	// The handle only queried the process: a failure to close it changes nothing it said.
+	defer windows.CloseHandle(handle)
+	var exitCode uint32
+	if err := windows.GetExitCodeProcess(handle, &exitCode); err != nil || exitCode != stillActive {
+		return Process{}, false
+	}
+	created, err := handleCreationTime(handle)
+	if err != nil {
+		return Process{}, false
+	}
+	return Process{PID: pid, Started: strconv.FormatInt(created, 10)}, true
+}
+
 // creationTime returns the creation time of the process with the given PID, in nanoseconds
 // since the Unix epoch.
 func creationTime(pid uint32) (int64, error) {
@@ -74,6 +99,12 @@ func creationTime(pid uint32) (int64, error) {
 	}
 	// The handle only queried times: a failure to close it changes nothing they say.
 	defer windows.CloseHandle(handle)
+	return handleCreationTime(handle)
+}
+
+// handleCreationTime returns the creation time of the process open as handle, in nanoseconds
+// since the Unix epoch.
+func handleCreationTime(handle windows.Handle) (int64, error) {
 	var created, exited, kernel, user windows.Filetime
 	if err := windows.GetProcessTimes(handle, &created, &exited, &kernel, &user); err != nil {
 		return 0, err

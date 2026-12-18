@@ -8,3 +8,8 @@ import "errors"
 func openReader() (reader, error) {
 	return nil, errors.New("process ancestry: unsupported on this system")
 }
+
+// lookup reports every process as not found: this system has no process reader.
+func lookup(int) (Process, bool) {
+	return Process{}, false
+}

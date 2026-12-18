@@ -10,13 +10,26 @@ import (
 // Field positions in /proc/<pid>/stat counted after the comm's closing parenthesis, where the
 // state (field 3) is position 0.
 const (
+	statStateField   = 0  // field 3, state
 	statParentField  = 1  // field 4, ppid
 	statStartedField = 19 // field 22, starttime in clock ticks since boot
 )
 
+// zombieState is the state letter of a process that exited but was not yet waited for.
+const zombieState = "Z"
+
 // openReader returns the reader of /proc.
 func openReader() (reader, error) {
 	return readStat, nil
+}
+
+// lookup reads the process with the given PID from /proc/<pid>/stat; a zombie counts as gone.
+func lookup(pid int) (Process, bool) {
+	read, err := readStat(pid)
+	if err != nil || read.state == zombieState {
+		return Process{}, false
+	}
+	return read.process, true
 }
 
 // readStat reads the process with the given PID from /proc/<pid>/stat.
@@ -54,5 +67,6 @@ func parseStat(pid int, stat string) (entry, error) {
 		process:   Process{PID: pid, Started: started, Name: stat[open+1 : closing]},
 		parentPID: parentPID,
 		order:     order,
+		state:     fields[statStateField],
 	}, nil
 }

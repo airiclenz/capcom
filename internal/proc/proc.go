@@ -1,6 +1,6 @@
 // Package proc reads the calling process's ancestry and picks its harness anchor: the nearest
-// ancestor that is not a shell, a wrapper command or a capcom shim. Callers never see how an
-// operating system names or stamps a process.
+// ancestor that is not a shell, a wrapper command or a capcom shim. It also looks up one process
+// by PID. Callers never see how an operating system names or stamps a process.
 package proc
 
 import (
@@ -21,7 +21,7 @@ type Process struct {
 	// so it is only ever compared, never parsed.
 	Started string
 	// Name is the executable's name as the operating system reports it, which may be truncated
-	// (Linux keeps 15 bytes, macOS 16).
+	// (Linux keeps 15 bytes, macOS 16). Lookup leaves it empty on Windows.
 	Name string
 }
 
@@ -31,6 +31,9 @@ type entry struct {
 	process   Process
 	parentPID int
 	order     int64
+	// state is the state letter /proc reports on Linux (`Z` for a zombie); empty on other
+	// systems, whose readers do not report it.
+	state string
 }
 
 // reader reads the process with the given PID; it fails when that process is gone or
@@ -59,6 +62,20 @@ func Ancestry() []Process {
 		return nil
 	}
 	return walk(os.Getpid(), read)
+}
+
+// Lookup returns the process with the given PID, with the same Started stamp Ancestry gives it,
+// so a caller can tell the process it recorded from a later one that reused its PID. It reads
+// that one process, never a table of every process. It returns false when pid is 0 or below,
+// when the process is gone, a zombie (exited but not yet waited for) or unreadable, and on any
+// system other than Linux, macOS and Windows. Name is empty on Windows, where one process is
+// read without the snapshot that names it.
+func Lookup(pid int) (Process, bool) {
+	if pid <= 0 {
+		// Checked before any read: macOS answers PID 0 with kernel_task.
+		return Process{}, false
+	}
+	return lookup(pid)
 }
 
 // walk returns the ancestors of the process with the given PID, read with read, under the
