@@ -1,0 +1,12 @@
+// Package websrv is capcom's web layer: a hand-written HTTP/1.1 and websocket server for a
+// loopback browser page or a CLI peer, one request per connection, knowing nothing of what it
+// serves. Its callers hand it routes; the terminal UI on the web (internal/uiweb) and the agent
+// board are two such callers.
+//
+// Layering: websrv imports only internal/proc, internal/nodefile and the standard library, and
+// never net/http, so the capcom binary stays free of it. It never imports internal/ui,
+// internal/uiweb or the board's package: they import websrv, not the other way round.
+//
+// The request parser and the response writer (http.go) are pure functions over a bufio.Reader
+// and an io.Writer, bounded by named limits.
+package websrv
