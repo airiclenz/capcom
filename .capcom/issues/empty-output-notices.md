@@ -4,6 +4,7 @@ status: open
 type: bug
 priority: 2
 labels: [agent-ergonomics]
+plan: 2026-12-18 - 00 - empty-output-notices-plan
 created: 2026-12-18T08:14:29Z
 ---
 
