@@ -16,6 +16,9 @@ import (
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/lock"
 	"github.com/airiclenz/capcom/internal/proc"
+	"github.com/airiclenz/capcom/internal/store"
+	"github.com/airiclenz/capcom/internal/uiweb"
+	"github.com/airiclenz/capcom/internal/websrv"
 )
 
 const kindPrime = "prime"
@@ -50,6 +53,9 @@ const (
 	worktreeLockOwn = "this worktree: held by this session (%s)"
 )
 
+// webUILine is the Briefing's line on the web UI live for this worktree, its URL in place of %s.
+const webUILine = "web ui: %s\n"
+
 // agentsBlockMissingLine is the Briefing's line on a block file (agents.file) that holds no
 // Managed block, the file's name in place of %s.
 const agentsBlockMissingLine = "agent guide: no capcom block in %s; run capcom agents so every agent " +
@@ -69,6 +75,7 @@ type primeData struct {
 	Doing          []issueData     `json:"doing,omitzero"`
 	Locks          []lockData      `json:"locks,omitzero"`
 	Worktree       *primeWorktree  `json:"worktree,omitempty"`
+	WebUI          string          `json:"web_ui,omitempty"`
 	BrokenRefs     []check.Problem `json:"broken_refs,omitzero"`
 	UnsharedRefs   []check.Problem `json:"unshared_refs,omitzero"`
 	CheckProblems  *int            `json:"check_problems,omitempty"`
@@ -96,6 +103,7 @@ const (
 		"in every worktree; changes to Issues on other branches that are not merged yet; Note refs " +
 		"that no longer resolve, and those a clone lacks; and the number of problems capcom check " +
 		"finds.\n\n" +
+		"While capcom ui --web serves this worktree, a line after the Tree locks names its URL.\n\n" +
 		"It never fails: a part that cannot be read becomes a warning line, and the command exits " +
 		"0.\n\n" +
 		"init --claude-hooks and init --codex-hooks run it at session start and before compaction; " +
@@ -109,7 +117,7 @@ const (
 
 // newPrimeCommand prints the Briefing an agent session starts with: Ready work split planned and
 // unplanned, the issues in progress, every worktree's Tree lock, issue changes on other branches,
-// broken and unshared Note refs and the count of check problems. It never fails: a source that cannot be read
+// broken and unshared Note refs, the count of check problems and the URL of a live web UI. It never fails: a source that cannot be read
 // becomes one warning line, and the command exits 0. With --additional-context it prints the
 // text as a GitHub Copilot sessionStart hook's JSON (writeAdditionalContext); combined with
 // --json that is a usage error.
@@ -170,13 +178,24 @@ func primeResult(ancestry func() []proc.Process) output.Result {
 		failure := briefing.Failure{Section: briefing.SectionStore, Err: err}
 		return renderBriefing(briefing.Briefing{Failures: []briefing.Failure{failure}}, now, ancestry)
 	}
-	return renderBriefing(briefing.Compose(cwd, now), now, ancestry)
+	return renderBriefing(briefing.Compose(cwd, now, briefing.WithWebUI(readWebUI)), now, ancestry)
+}
+
+// readWebUI returns the URL of the web UI live for the worktree s belongs to, the empty string when
+// none is; reading its server record removes a stale one.
+func readWebUI(s *store.Store) (string, error) {
+	instance, isLive, err := websrv.Live(uiweb.RecordPath(s))
+	if err != nil || !isLive {
+		return "", err
+	}
+	return instance.URL(), nil
 }
 
 // renderBriefing renders composed as prime's result, with lock ages measured back from now and the
 // holder process of this worktree's lock told apart through ancestry, the caller's. A section
 // composed left out is left out of the text and the data, and each failure is one warning. A block
-// file without the Managed block adds the agent guide line after the health lines.
+// file without the Managed block adds the agent guide line after the health lines. A live web UI
+// adds its line right after the lock lines, or in their place when the lock section is left out.
 func renderBriefing(
 	composed briefing.Briefing, now time.Time, ancestry func() []proc.Process,
 ) (result output.Result) {
@@ -200,6 +219,10 @@ func renderBriefing(
 	}
 	if overview := composed.LockOverview; overview != nil {
 		data.Locks, data.Worktree = addLocks(&text, *overview, composed.HasDoingStatus, now, ancestry)
+	}
+	if url := composed.WebUI; url != "" {
+		data.WebUI = url
+		fmt.Fprintf(&text, webUILine, flatten(url))
 	}
 	if health := composed.Health; health != nil {
 		data.BrokenRefs = append([]check.Problem{}, health.BrokenRefs...)

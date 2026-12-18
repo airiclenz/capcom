@@ -561,3 +561,73 @@ func TestCompose_TangledMarkers_LeaveTheBlockFileOutWithoutAFailure(t *testing.T
 		t.Errorf("Health = %+v, want the broken ref and the tangled markers counted", got.Health)
 	}
 }
+
+func TestCompose_WebUIReader_SetsTheURL(t *testing.T) {
+	root := newBriefingRepo(t, briefingStore())
+	const url = "http://127.0.0.1:43210/?t=secret-token"
+	var gotStore *store.Store
+
+	got := Compose(root, time.Now(), WithWebUI(func(s *store.Store) (string, error) {
+		gotStore = s
+		return url, nil
+	}))
+
+	if got.WebUI != url || len(got.Failures) != 0 || got.Work == nil {
+		t.Errorf("Compose = %+v; want WebUI %q, every section and no failure", got, url)
+	}
+	if gotStore == nil {
+		t.Errorf("reader got no store, want the one Compose opened at %s", root)
+	}
+}
+
+func TestCompose_StaleWebUIRecord_SetsNothing(t *testing.T) {
+	root := newBriefingRepo(t, briefingStore())
+
+	got := Compose(root, time.Now(), WithWebUI(func(*store.Store) (string, error) { return "", nil }))
+
+	if got.WebUI != "" || len(got.Failures) != 0 {
+		t.Errorf("Compose = %+v; want no WebUI and no failure", got)
+	}
+}
+
+func TestCompose_WithoutWebUIReader_SetsNothing(t *testing.T) {
+	root := newBriefingRepo(t, briefingStore())
+
+	got := Compose(root, time.Now())
+
+	if got.WebUI != "" || len(got.Failures) != 0 {
+		t.Errorf("Compose = %+v; want no WebUI and no failure", got)
+	}
+}
+
+func TestCompose_WebUIReaderFails_IsOneFailureLastInSourceOrder(t *testing.T) {
+	originalCheck := runCheck
+	t.Cleanup(func() { runCheck = originalCheck })
+	runCheck = func(*store.Store) ([]check.Problem, error) { return nil, errors.New("check exploded") }
+	root := newBriefingRepo(t, briefingStore())
+	readErr := errors.New("read /x/ui-web.json: is a directory")
+
+	got := Compose(root, time.Now(), WithWebUI(func(*store.Store) (string, error) { return "", readErr }))
+
+	want := []Section{SectionCheck, SectionWebUI}
+	if sections := failedSections(got.Failures); !slices.Equal(sections, want) {
+		t.Fatalf("failed sections = %v (failures %v), want %v", sections, got.Failures, want)
+	}
+	if got.Failures[1].Err != readErr || got.WebUI != "" || got.Work == nil || got.LockOverview == nil {
+		t.Errorf("Compose = %+v; want the reader's error, no WebUI and the other sections kept", got)
+	}
+}
+
+func TestCompose_WithoutStore_NeverRunsTheWebUIReader(t *testing.T) {
+	root := newBriefingRepo(t, nil)
+	isRun := false
+
+	got := Compose(root, time.Now(), WithWebUI(func(*store.Store) (string, error) {
+		isRun = true
+		return "http://127.0.0.1:1/?t=t", nil
+	}))
+
+	if isRun || got.WebUI != "" {
+		t.Errorf("reader run %v, WebUI %q; want the reader skipped on a store failure", isRun, got.WebUI)
+	}
+}

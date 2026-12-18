@@ -13,6 +13,8 @@ Print the session Briefing: ready work, locks, other branches and store health
 
 Print the Briefing an agent session starts with: the Ready Issues, split into those with a plan and those without, each list capped at 15; the Issues in progress; the Tree locks held in every worktree; changes to Issues on other branches that are not merged yet; Note refs that no longer resolve, and those a clone lacks; and the number of problems capcom check finds.
 
+While capcom ui --web serves this worktree, a line after the Tree locks names its URL.
+
 It never fails: a part that cannot be read becomes a warning line, and the command exits 0.
 
 init --claude-hooks and init --codex-hooks run it at session start and before compaction; init --apogee-hooks runs it at session start and after compaction.

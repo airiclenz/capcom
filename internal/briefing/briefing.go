@@ -40,6 +40,7 @@ const (
 	SectionLocks     Section = "locks"
 	SectionCheck     Section = "check"
 	SectionElsewhere Section = "elsewhere"
+	SectionWebUI     Section = "web ui"
 	// SectionInternal is a defect in Compose itself, recovered from a panic.
 	SectionInternal Section = "prime"
 )
@@ -71,9 +72,12 @@ type Briefing struct {
 	// holds the block, current or stale, when it links outside the working tree, and when it could
 	// not be read or its markers cannot be told apart, which capcom check reports.
 	AgentsFileWithoutBlock string
+	// WebUI is the URL of the web UI live for this worktree, as the WithWebUI reader returned it:
+	// the empty string when none is live, when the reader failed and when Compose was given none.
+	WebUI string
 	// Failures are in the order Compose reads the sources: store, index, ready, doing, locks (one
 	// per invalid or unreadable lock record when the rest were listed), check, then one per
-	// Elsewhere scan warning, worded as the scan wrote it.
+	// Elsewhere scan warning, worded as the scan wrote it, then web ui.
 	Failures []Failure
 }
 
@@ -98,8 +102,26 @@ type Health struct {
 	ProblemCount int
 }
 
+// WebUIReader reads the URL of the web UI live for the worktree s belongs to: the empty string
+// when none is live.
+type WebUIReader func(s *store.Store) (url string, err error)
+
+// Option adds an optional source to Compose.
+type Option func(*composeOptions)
+
+// composeOptions is the optional sources Compose reads.
+type composeOptions struct {
+	readWebUI WebUIReader
+}
+
+// WithWebUI makes Compose read Briefing.WebUI through read, as its last source, once the store is
+// open. The caller supplies the reader, so briefing needs nothing of the web UI.
+func WithWebUI(read WebUIReader) Option {
+	return func(options *composeOptions) { options.readWebUI = read }
+}
+
 // Compose reads the Briefing of the store cwd belongs to, with lock ages and the Elsewhere window
-// measured back from now. It never fails: a source that cannot be read leaves its section out and
+// measured back from now, and the optional sources opts add. It never fails: a source that cannot be read leaves its section out and
 // becomes one Failure, and a store that cannot be opened leaves every section out. Even a defect
 // becomes a Failure of SectionInternal, so a Briefing never costs a session its start.
 //
@@ -107,7 +129,7 @@ type Health struct {
 // are joined in source order, so the Briefing is the one a sequential read would compose. A
 // source that panics leaves every section out: the Failures are those of the sources before it and
 // its own, then the one of SectionInternal.
-func Compose(cwd string, now time.Time) (composed Briefing) {
+func Compose(cwd string, now time.Time, opts ...Option) (composed Briefing) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			composed = internalFailure(composed.Failures, recovered)
@@ -120,13 +142,21 @@ func Compose(cwd string, now time.Time) (composed Briefing) {
 		return composed
 	}
 	_, composed.HasDoingStatus = s.Config.DefaultStatus(config.CategoryDoing)
-	parts := readSources(
+	var options composeOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
+	sources := []func(part *Briefing){
 		func(part *Briefing) { part.readWork(s) },
 		func(part *Briefing) { part.readLocks(s) },
 		func(part *Briefing) { part.readHealth(s) },
 		func(part *Briefing) { part.scanElsewhere(s, now) },
 		func(part *Briefing) { part.readAgentsBlock(s) },
-	)
+	}
+	if options.readWebUI != nil {
+		sources = append(sources, func(part *Briefing) { part.readWebUI(s, options.readWebUI) })
+	}
+	parts := readSources(sources...)
 	for _, part := range parts {
 		composed.Failures = append(composed.Failures, part.Failures...)
 		if part.recovered != nil {
@@ -178,6 +208,19 @@ func (b *Briefing) absorb(part Briefing) {
 	if part.AgentsFileWithoutBlock != "" {
 		b.AgentsFileWithoutBlock = part.AgentsFileWithoutBlock
 	}
+	if part.WebUI != "" {
+		b.WebUI = part.WebUI
+	}
+}
+
+// readWebUI sets WebUI through read; a read that fails is one Failure of SectionWebUI.
+func (b *Briefing) readWebUI(s *store.Store, read WebUIReader) {
+	url, err := read(s)
+	if err != nil {
+		b.fail(SectionWebUI, err)
+		return
+	}
+	b.WebUI = url
 }
 
 // internalFailure returns the Briefing of a defect recovered as recovered: every section left

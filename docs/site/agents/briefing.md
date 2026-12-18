@@ -1,6 +1,6 @@
 ---
 title: "The session briefing"
-description: "What capcom prime prints at the start of an agent session (Ready work, Issues in progress, Tree locks, broken and unshared Note refs, store health, a missing capcom block as agents_block, Elsewhere) and when to run it."
+description: "What capcom prime prints at the start of an agent session (Ready work, Issues in progress, Tree locks, a live web UI as web_ui, broken and unshared Note refs, store health, a missing capcom block as agents_block, Elsewhere) and when to run it."
 sidebar: { order: 2 }
 ---
 
@@ -21,6 +21,7 @@ doing: 1
 locks: 1
   _main: held by claude@devbox for 0m, heartbeat 0m ago: implementing the login rework
 this worktree: held; if it is yours, run the same capcom lock acquire --purpose <text> or capcom start <id> again to resume it (or pass --token <token>), otherwise ask the user before editing it
+web ui: http://127.0.0.1:43210/?t=3f9c1e7a52b8d604
 broken Note refs: 0
 check: no problems
 elsewhere: rate-limit: active on rate-limit-work (unmerged)
@@ -66,6 +67,11 @@ Section by section:
   `warning: locks: <record path>: …` line, and the other locks are still listed. The section and
   its `this worktree:` line are left out only when the locks directory cannot be listed; the
   warning then names it.
+- **`web ui`**: printed only while [`capcom ui --web`](../reference/cli/capcom_ui.md) serves this
+  worktree: `web ui: <url>`, the URL to open, its token included, right after the `this worktree:`
+  line, or in that line's place when the lock section is left out. A server record whose process
+  is gone prints no line and is removed; a record that cannot be read is one `warning: web ui: …`
+  line naming it.
 - **`broken Note refs`**: the [Refs](../concepts/knowledge.md#ref-and-suspect-notes) of Notes that
   no longer resolve, each as `path:line: ref "<ref>": <why>`. Those Notes are suspect: read them
   with care, and fix them when the work touches them.
@@ -118,6 +124,7 @@ with kind `prime`. Its `data` holds:
 | `doing` | the Issues in the `doing` category |
 | `locks` | one object per held lock: `lock`, `worktree`, `holder`, `purpose`, `host`, `user`, `branch`, `since`, `heartbeat`, `stale`; then one per orphaned record, `lock` `free` with `"orphaned": true` |
 | `worktree` | this worktree's Tree lock: `{"key": ..., "state": ..., "advice": ...}`, its key, its state (`free`, `held`, `stale`, `invalid` or `unreadable`) and `advice`, the `this worktree:` line of the text; left out when the lock section failed |
+| `web_ui` | the URL of the web UI live for this worktree, the `web ui:` line of the text; left out when none is live |
 | `broken_refs` | the Note Refs that do not resolve |
 | `unshared_refs` | the Note Refs a clone lacks, in the shape of `broken_refs`; left out when there are none |
 | `check_problems` | the number of problems `capcom check` finds |

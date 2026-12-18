@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/capcom/internal/briefing"
+	"github.com/airiclenz/capcom/internal/lock"
 	"github.com/airiclenz/capcom/internal/proc"
 )
 
@@ -555,6 +557,108 @@ func TestPrime_WithoutLockOverview_LeavesTheWorktreeOut(t *testing.T) {
 	data, isPrimeData := result.Data.(primeData)
 	if !isPrimeData || data.Worktree != nil {
 		t.Errorf("data = %#v, want primeData without a worktree", result.Data)
+	}
+}
+
+// primeWebURL is the URL of the web UI the prime tests' server record names.
+const primeWebURL = "http://127.0.0.1:43210/?t=secret-token"
+
+// A Briefing with a live web UI names it right after the worktree's line, and in that line's place
+// when the lock section is left out.
+func TestPrime_RenderWebUI_FollowsTheWorktreeLineOrTakesItsPlace(t *testing.T) {
+	noAncestry := func() []proc.Process { return nil }
+	overview := &lock.Overview{Key: lock.MainWorktreeKey, State: lock.StateFree}
+	cases := []struct {
+		name     string
+		overview *lock.Overview
+		wantText string
+	}{
+		{"after the worktree line", overview, "locks: 0\n" + worktreeLockFree + "\nweb ui: " + primeWebURL + "\n"},
+		{"without a lock overview", nil, "web ui: " + primeWebURL + "\n"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			composed := briefing.Briefing{LockOverview: testCase.overview, WebUI: primeWebURL}
+
+			result := renderBriefing(composed, time.Now(), noAncestry)
+
+			data, isPrimeData := result.Data.(primeData)
+			if result.Text != testCase.wantText || !isPrimeData || data.WebUI != primeWebURL {
+				t.Errorf("text %q, data %#v; want text %q and web_ui %q",
+					result.Text, result.Data, testCase.wantText, primeWebURL)
+			}
+		})
+	}
+}
+
+// writeWebRecord writes the web UI's server record of the store at root with pid and started, and
+// returns its path.
+func writeWebRecord(t *testing.T, root string, pid int, started string) string {
+	t.Helper()
+	path := filepath.Join(root, ".git", "capcom", "ui-web.json")
+	content := fmt.Sprintf(`{"pid":%d,"started":%q,"addr":"127.0.0.1:43210","token":"secret-token"}`, pid, started)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	return path
+}
+
+func TestPrime_LiveWebUI_NamesItAfterTheWorktreeLineAndInJSON(t *testing.T) {
+	self, isFound := proc.Lookup(os.Getpid())
+	if !isFound {
+		t.Skip("proc.Lookup cannot read processes on " + runtime.GOOS)
+	}
+	root := newPrimeStore(t)
+	writeWebRecord(t, root, self.PID, self.Started)
+
+	stdout, stderr, exitCode := runCLI(t, root, "prime")
+	envelope := decodeEnvelope(t, mustRun(t, root, "prime", "--json"))
+
+	wantLines := worktreeLockFreeWithStart + "\nweb ui: " + primeWebURL + "\n"
+	if exitCode != ExitOK || stderr != "" || !strings.Contains(stdout, "\n"+wantLines) {
+		t.Errorf("prime = %d, stderr %q, stdout:\n%s\nwant the web ui line after the worktree line",
+			exitCode, stderr, stdout)
+	}
+	if data, _ := envelope["data"].(map[string]any); data["web_ui"] != primeWebURL {
+		t.Errorf("data = %v, want web_ui %q", data, primeWebURL)
+	}
+}
+
+// A record whose PID no process can hold is stale on every platform.
+func TestPrime_StaleWebUIRecord_LeavesItOutAndRemovesTheRecord(t *testing.T) {
+	root := newPrimeStore(t)
+	path := writeWebRecord(t, root, math.MaxInt32, "gone")
+
+	stdout, stderr, exitCode := runCLI(t, root, "prime", "--json")
+
+	data, _ := decodeEnvelope(t, stdout)["data"].(map[string]any)
+	if _, isPresent := data["web_ui"]; exitCode != ExitOK || stderr != "" || isPresent {
+		t.Errorf("prime --json = %d, stderr %q, data %v; want 0 and no web_ui", exitCode, stderr, data)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("Stat(%s) = %v, want the stale record removed", path, err)
+	}
+	if text, _, _ := runCLI(t, root, "prime"); strings.Contains(text, "web ui:") {
+		t.Errorf("stdout:\n%s\nwant no web ui line", text)
+	}
+}
+
+func TestPrime_DirectoryAtTheWebUIRecord_ExitsZeroWithOneWarning(t *testing.T) {
+	root := newPrimeStore(t)
+	path := filepath.Join(root, ".git", "capcom", "ui-web.json")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+
+	stdout, stderr, exitCode := runCLI(t, root, "prime")
+
+	warning := regexp.MustCompile(`(?m)^warning: web ui: [^\n]*ui-web\.json`)
+	if exitCode != ExitOK || stderr != "" || len(warning.FindAllString(stdout, -1)) != 1 ||
+		strings.Count(stdout, "warning: ") != 1 {
+		t.Errorf("prime = %d, stderr %q, stdout:\n%s\nwant 0 and one warning naming %s", exitCode, stderr, stdout, path)
 	}
 }
 
