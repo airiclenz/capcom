@@ -50,6 +50,9 @@ func clipboardWriter(worktreeRoot string) clipboard.Writer {
 // can. The native and tmux writes are best-effort fallbacks for a terminal that drops the escape
 // and for tmux, which drops it on its default set-clipboard external. Any of the three may land
 // where the others did not, so the notice shows whatever the fallbacks return.
+//
+// With the host clipboard off, as in a web session whose host is not the user's machine, the copy
+// goes out over OSC 52 alone: the native and tmux writes are left out.
 func (m model) copyText(text string) (model, tea.Cmd) {
 	count := utf8.RuneCountInString(text)
 	noun := copiedNounOther
@@ -60,6 +63,9 @@ func (m model) copyText(text string) (model, tea.Cmd) {
 	m.flashGen++
 	gen := m.flashGen
 	clearFlash := m.flashTick(flashDuration, func(time.Time) tea.Msg { return flashClearMsg{gen: gen} })
+	if m.isHostClipboardOff {
+		return m, tea.Batch(m.setClipboard(text), clearFlash)
+	}
 	return m, tea.Batch(
 		m.setClipboard(text),
 		bestEffortWrite(m.writeNative, text),

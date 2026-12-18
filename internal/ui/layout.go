@@ -293,7 +293,7 @@ func (m model) body() []string {
 	height := m.bodyHeight()
 	switch {
 	case m.isHelpOpen:
-		return paneRows(helpLines, 0, height, m.width)
+		return paneRows(m.helpRows(), 0, height, m.width)
 	case m.isSinglePane() && (m.isDetailOpen || m.picker.isOpen):
 		lines, offset := m.detailRows()
 		m.traceDrawn(lines, offset, height)

@@ -47,8 +47,9 @@ var closedInertKeys = []string{keyClaim, keyClose, keyStatus, keyLog}
 // from the sidebar clears the open tab's filter. On the Ready and Issues
 // tabs a claims the shown issue, s opens the status picker over it, c and R ask for a reason and
 // close or reopen it, and L asks for a line and appends it to its Log; on the Closed tab R does
-// the same and a, s, c and L do nothing. On every tab e opens the
-// selected issue or Note file in the editor, and < and > move the divider on screen: in the split
+// the same and a, s, c and L do nothing; a read-only session refuses each of these writes with a
+// notice (shownWrite). On every tab e opens the selected issue or Note file in the editor, unless
+// the session has the editor off (startEdit), and < and > move the divider on screen: in the split
 // layout they narrow and widen the sidebar, in the stacked layout they shorten and lengthen it,
 // and either saves the new position to the state file. On a terminal that fits both the split and
 // the stacked layout v switches to the one not on screen and saves the layout choice.

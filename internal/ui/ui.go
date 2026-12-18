@@ -90,6 +90,12 @@ func ParseTab(name string) (Tab, error) {
 // stops reading it when the program ends or the channel is closed. ColorProfile forces the colours
 // drawn; zero, the colour profile is detected from Out and the environment. Environment is the
 // terminal's environment, as `KEY=value` lines; nil, the process environment is used.
+//
+// Three more fence a session in, as a web session needs; all false, the session is a terminal
+// session as before. IsReadOnly refuses every write on an issue (claim, status, close, reopen,
+// log) with readOnlyText, and the help screen leaves those keys out. IsEditorOff refuses e with
+// editorOffText, and the help screen leaves e out. IsHostClipboardOff makes a copy write neither
+// the host's native clipboard nor tmux's paste buffer; OSC 52 still goes out to the terminal.
 type Options struct {
 	Store          *store.Store
 	Index          *index.Index
@@ -111,6 +117,10 @@ type Options struct {
 	Resizes        <-chan Size
 	ColorProfile   colorprofile.Profile
 	Environment    []string
+
+	IsReadOnly         bool
+	IsEditorOff        bool
+	IsHostClipboardOff bool
 }
 
 // Size is a terminal's size in columns and rows.

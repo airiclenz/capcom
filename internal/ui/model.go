@@ -79,6 +79,12 @@ type model struct {
 	writeTmux    func(text string) error
 	flashTick    tickFunc
 	saveTick     tickFunc
+	// isReadOnly refuses every write on an issue, isEditorOff refuses e, and isHostClipboardOff
+	// keeps a copy off the native clipboard and tmux: Options.IsReadOnly, IsEditorOff and
+	// IsHostClipboardOff.
+	isReadOnly         bool
+	isEditorOff        bool
+	isHostClipboardOff bool
 	// isPollingStopped reports polling ended for good, once another capcom version rebuilt the
 	// index.
 	isPollingStopped bool
@@ -259,6 +265,9 @@ func newModel(options Options) model {
 		flashTick:           tea.Tick,
 		saveTick:            tea.Tick,
 		detailTick:          tea.Tick,
+		isReadOnly:          options.IsReadOnly,
+		isEditorOff:         options.IsEditorOff,
+		isHostClipboardOff:  options.IsHostClipboardOff,
 	}
 	m.theme = m.themeOf()
 	m.markdownTheme = m.theme.markdown

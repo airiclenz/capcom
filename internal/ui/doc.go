@@ -21,7 +21,8 @@
 //   - `editor.go` — e: opening the selected issue or Note file in the editor and checking it after
 //   - `entrylist.go` — entryList: a flat tab's issue list, its filter, kept selection and moves
 //   - `filter.go` — the / filter over a tab's sidebar: parsing, matching and the filtered trees
-//   - `help.go` — helpLines: the help screen ? opens, the full key map
+//   - `help.go` — helpLines: the help screen ? opens, the full key map, and helpRows: the rows a
+//     session without writes or the editor shows
 //   - `issues.go` — the Issues tab: loading the issues and painting their tree
 //   - `keys.go` — handleKey: the key map, tab switching and detail scrolling
 //   - `knowledge.go` — the Knowledge tab: loading the Notes and painting their tree

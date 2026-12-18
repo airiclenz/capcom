@@ -29,6 +29,8 @@ const (
 const (
 	// noEditorText refuses e while neither $VISUAL nor $EDITOR names an editor.
 	noEditorText = "editor: set $VISUAL or $EDITOR to edit files"
+	// editorOffText refuses e in a session with the editor off, as a web session is.
+	editorOffText = "the editor is not available in a web session"
 	// editorFailurePrefix opens the notice of an editor that could not start or failed.
 	editorFailurePrefix = "editor: "
 	// checkFailurePrefix opens the notice of a check after an edit that could not read the store.
@@ -90,9 +92,14 @@ func execEditor(argv []string, done tea.ExecCallback) tea.Cmd {
 }
 
 // startEdit opens the file of the issue or Note the open tab's sidebar selects in the editor
-// $VISUAL, else $EDITOR, names. It does nothing with nothing selected, and shows noEditorText
-// when neither names one.
+// $VISUAL, else $EDITOR, names. In a session with the editor off it shows editorOffText and
+// starts nothing. Otherwise it does nothing with nothing selected, and shows noEditorText when
+// neither names one.
 func (m model) startEdit() (model, tea.Cmd) {
+	if m.isEditorOff {
+		m.writeNotice = editorOffText
+		return m, nil
+	}
 	path, isSelected := m.selectedPath()
 	if !isSelected {
 		return m, nil

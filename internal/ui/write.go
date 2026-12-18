@@ -78,7 +78,13 @@ const (
 	// reloadAfterFormat adds, to the notice of a conflict, the read of the issue again that
 	// failed.
 	reloadAfterFormat = "%s (reload: %s)"
+	// readOnlyText refuses a write in a read-only session, naming how to start one that writes.
+	readOnlyText = "read-only: restart capcom ui --web with --allow-writes to change Issues"
 )
+
+// errReadOnly is what pendingWrite.land returns for a write built in a read-only session: a second
+// refusal behind shownWrite's, so no path around the keys lands a write.
+var errReadOnly = errors.New(readOnlyText)
 
 // writeAction is one write the UI makes on an issue: its name in the conflict prompt, and run,
 // which makes it through writer, on the store whose config is cfg, on the issue id names with
@@ -179,7 +185,8 @@ func logAction(text string) writeAction {
 
 // pendingWrite is one write on its way: the action, the issue's id, the ETag of the version on
 // screen it sends as if-match, that version itself and its parent's id, which a conflict compares
-// the file on disk with, and whether the user already said to write despite the Tree lock.
+// the file on disk with, whether the user already said to write despite the Tree lock, and whether
+// the session that built it is read-only, which land refuses.
 type pendingWrite struct {
 	action          writeAction
 	id              string
@@ -187,6 +194,7 @@ type pendingWrite struct {
 	shown           issue.Issue
 	shownParentID   string
 	isLockConfirmed bool
+	isReadOnly      bool
 }
 
 // writtenMsg carries what one run of a pending write did: the question the Tree lock asks before
@@ -224,13 +232,18 @@ func runWrite(s *session, write pendingWrite) tea.Cmd {
 	}
 }
 
-// land runs the write once, the caller holding the session's mutex. Unless the user already said
+// land runs the write once, the caller holding the session's mutex. A write built in a read-only
+// session is refused with errReadOnly before anything is read. Unless the user already said
 // to write anyway, it first reads this worktree's Tree lock: while another session holds it, live
 // or stale, or when its record cannot be read, it returns the question to ask and writes nothing.
 // Otherwise it makes the write through ops and, when it landed or conflicted, refreshes the index;
 // a conflict then reads the issue again.
 func (w pendingWrite) land(opened *store.Store, issueIndex *index.Index) writtenMsg {
 	msg := writtenMsg{write: w}
+	if w.isReadOnly {
+		msg.err = errReadOnly
+		return msg
+	}
 	if !w.isLockConfirmed {
 		msg.question = lockQuestion(lock.ForWorktree(opened).Read())
 		if msg.question != "" {
@@ -336,9 +349,14 @@ func (m model) startWrite(action writeAction) (model, tea.Cmd) {
 }
 
 // shownWrite returns the write of action on the issue the detail pane shows, and false when there
-// is none to make: on the Knowledge tab, before the selected issue has been read, and, with the
-// notice to show, for an issue whose file does not parse.
+// is none to make: in a read-only session first, on every tab, with readOnlyText to show; on the
+// Knowledge tab; before the selected issue has been read; and, with the notice to show, for an
+// issue whose file does not parse. The write carries the session's read-only flag, so land
+// refuses it again.
 func (m model) shownWrite(action writeAction) (pendingWrite, string, bool) {
+	if m.isReadOnly {
+		return pendingWrite{}, readOnlyText, false
+	}
 	if m.tab == TabKnowledge {
 		return pendingWrite{}, "", false
 	}
@@ -355,6 +373,7 @@ func (m model) shownWrite(action writeAction) (pendingWrite, string, bool) {
 		etag:          m.issue.etag,
 		shown:         m.issue.node,
 		shownParentID: m.issue.parentID,
+		isReadOnly:    m.isReadOnly,
 	}
 	return write, "", true
 }
