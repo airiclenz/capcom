@@ -9,6 +9,7 @@ import (
 	"github.com/airiclenz/capcom"
 	"github.com/airiclenz/capcom/internal/cli/output"
 	"github.com/airiclenz/capcom/internal/ui"
+	"github.com/airiclenz/capcom/internal/uiweb"
 )
 
 // uiMaxArgs is the most arguments capcom ui takes: a tab, then an id.
@@ -36,26 +37,45 @@ const (
 		"and per change of the detail pane it draws, each a UTC time, an event and key=value " +
 		"fields; a path it cannot open fails it before the screen opens.\n\n" +
 		"q or ctrl+c quits.\n\n" +
-		"--json does not apply and is refused."
+		"With --" + flagWeb + " it serves the UI to a browser instead, in the foreground, and needs no " +
+		"terminal. It listens on 127.0.0.1 on a free port and prints two lines: the URL to open, " +
+		"which carries the server's token, and the ssh -L form that reaches it from another machine.\n\n" +
+		"Its record, the token included, is <git-dir>/capcom/ui-web.json (mode 0600), one live server " +
+		"per worktree: while one runs, capcom ui --web prints its URL and exits 0, and warns that its " +
+		"settings stand when given --" + flagIdle + " or --" + flagAllowWrites + ".\n\n" +
+		"A tab and an id open every new browser session there. At most 4 browser sessions run at " +
+		"once, each read-only unless --" + flagAllowWrites + " is given; none runs $EDITOR or writes " +
+		"the host clipboard. " + traceVariable + " applies to the terminal UI only.\n\n" +
+		"It stops after --" + flagIdle + " (30m by default, at least 1m) with no browser connected or " +
+		"loading, when the process that started it is gone, and on an interrupt, each time exiting 0 " +
+		"with one line on stderr saying why.\n\n" +
+		"--json applies only with --" + flagWeb + ": it prints one envelope once the server is up, kind " +
+		webUIKind + ", its data the url, port, pid and reused, true when the server was already running."
 	uiExample = "  capcom ui                           # the last tab and selection in this worktree\n" +
 		"  capcom ui issues                    # the Issues tab\n" +
 		"  capcom ui issues login-timeout-race # the Issues tab with that Issue selected\n" +
 		"  capcom ui knowledge store-layout    # the Knowledge tab with that Note selected\n" +
-		"  capcom ui closed login-timeout-race # the Closed tab with that closed Issue selected"
+		"  capcom ui closed login-timeout-race # the Closed tab with that closed Issue selected\n" +
+		"  capcom ui --web                     # serve it to a browser, read-only\n" +
+		"  capcom ui --web issues --allow-writes # every browser session on the Issues tab, writes allowed"
 )
 
-// newUICommand runs the terminal UI on the store and index prepare opened. The arguments and
-// --json are checked in the Args validator, so a malformed invocation fails before the index is
-// refreshed.
+// newUICommand runs the terminal UI on the store and index prepare opened, or with --web serves it
+// to a browser (runWebUI). The arguments, the web flags and --json are checked in the Args
+// validator, so a malformed invocation fails before the index is refreshed.
 func (a *app) newUICommand() *cobra.Command {
-	return &cobra.Command{
+	var web webFlags
+	cmd := &cobra.Command{
 		Use:     "ui [issues|ready|knowledge|closed] [id]",
 		Short:   "Open the terminal UI",
 		Long:    uiLong,
 		Example: uiExample,
 		Args: func(cmd *cobra.Command, args []string) error {
-			if a.isJSON {
-				return output.UsageErrorf("%s does not support --%s", cmd.CommandPath(), flagJSON)
+			if err := web.validate(cmd); err != nil {
+				return err
+			}
+			if a.isJSON && !web.isWeb {
+				return output.UsageErrorf("%s does not support --%s without --%s", cmd.CommandPath(), flagJSON, flagWeb)
 			}
 			_, _, _, err := uiTarget(args)
 			return err
@@ -66,6 +86,15 @@ func (a *app) newUICommand() *cobra.Command {
 			tab, id, isTabGiven, err := uiTarget(args)
 			if err != nil {
 				return err
+			}
+			if web.isWeb {
+				return a.runWebUI(cmd, uiweb.Options{
+					Tab:        tab,
+					ID:         id,
+					IsTabGiven: isTabGiven,
+					NoColor:    os.Getenv(noColorVariable) != "",
+					Version:    capcom.Version(),
+				}, &web)
 			}
 			in, out, err := a.terminal(cmd)
 			if err != nil {
@@ -85,6 +114,8 @@ func (a *app) newUICommand() *cobra.Command {
 			})
 		}),
 	}
+	web.register(cmd)
+	return cmd
 }
 
 // uiTarget reads the tab and the id to select from capcom ui's arguments, and whether a tab was

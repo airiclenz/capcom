@@ -58,7 +58,8 @@
 //   - `show.go` — capcom show and the resolution of an issue argument to its index entry
 //   - `start.go` — capcom start: claims a Ready Issue and this worktree's Tree lock, through internal/ops
 //   - `suggest.go` — the closest flag named for an unknown flag and the closest ids for an unknown id, beside the command suggestions root.go makes
-//   - `ui.go` — capcom ui: checks for a terminal and hands the opened store and index to internal/ui
+//   - `ui.go` — capcom ui: checks for a terminal and hands the opened store and index to internal/ui, or with --web to uiweb.go
+//   - `uiweb.go` — capcom ui --web: its flags, the server it runs through internal/websrv with internal/uiweb's routes, and what it prints
 //   - `update.go` — capcom update: changes an issue's fields or body
 //   - `upgrade.go` — capcom upgrade: raises config.yaml's store format, on request
 package cli

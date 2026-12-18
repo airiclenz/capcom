@@ -23,7 +23,15 @@ With CAPCOM_UI_TRACE set to a path, it appends to that file one line per detail-
 
 q or ctrl+c quits.
 
---json does not apply and is refused.
+With --web it serves the UI to a browser instead, in the foreground, and needs no terminal. It listens on 127.0.0.1 on a free port and prints two lines: the URL to open, which carries the server's token, and the ssh -L form that reaches it from another machine.
+
+Its record, the token included, is <git-dir>/capcom/ui-web.json (mode 0600), one live server per worktree: while one runs, capcom ui --web prints its URL and exits 0, and warns that its settings stand when given --idle or --allow-writes.
+
+A tab and an id open every new browser session there. At most 4 browser sessions run at once, each read-only unless --allow-writes is given; none runs $EDITOR or writes the host clipboard. CAPCOM_UI_TRACE applies to the terminal UI only.
+
+It stops after --idle (30m by default, at least 1m) with no browser connected or loading, when the process that started it is gone, and on an interrupt, each time exiting 0 with one line on stderr saying why.
+
+--json applies only with --web: it prints one envelope once the server is up, kind ui-web, its data the url, port, pid and reused, true when the server was already running.
 
 ```
 capcom ui [issues|ready|knowledge|closed] [id] [flags]
@@ -37,12 +45,17 @@ capcom ui [issues|ready|knowledge|closed] [id] [flags]
   capcom ui issues login-timeout-race # the Issues tab with that Issue selected
   capcom ui knowledge store-layout    # the Knowledge tab with that Note selected
   capcom ui closed login-timeout-race # the Closed tab with that closed Issue selected
+  capcom ui --web                     # serve it to a browser, read-only
+  capcom ui --web issues --allow-writes # every browser session on the Issues tab, writes allowed
 ```
 
 ### Options
 
 ```
-  -h, --help   help for ui
+      --allow-writes    with --web, let browser sessions write to issues
+  -h, --help            help for ui
+      --idle duration   with --web, stop after this long with no browser; at least 1m (default 30m0s)
+      --web             serve the UI to a browser instead of this terminal
 ```
 
 ### Options inherited from parent commands
