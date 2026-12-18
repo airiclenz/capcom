@@ -62,9 +62,15 @@ type deps struct {
 // route (404/405) -> Origin on Session routes (403, AuthCookie only) -> body cap (413) ->
 // handler, or for a Session route the websocket upgrade (426 without one). At most
 // Config.MaxSessions sessions run at once; one more is upgraded and closed at once with 1013.
-// On stop it accepts nothing more, cancels the handlers' ctx, closes each session with 1001,
-// flushes the responses in flight and waits for the session handlers for up to 5 seconds, and
-// removes the record while it is still its own; it then returns Exit{Reason: Stopped}.
+//
+// It stops when ctx is cancelled (Exit{Reason: Stopped}), when Config.Idle passes with no
+// authenticated request or session in flight (Idle), and when Config.Anchor, looked up every 2
+// seconds, is gone or its PID carries another start stamp (AnchorGone). The idle clock starts at
+// Announce, stands still while a request that passed the token guard or a session is in flight
+// and starts afresh when the last one ends; a request refused at or before the token guard never
+// touches it. On any stop it accepts nothing more, cancels the handlers' ctx, closes each session
+// with 1001, flushes the responses in flight and waits for the session handlers for up to 5
+// seconds, and removes the record while it is still its own; it then returns the Exit naming why.
 //
 // When a live server already owns RecordPath, Announce is not called, nothing stays bound, and
 // Serve returns Exit{Reason: AlreadyLive, Instance: <the live one>} with no error. Errors come
@@ -118,14 +124,33 @@ func serve(ctx context.Context, config Config, d deps) (Exit, error) {
 		return exit, err
 	}
 
+	g.work = newInFlight()
+	watch := newLifecycle(config, g.work, d)
 	if config.Announce != nil {
 		config.Announce(instance)
 	}
-	acceptErr := acceptUntilStopped(ctx, listener, g, d)
+	reason, acceptErr := runUntilStopped(ctx, listener, g, watch, d)
 	if err := release(config.RecordPath, token); err != nil {
-		return Exit{Reason: Stopped, Instance: instance}, errors.Join(acceptErr, err)
+		return Exit{Reason: reason, Instance: instance}, errors.Join(acceptErr, err)
 	}
-	return Exit{Reason: Stopped, Instance: instance}, acceptErr
+	return Exit{Reason: reason, Instance: instance}, acceptErr
+}
+
+// runUntilStopped serves listener through g until ctx is cancelled or watch ends the server of
+// its own accord, and returns why it stopped: Stopped, Idle or AnchorGone. Either way the stop
+// runs acceptUntilStopped's sequence. The error is acceptUntilStopped's.
+func runUntilStopped(ctx context.Context, listener net.Listener, g guard, watch *lifecycle, d deps) (Reason, error) {
+	serveCtx, stopServing := context.WithCancel(ctx)
+	defer stopServing()
+	watched := make(chan Reason, 1)
+	go func() {
+		reason := watch.run(serveCtx)
+		stopServing()
+		watched <- reason
+	}()
+	acceptErr := acceptUntilStopped(serveCtx, listener, g, d)
+	stopServing()
+	return <-watched, acceptErr
 }
 
 // claimRecord claims config.RecordPath for instance and returns the guard of the server it
@@ -249,10 +274,16 @@ func serveConnection(ctx, hardStopCtx context.Context, netConn net.Conn, g guard
 
 	reader := bufio.NewReader(netConn)
 	answered, isAnswered := g.answer(ctx, reader)
+	if answered.finish != nil {
+		// Deferred after the close above, so it runs first: the request leaves the count once its
+		// response is flushed, before the connection closes.
+		defer answered.finish()
+	}
 	if !isAnswered {
 		return
 	}
 	if answered.session != nil {
+		countUntilHandlerReturns(&answered)
 		// A session's reads run under its own keepalive deadlines, and a stop closes it with
 		// 1001 rather than cutting its reads short.
 		cutRead()
@@ -267,4 +298,20 @@ func serveConnection(ctx, hardStopCtx context.Context, netConn net.Conn, g guard
 		// or header), so the peer still gets an answer; after a failed write this one fails too.
 		_ = writeResponse(netConn, statusResponse(statusInternalServerError))
 	}
+}
+
+// countUntilHandlerReturns makes answered's session leave the count in flight as soon as its
+// handler returns, rather than after the closing handshake. It wraps a copy of the route, so the
+// guard's own routes stay as they are. Without a finish it changes nothing.
+func countUntilHandlerReturns(answered *reply) {
+	if answered.finish == nil {
+		return
+	}
+	route := *answered.session
+	handle, finish := route.Session, answered.finish
+	route.Session = func(ctx context.Context, conn *Conn) {
+		defer finish()
+		handle(ctx, conn)
+	}
+	answered.session = &route
 }

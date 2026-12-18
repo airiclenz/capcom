@@ -99,25 +99,38 @@ func (l *pipeListener) dial(t *testing.T) net.Conn {
 	return nil
 }
 
-// fakeClock stands in for time.After: a channel it hands out delivers only when the test fires
-// that duration.
+// fakeClock stands in for time.After over a virtual time that starts at 0: a channel it hands
+// out delivers only when the test fires its duration, or advances the time to its deadline.
 type fakeClock struct {
-	mu      sync.Mutex
-	pending map[time.Duration][]chan time.Time
+	mu sync.Mutex
+	// now is the virtual time, moved only by advance.
+	now     time.Duration
+	pending []fakeTimer
+	// armed holds, per duration, the deadline of every channel handed out for it, in order.
+	armed map[time.Duration][]time.Duration
 	// requested receives each duration asked for, without blocking the asker.
 	requested chan time.Duration
 }
 
-// newFakeClock returns a clock with nothing pending.
-func newFakeClock() *fakeClock {
-	return &fakeClock{pending: make(map[time.Duration][]chan time.Time), requested: make(chan time.Duration, 64)}
+// fakeTimer is one channel the clock handed out and has not yet delivered.
+type fakeTimer struct {
+	duration, deadline time.Duration
+	fired              chan time.Time
 }
 
-// after returns a channel that delivers when the test fires duration.
+// newFakeClock returns a clock at time 0 with nothing pending.
+func newFakeClock() *fakeClock {
+	return &fakeClock{armed: make(map[time.Duration][]time.Duration), requested: make(chan time.Duration, 64)}
+}
+
+// after returns a channel that delivers when the test fires duration, or advances the time by
+// duration from now.
 func (c *fakeClock) after(duration time.Duration) <-chan time.Time {
 	fired := make(chan time.Time, 1)
 	c.mu.Lock()
-	c.pending[duration] = append(c.pending[duration], fired)
+	deadline := c.now + duration
+	c.pending = append(c.pending, fakeTimer{duration: duration, deadline: deadline, fired: fired})
+	c.armed[duration] = append(c.armed[duration], deadline)
 	c.mu.Unlock()
 	select {
 	case c.requested <- duration:
@@ -126,25 +139,67 @@ func (c *fakeClock) after(duration time.Duration) <-chan time.Time {
 	return fired
 }
 
+// deliver delivers and drops every pending channel that matches, and returns how many it
+// delivered.
+func (c *fakeClock) deliver(matches func(fakeTimer) bool) int {
+	c.mu.Lock()
+	var due []fakeTimer
+	kept := c.pending[:0]
+	for _, timer := range c.pending {
+		if matches(timer) {
+			due = append(due, timer)
+		} else {
+			kept = append(kept, timer)
+		}
+	}
+	c.pending = kept
+	c.mu.Unlock()
+	for _, timer := range due {
+		timer.fired <- time.Time{}
+	}
+	return len(due)
+}
+
 // fire delivers every channel handed out for duration, waiting for one to be asked for first.
+// It leaves the virtual time where it is.
 func (c *fakeClock) fire(t *testing.T, duration time.Duration) {
 	t.Helper()
 	deadline := time.After(testWait)
-	for {
-		c.mu.Lock()
-		waiting := c.pending[duration]
-		delete(c.pending, duration)
-		c.mu.Unlock()
-		for _, fired := range waiting {
-			fired <- time.Time{}
-		}
-		if len(waiting) > 0 {
-			return
-		}
+	for c.deliver(func(timer fakeTimer) bool { return timer.duration == duration }) == 0 {
 		select {
 		case <-c.requested:
 		case <-deadline:
 			t.Fatalf("fire: nothing waits for %s", duration)
+		}
+	}
+}
+
+// advance moves the virtual time on by delta and delivers every channel whose deadline it
+// reached; it returns how many it delivered.
+func (c *fakeClock) advance(delta time.Duration) int {
+	c.mu.Lock()
+	c.now += delta
+	now := c.now
+	c.mu.Unlock()
+	return c.deliver(func(timer fakeTimer) bool { return timer.deadline <= now })
+}
+
+// waitArmed waits until at least count channels were handed out for duration and returns their
+// deadlines, in the order they were handed out.
+func (c *fakeClock) waitArmed(t *testing.T, duration time.Duration, count int) []time.Duration {
+	t.Helper()
+	deadline := time.After(testWait)
+	for {
+		c.mu.Lock()
+		armed := append([]time.Duration(nil), c.armed[duration]...)
+		c.mu.Unlock()
+		if len(armed) >= count {
+			return armed
+		}
+		select {
+		case <-c.requested:
+		case <-deadline:
+			t.Fatalf("waitArmed: %d channels handed out for %s, want %d", len(armed), duration, count)
 		}
 	}
 }
@@ -184,6 +239,13 @@ type testServer struct {
 // the test ends.
 func startServer(t *testing.T, config Config) *testServer {
 	t.Helper()
+	return startServerWithLookup(t, config, nil)
+}
+
+// startServerWithLookup is startServer with lookup as the process table; nil is newTestDeps'
+// own.
+func startServerWithLookup(t *testing.T, config Config, lookup lookupFunc) *testServer {
+	t.Helper()
 	if config.RecordPath == "" {
 		config.RecordPath = filepath.Join(t.TempDir(), "ui-web.json")
 	}
@@ -194,8 +256,12 @@ func startServer(t *testing.T, config Config) *testServer {
 	config.Announce = func(instance Instance) { announced <- instance }
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &testServer{t: t, listener: newPipeListener(), clock: newFakeClock(), config: config, cancel: cancel, done: make(chan serveResult, 1)}
+	d := newTestDeps(s.listener, s.clock)
+	if lookup != nil {
+		d.lookup = lookup
+	}
 	go func() {
-		exit, err := serve(ctx, config, newTestDeps(s.listener, s.clock))
+		exit, err := serve(ctx, config, d)
 		s.done <- serveResult{exit, err}
 	}()
 	t.Cleanup(func() { s.stop() })

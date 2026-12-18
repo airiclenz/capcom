@@ -39,6 +39,12 @@ const (
 	// AlreadyLive is a server that never started, because a live server already owns the
 	// record path; Exit.Instance is that server.
 	AlreadyLive
+	// Idle is a server that sat for Config.Idle with no authenticated request or session in
+	// flight.
+	Idle
+	// AnchorGone is a server whose Config.Anchor is gone, or whose PID now carries another start
+	// stamp.
+	AnchorGone
 )
 
 // Exit is how Serve ended: the reason and the record of the server it concerns, its own or,

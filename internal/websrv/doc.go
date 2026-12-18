@@ -21,5 +21,7 @@
 // runs and how it ended. Every request passes the guards (guard.go) in a fixed order: parse,
 // Host, token, route, Origin on Session routes, body cap, then the handler or the websocket
 // upgrade. A Session route's upgrade runs as a session (session.go): at most
-// Config.MaxSessions at once, one more closed with 1013, each closed with 1001 on a stop.
+// Config.MaxSessions at once, one more closed with 1013, each closed with 1001 on a stop. The
+// lifecycle (lifecycle.go) ends a server of its own accord: Idle once Config.Idle passes with no
+// authenticated request or session in flight, AnchorGone once Config.Anchor is gone.
 package websrv
