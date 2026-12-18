@@ -1,12 +1,15 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/store"
@@ -79,6 +82,14 @@ func ParseTab(name string) (Tab, error) {
 // directory with symlinks resolved is used, and none when it cannot be found. TracePath, the
 // value of TraceVariable, names the file the detail reads are traced to; empty, nothing is traced
 // and no file is touched.
+//
+// The rest serve a terminal that is not a TTY, such as a browser's; all zero, Run detects the
+// terminal as before. Context, when set, stops the program when it ends, and Run then returns nil;
+// with it, Run handles no signals, leaving them to the caller. Width and Height, when both are
+// positive, are the terminal's size at the start. Resizes, when set, feeds each later size; Run
+// stops reading it when the program ends or the channel is closed. ColorProfile forces the colours
+// drawn; zero, the colour profile is detected from Out and the environment. Environment is the
+// terminal's environment, as `KEY=value` lines; nil, the process environment is used.
 type Options struct {
 	Store          *store.Store
 	Index          *index.Index
@@ -94,6 +105,18 @@ type Options struct {
 	Version        string
 	Home           string
 	TracePath      string
+	Context        context.Context
+	Width          int
+	Height         int
+	Resizes        <-chan Size
+	ColorProfile   colorprofile.Profile
+	Environment    []string
+}
+
+// Size is a terminal's size in columns and rows.
+type Size struct {
+	Width  int
+	Height int
 }
 
 // Run runs the terminal UI until the user quits, with q or ctrl+c. It first loads the user config
@@ -121,12 +144,13 @@ func Run(options Options) error {
 	initial := newModel(options)
 	initial.tracer = trace
 	initial.session.tracer = trace
-	program := tea.NewProgram(
-		initial,
-		tea.WithInput(options.In),
-		tea.WithOutput(options.Out),
-	)
+	program := tea.NewProgram(initial, programOptions(options)...)
+	stopResizes := forwardResizes(program, options.Resizes)
 	final, err := program.Run()
+	stopResizes()
+	if isStoppedByContext(options.Context, err) {
+		err = nil
+	}
 	if err != nil {
 		err = fmt.Errorf("run the terminal UI: %w", err)
 	}
@@ -142,4 +166,68 @@ func Run(options Options) error {
 		err = errors.Join(err, fmt.Errorf("write the trace: %w", closeErr))
 	}
 	return err
+}
+
+// programOptions returns the program options options asks for: its terminal, and only those of
+// Context, the size, ColorProfile and Environment that are set.
+func programOptions(options Options) []tea.ProgramOption {
+	programOptions := []tea.ProgramOption{
+		tea.WithInput(options.In),
+		tea.WithOutput(options.Out),
+	}
+	if options.Context != nil {
+		programOptions = append(programOptions,
+			tea.WithContext(options.Context),
+			tea.WithoutSignalHandler(),
+		)
+	}
+	if options.Width > 0 && options.Height > 0 {
+		programOptions = append(programOptions, tea.WithWindowSize(options.Width, options.Height))
+	}
+	if options.ColorProfile != colorprofile.Unknown {
+		programOptions = append(programOptions, tea.WithColorProfile(options.ColorProfile))
+	}
+	if options.Environment != nil {
+		programOptions = append(programOptions, tea.WithEnvironment(options.Environment))
+	}
+	return programOptions
+}
+
+// forwardResizes hands program each size received on resizes as a tea.WindowSizeMsg, until the
+// returned stop is called or resizes is closed. Stop returns once the forwarding has ended; call it
+// after the program has ended, so a size still being handed over is dropped and never blocks. A nil
+// resizes forwards nothing.
+func forwardResizes(program *tea.Program, resizes <-chan Size) (stop func()) {
+	if resizes == nil {
+		return func() {}
+	}
+	done := make(chan struct{})
+	var forwarding sync.WaitGroup
+	forwarding.Add(1)
+	go func() {
+		defer forwarding.Done()
+		for {
+			select {
+			case <-done:
+				return
+			case size, isOpen := <-resizes:
+				if !isOpen {
+					return
+				}
+				// Send returns at once when the program has ended.
+				program.Send(tea.WindowSizeMsg{Width: size.Width, Height: size.Height})
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		forwarding.Wait()
+	}
+}
+
+// isStoppedByContext reports whether err is the program's own report that ctx ended it, and not a
+// failure that came with the end.
+func isStoppedByContext(ctx context.Context, err error) bool {
+	return ctx != nil && ctx.Err() != nil &&
+		errors.Is(err, tea.ErrProgramKilled) && errors.Is(err, ctx.Err())
 }
