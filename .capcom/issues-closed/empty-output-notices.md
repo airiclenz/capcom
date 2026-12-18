@@ -1,11 +1,13 @@
 ---
 title: ready, list and know tree print nothing when empty
-status: open
+status: done
 type: bug
 priority: 2
 labels: [agent-ergonomics]
 plan: 2026-12-18 - 00 - empty-output-notices-plan
 created: 2026-12-18T08:14:29Z
+closed: 2026-12-18T10:16:34Z
+reason: "Resolved by plan '2026-12-18 - 00 - empty-output-notices-plan' items 2-3 (archived in bf0bf36): ready, list (flat and --tree) and know tree print one stderr line when empty, exit 0; --json/--kv unchanged; tests and reference pages updated."
 ---
 
 Three read commands print nothing at all, on stdout or stderr, and exit 0 when they have nothing

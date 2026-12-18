@@ -1,11 +1,13 @@
 ---
 title: capcom check prints nothing when the store is clean
-status: open
+status: done
 type: bug
 priority: 2
 labels: [agent-ergonomics]
 plan: 2026-12-18 - 00 - empty-output-notices-plan
 created: 2026-12-18T08:13:00Z
+closed: 2026-12-18T10:16:34Z
+reason: "Resolved by plan '2026-12-18 - 00 - empty-output-notices-plan' item 1 (archived in bf0bf36): check ends a clean text run with 'check: no problems (...)' on stdout; --json unchanged; tests and capcom_check.md updated."
 ---
 
 `capcom check` on a store with no problems prints nothing, on stdout or stderr, and exits 0.
