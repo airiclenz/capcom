@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self'; connect-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>capcom ui</title>
+<link rel="stylesheet" href="/assets/xterm.css">
+<style>
+html, body { height: 100%; margin: 0; background: #000; }
+#terminal { position: fixed; inset: 0; }
+.session-ended { color: #fff; font-family: monospace; padding: 1em; }
+</style>
+</head>
+<body>
+<div id="terminal"></div>
+<script src="/assets/xterm.js"></script>
+<script src="/assets/addon-fit.js"></script>
+<script src="/assets/app.js"></script>
+</body>
+</html>

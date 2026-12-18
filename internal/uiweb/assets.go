@@ -31,3 +31,18 @@ const (
 //
 //go:embed assets
 var assets embed.FS
+
+// The page's own files, by their paths in the package directory.
+const (
+	// pageFile is the page: it loads xterm.js, its fit addon, its stylesheet and pageScriptFile,
+	// and holds no inline script.
+	pageFile = "index.html"
+
+	// pageScriptFile runs the terminal in the page and wires it to the websocket at /ws.
+	pageScriptFile = "app.js"
+)
+
+// pageFiles holds the page and its script, read-only and compiled into the binary.
+//
+//go:embed index.html app.js
+var pageFiles embed.FS
