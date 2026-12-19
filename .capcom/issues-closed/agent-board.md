@@ -1,11 +1,13 @@
 ---
 title: Let agents in linked repositories talk through a shared message board
-status: open
+status: done
 type: feature
 priority: 2
 deps: [ui-web]
 plan: 2026-12-18 - 02 - agent-board-plan
 created: 2026-12-18T18:21:41Z
+closed: 2026-12-19T10:02:02Z
+reason: "Resolved by plan 2026-12-18 - 02 - agent-board-plan (archived at 5ebaef0), items 1-11 verified: board open/join/post/read/wait/leave/close, caps, token refusal, prime lines, baseline-untrusted-text bullet, net/http absent from cmd/capcom deps. The exchange was verified end to end between two repositories on loopback (TestBoard_EndToEnd_*); a real SSH tunnel across machines was not exercised automatically."
 ---
 
 Two agents working in linked repositories (for example apogee and apogee-sim) cannot talk to each
