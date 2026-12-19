@@ -69,7 +69,12 @@ internal/briefing/briefing.go — Compose, Briefing; internal/cli/root.go — ap
 - `! go list -deps ./cmd/capcom | grep -qx net/http`
 **Commit:** none (verification only; the NOTES line travels with item 2's commit)
 
-## 2. websrv.Call: the Bearer client
+## 2. websrv.Call: the Bearer client — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): consequential edit — internal/websrv/doc.go: made necessary by the new call.go (the package doc maps every file; it now names Call, ParseAddress, ErrGone and SwapDial)
+NOTES (2026-12-19): consequential edit — docs/design/websrv.md: made necessary by the new ParseAddress and SwapDial (added beside Call in the Interface block)
+NOTES (2026-12-19): ParseAddress also refuses user info, a path other than "/" and a token outside the base64url alphabet (a percent-encoded CR/LF in ?t= would otherwise reach the Authorization header); Call still reads a reply after a failed write, so a server that answers before reading the whole request (413) is seen; a reply without Content-Length is read to EOF under the 4 MiB cap
+NOTES (2026-12-19): no CHANGELOG entry: Call is internal API with no user-facing change until the board commands land
 
 Depends on item 1.
 **What:**

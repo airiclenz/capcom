@@ -64,6 +64,14 @@ func Live(recordPath string) (Instance, bool, error)
 // printed address. ctx bounds dial and reply; any HTTP status is a Response;
 // errors.Is(err, ErrGone) means nothing answered. Reply size is capped.
 func Call(ctx context.Context, address string, request Request) (Response, error)
+
+// ParseAddress (agent-board plan) splits a printed address, http://host:port/?t=<token>, into
+// host:port and token; Call's only reader of it. No error names the token.
+func ParseAddress(address string) (hostPort, token string, err error)
+
+// SwapDial (agent-board plan) is a test hook: it swaps the one dial the package makes and
+// returns the function that restores it.
+func SwapDial(fn func(ctx context.Context, network, address string) (net.Conn, error)) (restore func())
 ```
 
 ## Invariants

@@ -24,4 +24,9 @@
 // Config.MaxSessions at once, one more closed with 1013, each closed with 1001 on a stop. The
 // lifecycle (lifecycle.go) ends a server of its own accord: Idle once Config.Idle passes with no
 // authenticated request or session in flight, AnchorGone once Config.Anchor is gone.
+//
+// Call (call.go) is the client of an AuthBearer server: ParseAddress reads the printed address
+// (Instance.URL), Call sends one request with the token in the Authorization header and reads
+// the reply with the server parser's bounds. ErrGone marks a server that did not answer;
+// SwapDial lets a test replace or count the package's one dial.
 package websrv
