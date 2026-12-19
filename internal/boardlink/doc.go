@@ -16,9 +16,15 @@
 //
 // A handler reads the query, calls the Board and encodes its answer: no board rule lives here.
 //
-// Files: doc.go (this map), routes.go (the wire types and the server side), client.go (the
-// client side).
+// A worktree's participant side keeps its join record, <git-dir>/capcom/board-join.json (mode
+// 0600): the board's address, the default name and, per name, the cursor (the highest sequence
+// number received, sent as ack), the last-seen unread count and its time. A Session runs every
+// participant call against that record.
 //
-// Layering: boardlink imports internal/board, internal/websrv and the standard library; never
-// internal/ui.
+// Files: doc.go (this map), routes.go (the wire types and the server side), client.go (the
+// client side), record.go (the join record and the record paths), session.go (participant calls
+// over the join record).
+//
+// Layering: boardlink imports internal/board, internal/websrv, internal/nodefile and the
+// standard library; never internal/ui.
 package boardlink

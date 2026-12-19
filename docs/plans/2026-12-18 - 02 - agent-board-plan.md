@@ -153,7 +153,14 @@ Depends on items 2 and 3.
 - `go list -deps ./internal/boardlink | grep -c 'capcom/internal/ui'` prints 0.
 **Commit:** `feat(boardlink): serve a board over websrv routes and add its client`
 
-## 5. boardlink: the join record and the session over it
+## 5. boardlink: the join record and the session over it — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): consequential edit — internal/boardlink/doc.go: made necessary by record.go and session.go (file map, the join record's shape, and the internal/nodefile import in the layering line).
+NOTES (2026-12-19): JoinRecordPath and HostedRecordPath take the `<git-dir>/capcom` directory as a string (index.Dir at the caller), so boardlink imports no store; HostedRecordPath is only a path helper, board.json being websrv's own server record, and ReadRecord reads the join record only.
+NOTES (2026-12-19): record fields: address, name (default), names{<name>: {cursor, unread, seen}}; a record lacking the address or the name is an error naming the file, like one that does not parse.
+NOTES (2026-12-19): every stored update re-reads the record and changes only that name's entry; one whose record was meanwhile removed or now names another address is dropped, and ErrGone removes the record only while it still names the address called, so concurrent board commands in one worktree do not undo each other.
+NOTES (2026-12-19): Join replaces an unreadable record (as it replaces another board's); Leave removes the file whatever it holds and is ErrNotJoined only when no file exists; a Join that gets ErrGone removes the record only when it names that address.
+NOTES (2026-12-19): Post, Read and Wait return the reply together with any error from storing the record, so a posted message is never reported as unsent; Session methods take a ctx first, like the Client's; Record refuses an empty address or name with an error naming the record path.
 
 Depends on item 4.
 **What:**
