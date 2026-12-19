@@ -76,7 +76,7 @@ func TestBoardJoin_PrintsNames_ResumesAndRefusesASeventeenthName(t *testing.T) {
 	}
 	client := &boardlink.Client{Address: instance.URL()}
 	for number := 2; number <= 16; number++ {
-		if _, err := client.Join(context.Background(), fmt.Sprintf("peer%d", number)); err != nil {
+		if _, err := client.Join(context.Background(), fmt.Sprintf("peer%d", number), "", 0); err != nil {
 			t.Fatalf("Join peer%d: %v", number, err)
 		}
 	}

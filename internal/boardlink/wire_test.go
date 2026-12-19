@@ -119,7 +119,7 @@ func TestClient_EveryOperationRoundTrips(t *testing.T) {
 	fixture := newFixture(t, board.DefaultLimits)
 	client, ctx := fixture.client, context.Background()
 
-	joined, err := client.Join(ctx, "alice")
+	joined, err := client.Join(ctx, "alice", "", 0)
 	if err != nil || strings.Join(joined.Participants, ",") != "alice" || joined.Unread != 0 {
 		t.Fatalf("Join(alice) = %+v, %v; want [alice], 0 unread", joined, err)
 	}
@@ -139,7 +139,7 @@ func TestClient_EveryOperationRoundTrips(t *testing.T) {
 	if err != nil || len(waited.Messages) != 1 || waited.Messages[0].Seq != 2 || waited.Messages[0].Text != "again" {
 		t.Fatalf("Wait(alice, 1) = %+v, %v; want message 2 \"again\"", waited, err)
 	}
-	late, err := client.Join(ctx, "carol")
+	late, err := client.Join(ctx, "carol", "", 0)
 	if err != nil || strings.Join(late.Participants, ",") != "alice,bob,carol" || late.Unread != 2 {
 		t.Fatalf("Join(carol) = %+v, %v; want [alice bob carol], 2 unread", late, err)
 	}
@@ -169,7 +169,7 @@ func TestClient_BoardRefusals_MapToCodeAndTypedError(t *testing.T) {
 		{
 			name:       "bad name is invalid",
 			limits:     board.DefaultLimits,
-			act:        func(ctx context.Context, c *Client) error { _, err := c.Join(ctx, "no spaces"); return err },
+			act:        func(ctx context.Context, c *Client) error { _, err := c.Join(ctx, "no spaces", "", 0); return err },
 			wantStatus: 400, wantCode: CodeInvalid,
 		},
 		{
@@ -200,7 +200,7 @@ func TestClient_BoardRefusals_MapToCodeAndTypedError(t *testing.T) {
 			name:   "name past the participant cap is participants",
 			limits: board.Limits{MaxMessageBytes: 64, MaxMessages: 10, MaxParticipants: 1},
 			act: func(ctx context.Context, c *Client) error {
-				if _, err := c.Join(ctx, "alice"); err != nil {
+				if _, err := c.Join(ctx, "alice", "", 0); err != nil {
 					return fmt.Errorf("first join: %w", err)
 				}
 				_, err := c.Read(ctx, "bob", 0)
@@ -315,7 +315,7 @@ func TestClose_Answers200AndStops_LaterCallIsGone(t *testing.T) {
 	if err := fixture.client.Close(ctx); err != nil || fixture.wire.status() != 200 {
 		t.Fatalf("second Close = %v (status %d); want nil, 200", err, fixture.wire.status())
 	}
-	_, err := fixture.client.Join(ctx, "alice")
+	_, err := fixture.client.Join(ctx, "alice", "", 0)
 
 	if !errors.Is(err, ErrGone) {
 		t.Fatalf("Join after Close = %v; want ErrGone", err)
@@ -387,7 +387,7 @@ func TestClient_TransportAnswers_MapByStatus(t *testing.T) {
 				return tt.response, tt.err
 			}}
 
-			_, err := client.Join(context.Background(), "alice")
+			_, err := client.Join(context.Background(), "alice", "", 0)
 
 			if !tt.check(err) {
 				t.Fatalf("Join = %v", err)
@@ -450,7 +450,7 @@ func TestServe_GarbledToken_IsErrTokenWithoutTheToken(t *testing.T) {
 	const garbled = "Z2FyYmxlZC10b2tlbg"
 	client := &Client{Address: "http://" + instance.Addr + "/?t=" + garbled}
 
-	_, err := client.Join(context.Background(), "alice")
+	_, err := client.Join(context.Background(), "alice", "", 0)
 
 	if !errors.Is(err, ErrToken) || strings.Contains(err.Error(), garbled) || !strings.Contains(err.Error(), instance.Addr) {
 		t.Fatalf("Join with a garbled token = %v; want ErrToken naming %s, not the token", err, instance.Addr)
@@ -476,5 +476,28 @@ func TestServe_ClientRoundTripsAndCloseStopsTheServer(t *testing.T) {
 
 	if !errors.Is(err, ErrGone) {
 		t.Fatalf("Read after Close = %v; want ErrGone", err)
+	}
+}
+
+func TestServe_JoinUnderAnotherKey_IsNameTakenAndTheSameKeyResumes(t *testing.T) {
+	instance := serveBoard(t)
+	client := &Client{Address: instance.URL()}
+	ctx := context.Background()
+	if _, err := client.Join(ctx, "alice", "key-one", 0); err != nil {
+		t.Fatalf("first Join: %v", err)
+	}
+	if _, err := client.Post(ctx, "bob", "hello", 0); err != nil {
+		t.Fatalf("Post: %v", err)
+	}
+
+	_, err := client.Join(ctx, "alice", "key-two", 1)
+
+	var refusal *RefusalError
+	if !errors.As(err, &refusal) || refusal.Code != CodeNameTaken {
+		t.Fatalf("Join under another key = %v; want a %q refusal", err, CodeNameTaken)
+	}
+	resumed, err := client.Join(ctx, "alice", "key-one", 0)
+	if err != nil || strings.Join(resumed.Participants, ",") != "alice,bob" || resumed.Unread != 1 {
+		t.Errorf("Join under the same key = %+v, %v; want [alice bob] and the refused ack unapplied, 1 unread", resumed, err)
 	}
 }

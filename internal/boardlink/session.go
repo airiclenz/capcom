@@ -2,10 +2,13 @@ package boardlink
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/airiclenz/capcom/internal/websrv"
@@ -13,6 +16,27 @@ import (
 
 // ErrNotJoined is a participant call in a worktree with no join record: join a board first.
 var ErrNotJoined = errors.New("not joined to a board")
+
+// sessionKeyDigits is how many hex digits of the SHA-256 a session key keeps.
+const sessionKeyDigits = 16
+
+// SessionKey returns the session key a worktree joins under: the first 16 hex digits of the
+// SHA-256 over the hostname, a NUL and the absolute worktree root, or over the root alone when
+// the hostname is unreadable. It is the same on every call for one root on one machine and is
+// never stored: the join record does not hold it.
+func SessionKey(worktreeRoot string) string {
+	root := worktreeRoot
+	if absolute, err := filepath.Abs(worktreeRoot); err == nil {
+		root = absolute
+	}
+	material := root
+	// An unreadable hostname leaves a key that is still stable for this root.
+	if hostname, err := os.Hostname(); err == nil {
+		material = hostname + "\x00" + root
+	}
+	sum := sha256.Sum256([]byte(material))
+	return hex.EncodeToString(sum[:])[:sessionKeyDigits]
+}
 
 // Session runs a worktree's participant calls against its join record at RecordPath: it sends
 // each name's cursor as ack, stores what the reply says, and removes the record once the board
@@ -39,12 +63,15 @@ func NewSession(recordPath string) *Session {
 	return &Session{RecordPath: recordPath, now: time.Now}
 }
 
-// Join puts name on the board at address and writes the join record with name as its default,
-// name's unread count from the reply and the time now. A record for the same address keeps every
-// name's cursor, so joining again resumes; any other record, an unreadable one included, is
-// replaced. A board that is gone removes a record naming address and returns ErrGone.
-func (s *Session) Join(ctx context.Context, address, name string) (JoinReply, error) {
-	reply, err := s.client(address).Join(ctx, name)
+// Join puts name on the board at address under the session key key and writes the join record
+// with name as its default, name's unread count from the reply and the time now. A record for
+// the same address keeps every name's cursor and sends name's as ack, so joining again resumes
+// and the unread count matches the next read; any other record, an unreadable one included, is
+// replaced and the ack is 0. A name the board holds under another key is a *RefusalError with
+// CodeNameTaken and leaves the record as it is. A board that is gone removes a record naming
+// address and returns ErrGone.
+func (s *Session) Join(ctx context.Context, address, name, key string) (JoinReply, error) {
+	reply, err := s.client(address).Join(ctx, name, key, s.joinAck(address, name))
 	if err != nil {
 		return JoinReply{}, s.dropIfGone(address, err)
 	}
@@ -138,6 +165,16 @@ func (s *Session) receive(
 		highest = max(highest, message.Seq)
 	}
 	return reply, s.save(record.Address, name, false, s.seen(highest, reply.Unread))
+}
+
+// joinAck is name's cursor in a join record for address, the ack a join there sends; 0 when
+// there is no such record or it does not read, as the join then replaces it.
+func (s *Session) joinAck(address, name string) uint64 {
+	record, found, err := ReadRecord(s.RecordPath)
+	if err != nil || !found || record.Address != address {
+		return 0
+	}
+	return record.Names[name].Cursor
 }
 
 // load reads the join record for a participant call and resolves name, "" to the default.

@@ -63,7 +63,10 @@ internal/cli/board.go — runBoardOpen (hosted.Join); internal/board/board_test.
 - `go build ./... && GOMEMLIMIT=2GiB go test -count=1 ./internal/boardlink/`
 **Commit:** `feat(board): refuse a join under a name another session holds`
 
-## 2. boardlink: the session key on the wire and in the session
+## 2. boardlink: the session key on the wire and in the session — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): `(*Client).Join` takes both a `key` and an `ack` argument (`Join(ctx, name, key string, ack uint64)`), because the regression guard has the join send the stored cursor as ack; the cli test caller passes `"", 0`. handleJoin parses the ack before `b.Join`, so a malformed ack is refused and a refused join applies no ack.
+NOTES (2026-12-19): `SessionKey` runs the root through `filepath.Abs` (keeping it as given if that fails) so the hashed root is always absolute, as the Goal states; the key is never written to the join record.
 
 **What:** Recast at the regression check (2026-12-19).
 **Goal:** `boardlink.SessionKey(worktreeRoot string) string` returns a stable key (first 16 hex digits of SHA-256 over the hostname, a NUL and the absolute worktree root; the root alone when the hostname is unreadable); `POST /join` carries it as `key`; a name-taken refusal travels as a new code `name_taken` (409) and comes back from the client as a `*RefusalError` with that code; `(*Session).Join` takes the key and sends it.

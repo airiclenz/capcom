@@ -28,7 +28,7 @@ var (
 )
 
 // RefusalError is a board's refusal of one call: Code is CodeInvalid, CodeFull,
-// CodeParticipants or CodeTooLarge, and Message is the board's own text, which never carries
+// CodeParticipants, CodeNameTaken or CodeTooLarge, and Message is the board's own text, which never carries
 // the token.
 type RefusalError struct {
 	HostPort string
@@ -51,10 +51,14 @@ type Client struct {
 	call func(ctx context.Context, address string, request websrv.Request) (websrv.Response, error)
 }
 
-// Join puts name on the board and returns the participants and name's unread count.
-func (c *Client) Join(ctx context.Context, name string) (JoinReply, error) {
+// Join puts name on the board under the session key key, moving name's read position to ack,
+// and returns the participants and name's unread count. A name the board holds under another
+// non-empty key is a *RefusalError with CodeNameTaken; an empty key on either side resumes.
+func (c *Client) Join(ctx context.Context, name, key string, ack uint64) (JoinReply, error) {
 	var reply JoinReply
-	request := websrv.Request{Method: methodPost, Path: pathJoin, Query: url.Values{paramName: {name}}}
+	query := readQuery(name, ack)
+	query.Set(paramKey, key)
+	request := websrv.Request{Method: methodPost, Path: pathJoin, Query: query}
 	err := c.do(ctx, request, &reply)
 	return reply, err
 }
@@ -101,7 +105,7 @@ func (c *Client) Close(ctx context.Context) error {
 	return c.do(ctx, websrv.Request{Method: methodPost, Path: pathClose}, &reply)
 }
 
-// readQuery is the name and ack parameters every read and post carries.
+// readQuery is the name and ack parameters every join, read and post carries.
 func readQuery(name string, ack uint64) url.Values {
 	return url.Values{paramName: {name}, paramAck: {strconv.FormatUint(ack, 10)}}
 }

@@ -30,6 +30,7 @@ const (
 // The query parameters the routes read.
 const (
 	paramName    = "name"
+	paramKey     = "key"
 	paramAck     = "ack"
 	paramTimeout = "timeout"
 )
@@ -53,6 +54,8 @@ const (
 	CodeFull = "full"
 	// CodeParticipants refuses a new name once the board holds its participant cap.
 	CodeParticipants = "participants"
+	// CodeNameTaken refuses a keyed join under a name the board holds under another session key.
+	CodeNameTaken = "name_taken"
 	// CodeTooLarge refuses a message over the per-message cap or the route's body cap.
 	CodeTooLarge = "too_large"
 	// CodeClosed answers every call once the board has closed or its server is stopping.
@@ -130,15 +133,20 @@ func Routes(b *board.Board, idle time.Duration, stop func()) []websrv.Route {
 	}
 }
 
-// handleJoin joins the query's name and answers with the participants and its unread count.
+// handleJoin joins the query's name under its session key, applies its ack and answers with the
+// participants and the name's unread count. A refused join applies no ack.
 func handleJoin(b *board.Board, request *websrv.Request) websrv.Response {
-	name := request.Query.Get(paramName)
-	participants, err := b.Join(name, "")
+	ack, err := parseAck(request.Query)
 	if err != nil {
 		return refusal(err)
 	}
-	// Ack 0 never moves a read position, so this only counts what is unread for name.
-	unread, err := b.Unread(name, 0)
+	name := request.Query.Get(paramName)
+	participants, err := b.Join(name, request.Query.Get(paramKey))
+	if err != nil {
+		return refusal(err)
+	}
+	// The ack is what the joining worktree already received, so the count matches the next read.
+	unread, err := b.Unread(name, ack)
 	if err != nil {
 		return refusal(err)
 	}
@@ -240,6 +248,8 @@ func refusal(err error) websrv.Response {
 		status, code = statusConflict, CodeFull
 	case errors.Is(err, board.ErrTooManyParticipants):
 		status, code = statusConflict, CodeParticipants
+	case errors.Is(err, board.ErrNameTaken):
+		status, code = statusConflict, CodeNameTaken
 	case errors.Is(err, board.ErrTooLarge):
 		status, code = statusTooLarge, CodeTooLarge
 	case errors.Is(err, board.ErrClosed), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

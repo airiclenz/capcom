@@ -243,7 +243,7 @@ func (a *app) runBoardJoin(cmd *cobra.Command, address, name string) error {
 	if name == "" {
 		name = filepath.Base(a.store.WorktreeRoot)
 	}
-	reply, err := a.boardSession().Join(cmd.Context(), address, name)
+	reply, err := a.boardSession().Join(cmd.Context(), address, name, "")
 	if err != nil {
 		return boardFailure(err)
 	}

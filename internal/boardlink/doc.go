@@ -4,15 +4,17 @@
 //
 // The wire format, all of it behind websrv's AuthBearer:
 //
-//   - POST /join?name=                   -> {"participants":[...],"unread":N}
+//   - POST /join?name=&key=&ack=         -> {"participants":[...],"unread":N}
 //   - POST /messages?name=&ack= (body: the message text, at most 64 KiB) -> {"seq":S,"unread":N}
 //   - GET  /messages?name=&ack=          -> {"messages":[{"seq","from","at","text"}],"unread":N}
 //   - GET  /wait?name=&ack=&timeout=     -> as GET /messages, after blocking while nothing is unread
 //   - POST /close                        -> {} (the board closes and the server stops)
 //
 // A messages reply carries the oldest unread messages up to 1 MiB encoded, at least one, and
-// its "unread" counts those it left out. A refusal is {"code","message"} with 400 invalid,
-// 409 full or participants, 413 too_large or 410 closed.
+// its "unread" counts those it left out. A join's key is the joining session's key (SessionKey):
+// a name the board holds under another non-empty key is refused, and the ack applies before the
+// count. A refusal is {"code","message"} with 400 invalid, 409 full, participants or name_taken,
+// 413 too_large or 410 closed.
 //
 // A handler reads the query, calls the Board and encodes its answer: no board rule lives here.
 //

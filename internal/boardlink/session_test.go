@@ -95,7 +95,7 @@ func (f *sessionFixture) record(t *testing.T) Record {
 // join joins name on the board through the session at memoryAddress.
 func (f *sessionFixture) join(t *testing.T, name string) {
 	t.Helper()
-	if _, err := f.session.Join(context.Background(), memoryAddress, name); err != nil {
+	if _, err := f.session.Join(context.Background(), memoryAddress, name, ""); err != nil {
 		t.Fatalf("Join(%s): %v", name, err)
 	}
 }
@@ -199,7 +199,7 @@ func TestSession_EveryCall_StoresUnreadAndSeen(t *testing.T) {
 		run  func() (int, error)
 	}{
 		{"join", func() (int, error) {
-			reply, err := fixture.session.Join(ctx, memoryAddress, "alice")
+			reply, err := fixture.session.Join(ctx, memoryAddress, "alice", "")
 			return reply.Unread, err
 		}},
 		{"read", func() (int, error) {
@@ -257,7 +257,7 @@ func TestSessionRead_OverOneMiBUnread_ReturnsOneReplyAndTheCountLeft(t *testing.
 func TestSession_BoardGone_RemovesTheRecord(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func(*Session) error{
-		"join": func(s *Session) error { _, err := s.Join(ctx, memoryAddress, "alice"); return err },
+		"join": func(s *Session) error { _, err := s.Join(ctx, memoryAddress, "alice", ""); return err },
 		"post": func(s *Session) error { _, err := s.Post(ctx, "", "hi"); return err },
 		"read": func(s *Session) error { _, err := s.Read(ctx, ""); return err },
 		"wait": func(s *Session) error { _, err := s.Wait(ctx, "", time.Second); return err },
@@ -300,7 +300,7 @@ func TestSessionJoin_OtherAddress_ReplacesTheRecord(t *testing.T) {
 	fixture := newSessionFixture(t, board.DefaultLimits)
 	fixture.join(t, "alice")
 
-	_, err := fixture.session.Join(context.Background(), otherAddress, "carol")
+	_, err := fixture.session.Join(context.Background(), otherAddress, "carol", "")
 
 	if err != nil {
 		t.Fatalf("Join(other): %v", err)
@@ -375,5 +375,64 @@ func TestSessionClose_ClosesTheBoardAndRemovesTheRecord(t *testing.T) {
 
 	if _, found, _ := ReadRecord(fixture.session.RecordPath); err != nil || found || fixture.stopCount != 1 {
 		t.Errorf("Close = %v, record left %v, stops %d; want nil, removed, 1", err, found, fixture.stopCount)
+	}
+}
+
+func TestSessionKey_OneRoot_IsStableAndTwoRootsWithOneBaseNameDiffer(t *testing.T) {
+	parent := t.TempDir()
+	first := filepath.Join(parent, "a", "proj")
+	second := filepath.Join(parent, "b", "proj")
+
+	key := SessionKey(first)
+
+	if again := SessionKey(first); again != key || len(key) != sessionKeyDigits {
+		t.Errorf("SessionKey(%s) = %q then %q; want one %d-digit key", first, key, again, sessionKeyDigits)
+	}
+	if other := SessionKey(second); other == key {
+		t.Errorf("SessionKey(%s) = SessionKey(%s) = %q; want two keys", first, second, key)
+	}
+}
+
+func TestSessionJoin_AfterAnUnackedRead_UnreadMatchesTheNextRead(t *testing.T) {
+	fixture := newSessionFixture(t, board.DefaultLimits)
+	ctx := context.Background()
+	fixture.join(t, "alice")
+	fixture.post(t, "one")
+	fixture.post(t, "two")
+	if _, err := fixture.session.Read(ctx, ""); err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+
+	joined, err := fixture.session.Join(ctx, memoryAddress, "alice", "")
+
+	if err != nil {
+		t.Fatalf("Join again: %v", err)
+	}
+	read, err := fixture.session.Read(ctx, "")
+	if err != nil || joined.Unread != len(read.Messages)+read.Unread {
+		t.Errorf("Join again unread = %d, next Read = %+v, %v; want the two to match", joined.Unread, read, err)
+	}
+}
+
+func TestSessionJoin_OtherAddressAfterARead_SendsAck0(t *testing.T) {
+	fixture := newSessionFixture(t, board.DefaultLimits)
+	ctx := context.Background()
+	fixture.join(t, "alice")
+	fixture.post(t, "one")
+	if _, err := fixture.session.Read(ctx, ""); err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	var joinAcks []string
+	fixture.session.call = func(ctx context.Context, address string, request websrv.Request) (websrv.Response, error) {
+		if request.Path == pathJoin {
+			joinAcks = append(joinAcks, request.Query.Get(paramAck))
+		}
+		return fixture.call(ctx, address, request)
+	}
+
+	_, err := fixture.session.Join(ctx, otherAddress, "alice", "")
+
+	if err != nil || len(joinAcks) != 1 || joinAcks[0] != "0" {
+		t.Errorf("Join(other) = %v, sent acks %q; want one join with ack 0", err, joinAcks)
 	}
 }
