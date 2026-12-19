@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `capcom ui`: a write that lands after you answer `y` to the Tree lock question now says so in the status bar (`<notice>; written under another session's lock (<purpose>)`, or `; written despite an unreadable lock record`). A UI write is never treated as the lock holder's own, even when the UI was started from the holder's session: it always asks and leaves the lock record and its heartbeat unchanged.
+- `capcom ui --web [tab] [id]` serves the UI to a browser on 127.0.0.1: it prints the URL to open and the `ssh -L` form for another machine, keeps one live server per worktree (a second launch prints the live URL), runs browser sessions read-only unless `--allow-writes` is given, and stops after `--idle` (30m by default, at least 1m) with no browser, when the process that started it is gone, or on an interrupt. `--json` prints one `ui-web` envelope with `url`, `port`, `pid` and `reused`.
+- `capcom prime` names the web UI served for this worktree: while `capcom ui --web` runs, a `web ui: <url>` line follows the `this worktree:` line, and `--json` carries the URL as `web_ui`. A server record whose process is gone is left out and removed; a record that cannot be read is one warning, and prime still exits 0.
+
 ## [0.19.5] - 2026-12-18
 
 - `capcom check` no longer ends a clean run in silence: with no problems it ends with `check: no problems (1 config, 42 issues, 118 Notes)`, naming what it checked (the config part is left out when the store has no config.yaml). It comes after any merged:, moved:, hint: and warning: lines; output with problems, `--json` and the exit codes are unchanged.
