@@ -28,8 +28,9 @@ import (
 )
 
 // sessionTimeout bounds every wait on a session: for a frame to be drawn, a file to change and
-// the session to end.
-const sessionTimeout = 5 * time.Second
+// the session to end. A wait ends as soon as its condition holds, so only a failing test takes this
+// long; a loaded CI runner has needed more than 5 seconds for a first frame.
+const sessionTimeout = 30 * time.Second
 
 // shortSizeWait is the first-size wait of the tests that send no size, so they end quickly.
 const shortSizeWait = 100 * time.Millisecond

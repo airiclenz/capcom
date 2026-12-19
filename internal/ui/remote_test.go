@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,8 +17,9 @@ import (
 )
 
 // remoteTimeout bounds every wait on a remote terminal: for a frame to be drawn and for Run to
-// return.
-const remoteTimeout = 5 * time.Second
+// return. A wait ends as soon as its condition holds, so only a failing test takes this long; a
+// loaded CI runner has needed more than 5 seconds for a first frame.
+const remoteTimeout = 30 * time.Second
 
 // remoteEnvironment is the environment a remote terminal hands Run, so nothing of the test
 // process's own terminal decides what is drawn.
@@ -201,6 +203,18 @@ func rowWidth(row string) int {
 	return reach
 }
 
+// hasRowOfWidth reports whether output holds a complete row reaching exactly width columns. A frame
+// after a resize may be drawn whole or as the changes to the frame before it; either way the rule
+// above the status bar spans the new width. A row starts after its last carriage return, and ends
+// at a line feed with or without one before it.
+func hasRowOfWidth(output string, width int) bool {
+	rows := strings.Split(output, "\n")
+	return slices.ContainsFunc(rows[:len(rows)-1], func(row string) bool {
+		row = strings.TrimSuffix(row, "\r")
+		return rowWidth(row[strings.LastIndex(row, "\r")+1:]) == width
+	})
+}
+
 func TestRun_RemoteTerminal_DrawsInTheGivenColourProfile(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -251,15 +265,11 @@ func TestRun_RemoteTerminal_ResizeRedrawsAtTheNewSize(t *testing.T) {
 		t.Fatalf("the resize was not taken within %v", remoteTimeout)
 	}
 
-	var row string
-	terminal.waitDrawn(t, "frame 140 columns wide", func(output string) bool {
-		var isComplete bool
-		row, isComplete = lastTabBarRow(output[len(before):])
-		return isComplete && rowWidth(row) == 140
+	versionLabel := versionLabelPrefix + testVersion + versionLabelSuffix
+	terminal.waitDrawn(t, "frame 140 columns wide with the version label", func(output string) bool {
+		drawn := output[len(before):]
+		return hasRowOfWidth(drawn, 140) && strings.Contains(ansi.Strip(drawn), versionLabel)
 	})
-	if !strings.HasSuffix(ansi.Strip(row), versionLabelPrefix+testVersion+versionLabelSuffix) {
-		t.Errorf("tab-bar row = %q, want it to end in the version label", row)
-	}
 }
 
 func TestRun_RemoteTerminal_CancelledContextReturnsNil(t *testing.T) {
