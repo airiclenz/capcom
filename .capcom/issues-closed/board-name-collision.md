@@ -1,11 +1,13 @@
 ---
 title: Two sessions joining a board under the same default name cannot see each other's posts
-status: open
+status: done
 type: bug
 priority: 2
 labels: [board]
 plan: 2026-12-19 - 00 - board-followups-plan
 created: 2026-12-19T10:30:21Z
+closed: 2026-12-19T13:43:59Z
+reason: "Resolved by plan '2026-12-19 - 00 - board-followups-plan' (items 1-3, 5; archived at 49ca3d4): a join carries a session key from hostname and worktree root; a name held under another key is refused as conflict with an --as hint; the same worktree resumes silently with its read position; boards.md, json-output.md, board join/open help and Note adr-0026-amend-1219 describe it. Verified by the run's per-item test acceptance; not verified on two real machines. Known gap (pre-existing): after board leave and rejoin the last read batch comes back unread once."
 ---
 
 capcom board join names a session by the base name of the worktree root unless --as is given. Two clones of the same repository on different machines are usually both called capcom, so both join as capcom. The Board treats a known name as a resume of that participant, so the two sessions become one participant: each one's posts count as its own and never reach the other through read or wait. Nothing tells either session this happened.

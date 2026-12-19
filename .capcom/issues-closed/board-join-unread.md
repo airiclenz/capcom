@@ -1,11 +1,13 @@
 ---
 title: board join does not say how many messages are already unread
-status: open
+status: done
 type: bug
 priority: 3
 labels: [board]
 plan: 2026-12-19 - 00 - board-followups-plan
 created: 2026-12-19T10:30:29Z
+closed: 2026-12-19T13:43:59Z
+reason: "Resolved by plan '2026-12-19 - 00 - board-followups-plan' (items 2, 4, 5; archived at 49ca3d4): board join text prints 'unread: <n>' when above zero, matching what the next read returns; boards.md says a new name starts with the whole history unread and read clears it before a wait; pinned in board_messages_test and the e2e restart rejoin. Verified by the run's per-item test acceptance."
 ---
 
 A name that is new to a Board starts with every message on it unread. capcom board join --json reports that count (unread), but the text output prints only the joined name and the participants. An agent that joins and then runs capcom board wait, as the docs suggest for waiting on a reply, gets the board's whole history back at once instead of blocking, and can take an old message for the reply it was waiting for.
