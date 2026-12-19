@@ -17,6 +17,7 @@ import (
 	"github.com/airiclenz/capcom/internal/boardlink"
 	"github.com/airiclenz/capcom/internal/cli/output"
 	"github.com/airiclenz/capcom/internal/index"
+	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/websrv"
 )
 
@@ -300,7 +301,7 @@ func removeJoinRecordFor(path, address string) error {
 	if err != nil || !found || record.Address != address {
 		return nil
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := nodefile.RemoveFile(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("board: remove join record: %w", err) // names the path
 	}
 	return nil

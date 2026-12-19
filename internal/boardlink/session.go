@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/airiclenz/capcom/internal/nodefile"
 	"github.com/airiclenz/capcom/internal/websrv"
 )
 
@@ -137,7 +138,7 @@ func (s *Session) History(ctx context.Context, after uint64) (MessagesReply, err
 
 // Leave removes the join record, with no network call; the board keeps the names on it.
 func (s *Session) Leave() error {
-	err := os.Remove(s.RecordPath)
+	err := nodefile.RemoveFile(s.RecordPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return s.notJoined()
 	}

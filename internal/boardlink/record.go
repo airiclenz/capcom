@@ -92,7 +92,7 @@ func writeRecord(path string, record Record) error {
 
 // removeRecord removes the join record at path; one already gone is no error.
 func removeRecord(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := nodefile.RemoveFile(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("boardlink: remove join record: %w", err) // names path
 	}
 	return nil

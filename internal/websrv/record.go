@@ -96,7 +96,7 @@ func removeIfUnchanged(path string, content []byte) error {
 	if !bytes.Equal(current, content) {
 		return nil
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := nodefile.RemoveFile(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("removing the stale server record: %w", err) // the *fs.PathError names path
 	}
 	return nil
@@ -128,7 +128,7 @@ func release(path string, token string) error {
 	if !isValid || instance.Token != token {
 		return nil
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := nodefile.RemoveFile(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("removing the server record: %w", err) // the *fs.PathError names path
 	}
 	return nil

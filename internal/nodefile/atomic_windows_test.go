@@ -80,3 +80,25 @@ func TestReplaceFileAtomic_TargetRemovedBeforeRetry_FailsNotExistCreatingNothing
 		t.Fatalf("dir holds %v, want nothing: no file and no temp file", names)
 	}
 }
+
+func TestRemoveFile_ReaderHoldsFile_RetriesUntilItCloses(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board-join.json")
+	reader := openReader(t, path, "{}\n")
+	closed := make(chan error, 1)
+	go func() {
+		time.Sleep(readerHoldTime)
+		closed <- reader.Close()
+	}()
+
+	err := nodefile.RemoveFile(path)
+
+	if closeErr := <-closed; closeErr != nil {
+		t.Fatalf("closing the reader: %v", closeErr)
+	}
+	if err != nil {
+		t.Fatalf("RemoveFile = %v, want success once the reader closes", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stat after RemoveFile = %v, want fs.ErrNotExist", err)
+	}
+}

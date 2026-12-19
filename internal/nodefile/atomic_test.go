@@ -626,3 +626,19 @@ func TestWriteFileAtomic_ReaderFails_OldFileIntactNoTempFile(t *testing.T) {
 		t.Fatalf("dir holds %v, want only login-flow.md", names)
 	}
 }
+
+func TestRemoveFile_FileThenGone_RemovesThenReportsNotExist(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board-join.json")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	if err := nodefile.RemoveFile(path); err != nil {
+		t.Fatalf("RemoveFile = %v, want nil", err)
+	}
+
+	err := nodefile.RemoveFile(path)
+	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), path) {
+		t.Fatalf("second RemoveFile = %v, want fs.ErrNotExist naming %s", err, path)
+	}
+}
