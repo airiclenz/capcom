@@ -47,7 +47,9 @@
 - References: a message cites `<repo>:<issue-id>` or a Note id as plain text; nothing parses or fetches them.
 - The Managed block, README and the capcom skill; `--kv` on board commands; an automated run through a real SSH tunnel.
 
-## 1. Verify the ui-web plan is archived and websrv is built
+## 1. Verify the ui-web plan is archived and websrv is built — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): verified at 644d798: ui-web plan archived; websrv.Serve, Live, Instance, Instance.URL (renders `http://<Addr>/?t=<Token>`, record.go:34), AuthBearer and proc.Lookup present as docs/design/websrv.md describes; websrv tests pass; cmd/capcom does not link net/http. Reuse sites: `internal/cli/uiweb.go` package var `serveWeb = websrv.Serve` (`func(ctx context.Context, config websrv.Config) (websrv.Exit, error)`); the ssh -L wording is inline, constant `webTunnelLine` in internal/cli/uiweb.go (`"from another machine: ssh -L %s:127.0.0.1:%s <this-host>, then open the same URL\n"`, formatted with port twice in `(*app).emitWebUI`), so item 6 extracts it; prime reads ui-web.json through `readWebUI(s *store.Store) (string, error)` in internal/cli/prime.go (`websrv.Live(uiweb.RecordPath(s))`), injected as `briefing.Compose(cwd, now, briefing.WithWebUI(readWebUI))` — re-derived from the assumption that briefing.Compose itself calls websrv.Live(uiweb.RecordPath): internal/briefing imports neither websrv nor uiweb.
 
 **What:**
 **Goal:** The ui-web plan is archived and the tree holds `websrv.Serve`, `websrv.Live`, `websrv.Instance` with `URL()`, `websrv.AuthBearer` and `proc.Lookup` as `docs/design/websrv.md` describes; otherwise the run stops here.
