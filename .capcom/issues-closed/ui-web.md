@@ -1,11 +1,13 @@
 ---
 title: Serve capcom ui to a browser
-status: open
+status: done
 type: feature
 priority: 2
 labels: [ui]
 plan: 2026-12-18 - 01 - ui-web-plan
 created: 2026-12-18T08:03:59Z
+closed: 2026-12-19T02:56:40Z
+reason: "Resolved by plan 2026-12-18 - 01 - ui-web-plan (archived in 998e63e): items 1-18 built and verified, capcom ui --web over internal/websrv with tests per package; binary growth +1125649 B, 77073 B over the 1 MB budget, accepted by the user (see log). Known gap: in a terminal session, an e edit after y to the lock question gets no foreign-write suffix (e is never offered on the web). Full CI matrix not run on this host."
 ---
 
 `capcom ui` shows issues and Notes only in a terminal. A human whose agent works in a terminal
@@ -101,3 +103,4 @@ best review surface capcom has, and a URL is the easiest thing an agent can hand
 ## Log
 
 - 2026-12-18 Airic Lenz: 2026-12-18: web layer (internal/websrv) being designed for both ui-web and agent-board (ADR 0026); plan to follow.
+- 2026-12-19 Airic Lenz: Binary size (item 18): release build CGO_ENABLED=0 -trimpath, go1.26.12 linux/arm64: 21708478 B at 2839937 -> 22834127 B at 9e71030, +1125649 B, 77073 B over the 1 MB budget (about 852 kB stripped). Overrun accepted by the user.
