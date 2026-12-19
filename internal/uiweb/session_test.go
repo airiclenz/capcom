@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -228,6 +229,14 @@ func lastTabBarRow(screen string) (string, bool) {
 	return row[:end], true
 }
 
+// hasRowOfWidth reports whether screen holds a complete row reaching exactly width columns. A frame
+// after a resize may be drawn whole or as the changes to the frame before it; either way the rule
+// above the status bar spans the new width.
+func hasRowOfWidth(screen string, width int) bool {
+	rows := strings.Split(screen, "\r\n")
+	return slices.ContainsFunc(rows[:len(rows)-1], func(row string) bool { return rowWidth(row) == width })
+}
+
 // cursorPattern matches the CSI sequences that erase or move the cursor within a row: ECH (X),
 // CUF (C), CHA (G) and CUP (H), their parameters in the first group, the final byte in the second.
 var cursorPattern = regexp.MustCompile(`\x1b\[([0-9;]*)([XCGH])`)
@@ -386,8 +395,7 @@ func TestSession_DrawsResizesAndQuits(t *testing.T) {
 	})
 	session.sendSize(t, 140, 40)
 	session.waitScreen(t, "frame 140 columns wide", func(screen string) bool {
-		row, isComplete := lastTabBarRow(screen[len(before):])
-		return isComplete && rowWidth(row) == 140
+		return hasRowOfWidth(screen[len(before):], 140)
 	})
 	session.send(t, "q", false)
 
@@ -713,12 +721,10 @@ func TestSession_EveryLineFeedReachesTheBrowserAfterACarriageReturn(t *testing.T
 		return hasTabLabels(screen) && strings.Contains(screen, "echo")
 	})
 	session.send(t, "j", false)
-	// 88 columns by 24 rows shows one pane at a time and still fits the tab bar's version label,
-	// which makes the tab bar row as wide as the frame.
+	// 88 columns by 24 rows shows one pane at a time.
 	session.sendSize(t, 88, 24)
 	screen := session.waitScreen(t, "frame 88 columns wide", func(screen string) bool {
-		row, isComplete := lastTabBarRow(screen[len(first):])
-		return isComplete && rowWidth(row) == 88
+		return hasRowOfWidth(screen[len(first):], 88)
 	})
 
 	if location := bareLineFeed.FindStringIndex(screen); location != nil {
