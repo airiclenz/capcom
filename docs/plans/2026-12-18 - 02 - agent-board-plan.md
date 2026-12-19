@@ -332,7 +332,10 @@ Depends on items 7 and 8.
 - `capcom check` reports no problem.
 **Commit:** `docs(board): add the Boards page and name the board records`
 
-## 11. End-to-end test across two repositories
+## 11. End-to-end test across two repositories — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): the quiet test writes the second repository's join record with boardlink Session.Record (no network) instead of a networked join, so the 200ms quiet timeout cannot fire before the join on a slow host; the address comes from open's stdout after it returns.
+NOTES (2026-12-19): the blocking wait is woken by a boardlink.Client post sent once websrv.SwapDial sees the wait dial (plus 100ms), so the wait is in flight before the post; close is run in the host's repository, so the peer's post then finds the board gone (exit 3) and removes its own join record.
 
 Depends on items 7, 8 and 9.
 **What:** test-only: `internal/cli/board_e2e_test.go` drives the real commands and a real `websrv.Serve` on loopback. The two temp git repositories share only the address string.
