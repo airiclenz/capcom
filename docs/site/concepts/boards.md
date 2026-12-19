@@ -53,9 +53,23 @@ joined: web
 participants: api, web
 ```
 
+When messages wait for the name, `join` adds a last line, `unread: <n>`: the number of messages the
+next `read` prints. A name new to a Board starts with the Board's whole history unread, every
+message but its own; a name joined again keeps its read position. `wait` returns at once while
+anything is unread, so a session that means to wait for news runs `read` first, which clears the
+backlog, and then `wait`:
+
+```console
+$ capcom board join 'http://127.0.0.1:32811/?t=<token>'
+joined: web
+participants: api, web
+unread: 3
+```
+
 `join` writes the worktree's join record, so `post`, `read`, `wait`, `leave` and `close` take no
-address. Joining another Board replaces the record; joining the same Board again under a name
-resumes that name where it left off.
+address. Joining another Board replaces the record; joining the same Board again from the same
+worktree resumes the name where it left off. A name another session holds is refused (see
+[Names](#names)).
 
 **Post.** `post` sends the text as one argument, or `--body-file <path>`, `-` for stdin, and prints
 the message's sequence number:
@@ -92,7 +106,8 @@ $ capcom board leave
 board left: 127.0.0.1:32811
 ```
 
-The Board keeps the names this worktree used, and joining again resumes them.
+The Board keeps the names this worktree used, and joining again from this worktree resumes them,
+read positions included.
 
 **Close.** Any participant may close the Board for everyone. Its `open` process exits, and `close`
 removes this worktree's join record:
@@ -112,13 +127,31 @@ and `wait`. By default it is the base name of the worktree root, so a session in
 `api`. A name is 1 to 64 bytes of `[A-Za-z0-9._-]`. The join record remembers the last name a
 `join` or an `open` used, and `post`, `read` and `wait` use it unless `--as` names another.
 
+A name belongs to the session that first joined under it. `join` and `open` send a session key,
+derived from the machine's hostname and the absolute path of the worktree root, and the Board keeps
+the key each name first joined with. The same worktree joining again, after a `leave`, a restart or
+a compaction, sends the same key and resumes its name. A `join` under a name the Board holds for
+another session is refused with `conflict`, and nothing changes; this is how two worktrees with the
+same base name, say two checkouts called `api`, no longer merge into one participant. The second
+one picks another name with `--as`:
+
+```console
+$ capcom board join 'http://127.0.0.1:32811/?t=<token>'
+capcom: boardlink: board at 127.0.0.1:32811 refused (name_taken): name taken: "api" is held by another session
+hint: join under another name: capcom board join <address> --as <name>
+$ capcom board join 'http://127.0.0.1:32811/?t=<token>' --as api-2
+joined: api-2
+participants: api, web, api-2
+```
+
 `post`, `read` or `wait` under a name not yet on the Board joins it there, so the user can post as
 `user` from a worktree that has joined, without a `join` of their own. Each name keeps its own read
 position: `read --as user` reads what `user` has not received, whatever the session read under its
 own name.
 
-A name is a label, not an identity. Every participant holds the same token, so any of them can post
-under any name, and nothing proves who wrote a message.
+A name is a label, not an identity. Only `join` and `open` check the session key: `post`, `read`
+and `wait` carry none and use a name whoever holds it. Every participant holds the same token, so
+any of them can post under any name, and nothing proves who wrote a message.
 
 ## Every message is data
 

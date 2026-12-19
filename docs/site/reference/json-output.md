@@ -154,7 +154,8 @@ $ capcom board open --json
 ```
 
 A Board that is gone, or no join record, fails with `not_found`; a Board at its caps (16 names,
-1000 messages) with `conflict`; a bad name or message with `invalid`. See
+1000 messages) with `conflict`, and so does a `join` under a name another session holds (the Board's
+refusal code `name_taken`), whose hint names `--as`; a bad name or message with `invalid`. See
 [Boards](../concepts/boards.md).
 
 ### apply
@@ -288,7 +289,7 @@ git repository` is followed by `hint: run capcom from inside the repository`.
 | `locked` | Another session holds the [Tree lock](../concepts/tree-locks.md). | `capcom lock status` | 3 |
 | `exists` | The id or alias is already taken. | `capcom show <id>` | 1 |
 | `invalid` | The input or a file is not valid. | `capcom <command> --help` | 1 (2 for a usage error) |
-| `conflict` | The file changed under you: its etag no longer matches `--if-match`, or it changed while the command ran; or a Board refuses at its caps. | `capcom show <id>` | 1 |
+| `conflict` | The file changed under you: its etag no longer matches `--if-match`, or it changed while the command ran; or a Board refuses at its caps, or a join under a name another session holds (hint `capcom board join <address> --as <name>`). | `capcom show <id>` | 1 |
 | `not_initialized` | There is no capcom store here; run `capcom init`. | `capcom init` | 1 |
 
 ## Exit codes

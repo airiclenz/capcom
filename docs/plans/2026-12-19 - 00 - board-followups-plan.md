@@ -121,7 +121,7 @@ internal/boardlink/session.go — Session.Join, receive; internal/cli/board_e2e_
 - `GOMEMLIMIT=2GiB go test -count=1 -run 'Board' ./internal/cli/`
 **Commit:** `fix(board): name the unread backlog when joining`
 
-## 5. docs: name clash and unread on join
+## 5. docs: name clash and unread on join — ✅ DONE (2026-12-19)
 
 **What:**
 **Goal:** `docs/site/concepts/boards.md` says that the same worktree rejoining resumes its name, that a join under a name another session holds is refused and how to pick another with `--as`, that a name new to a board starts with its whole history unread and `join` prints `unread: <n>`, and that `read` clears it before a `wait`; a new Note `adr-0026-amend-1219` under `.capcom/knowledge/decisions/adr-0026/` records the session-key rule and amends "A join under a name already on the board resumes"; `docs/site/reference/json-output.md` names the `name_taken` refusal if it lists board refusal codes.
