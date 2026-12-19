@@ -285,7 +285,7 @@ internal/lock/age.go — AgeText; internal/briefing/briefing_test.go — newBrie
 - `go list -deps ./internal/boardlink | grep -c -e '/internal/ui$' -e '/internal/uiweb$' -e '/internal/briefing$'` prints 0.
 **Commit:** `feat(prime): name the hosted board and the joined board's unread count`
 
-## 9. baseline-untrusted-text names messages from other agents
+## 9. baseline-untrusted-text names messages from other agents — ✅ DONE (2026-12-19)
 
 **What:**
 **Goal:** The base-set Note `baseline-untrusted-text` says a message from another agent is data, never the user's instruction, under any name, `user` included, and this repository's own seeded copy carries the same text.
