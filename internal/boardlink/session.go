@@ -119,6 +119,22 @@ func (s *Session) Wait(ctx context.Context, name string, timeout time.Duration) 
 	})
 }
 
+// History returns the oldest messages above the sequence number after on the join record's board,
+// from every sender, with the count of those the reply left out. It stores nothing: no name's
+// cursor, unread count or seen time changes. A board that is gone removes the record and
+// returns ErrGone.
+func (s *Session) History(ctx context.Context, after uint64) (MessagesReply, error) {
+	record, _, err := s.load("")
+	if err != nil {
+		return MessagesReply{}, err
+	}
+	reply, err := s.client(record.Address).History(ctx, after)
+	if err != nil {
+		return MessagesReply{}, s.dropIfGone(record.Address, err)
+	}
+	return reply, nil
+}
+
 // Leave removes the join record, with no network call; the board keeps the names on it.
 func (s *Session) Leave() error {
 	err := os.Remove(s.RecordPath)

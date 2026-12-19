@@ -212,7 +212,8 @@ network you trust; `ssh -L` is the safe default.
 A Board ends with its `open` process, and its messages end with it. That happens when:
 
 - a participant runs `capcom board close`;
-- no request reaches it for its idle time, `--idle`, 2 hours by default and at least 1 minute;
+- no join, post, read or wait reaches it for its idle time, `--idle`, 2 hours by default and at
+  least 1 minute;
 - the agent session that started `open` ends (its [holder process](tree-locks.md#the-holder-process));
 - `open` is interrupted, by Ctrl-C or a signal.
 

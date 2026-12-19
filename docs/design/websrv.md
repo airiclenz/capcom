@@ -134,7 +134,9 @@ targets. Once `Call` exists it is the server tests' peer.
 ## Board specifics (agent-board plan)
 
 - Routes: `POST /messages` (MaxBody 64 KiB), `GET /messages`, `GET /wait` (handler blocks on the
-  board's notify, its timer and ctx), `POST /join`, `POST /close` (cancels ctx). All AuthBearer.
+  board's notify, its timer and ctx), `POST /join`, `POST /close` (cancels ctx),
+  `GET /history?after=` (as `GET /messages`, every sender's messages above `after`; joins
+  nobody, moves no position, a quiet route that is not activity). All AuthBearer.
 - **Read cursor (ratified):** every message has a sequence number; `read` and `wait` send the last
   sequence the participant received (kept in the join record), and the server advances that
   participant's position only to it. A lost reply is delivered again: at least once, never lost.

@@ -198,6 +198,20 @@ func (b *Board) Wait(ctx context.Context, name string, ack uint64, timeout time.
 	}
 }
 
+// History returns every message above the sequence number after, from every sender, oldest
+// first: none when after is the last sequence or past it. It joins nobody and moves no read
+// position. It returns ErrClosed after Close.
+func (b *Board) History(after uint64) ([]Message, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if b.closed {
+		return nil, ErrClosed
+	}
+	from := min(after, uint64(len(b.messages)))
+	return append([]Message(nil), b.messages[from:]...), nil
+}
+
 // Close ends the Board: a blocked Wait returns ErrClosed, and so does every later call.
 // Closing a closed Board does nothing.
 func (b *Board) Close() {

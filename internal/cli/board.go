@@ -30,7 +30,8 @@ const (
 const boardAsUsage = "this session's name on the board (default the base name of the worktree root); " +
 	"refused when another session holds it"
 
-// defaultBoardIdle is how long capcom board open serves with no request by default.
+// defaultBoardIdle is how long capcom board open serves with no join, post, read or wait by
+// default.
 const defaultBoardIdle = 2 * time.Hour
 
 // kindBoard is the --json kind of capcom board open and close.
@@ -88,9 +89,9 @@ const (
 	boardOpenLong = "Serve a message board in the foreground and print its address, " +
 		"http://host:port/?t=<token>, the join command to give other sessions and the ssh -L form " +
 		"that reaches it from another machine.\n\n" +
-		"The board serves until close is run, --idle passes with no request, the process that " +
-		"started it ends, or Ctrl-C. It then exits 0 with one stderr line, board closed: " +
-		"<idle|anchor gone|closed>, and its messages are gone.\n\n" +
+		"The board serves until close is run, --idle passes with no join, post, read or wait, " +
+		"the process that started it ends, or Ctrl-C. It then exits 0 with one stderr line, board " +
+		"closed: <idle|anchor gone|closed>, and its messages are gone.\n\n" +
 		"--as names this session on the board, by default the base name of the worktree root: 1 to " +
 		"64 bytes of [A-Za-z0-9._-]. open joins that name and writes this worktree's join record, " +
 		"which it removes on exit. The name is held for this worktree: a join from another session " +
@@ -158,7 +159,7 @@ func (a *app) newBoardOpenCommand() *cobra.Command {
 			return a.runBoardOpen(cmd, flags)
 		}),
 	}
-	cmd.Flags().DurationVar(&flags.idle, flagIdle, defaultBoardIdle, "stop after this long with no request; at least 1m")
+	cmd.Flags().DurationVar(&flags.idle, flagIdle, defaultBoardIdle, "stop after this long with no join, post, read or wait; at least 1m")
 	cmd.Flags().StringVar(&flags.listen, flagListen, "", "bind this host:port over plain HTTP instead of 127.0.0.1")
 	cmd.Flags().StringVar(&flags.name, flagAs, "", boardAsUsage)
 	return cmd

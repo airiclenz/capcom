@@ -8,6 +8,8 @@
 //   - POST /messages?name=&ack= (body: the message text, at most 64 KiB) -> {"seq":S,"unread":N}
 //   - GET  /messages?name=&ack=          -> {"messages":[{"seq","from","at","text"}],"unread":N}
 //   - GET  /wait?name=&ack=&timeout=     -> as GET /messages, after blocking while nothing is unread
+//   - GET  /history?after=               -> as GET /messages, every sender's messages above after;
+//     it joins nobody, moves no position and is not activity for the quiet timeout
 //   - POST /close                        -> {} (the board closes and the server stops)
 //
 // A messages reply carries the oldest unread messages up to 1 MiB encoded, at least one, and

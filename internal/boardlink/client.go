@@ -81,6 +81,17 @@ func (c *Client) Read(ctx context.Context, name string, ack uint64) (MessagesRep
 	return reply, err
 }
 
+// History returns the oldest messages above the sequence number after, from every sender, with
+// the count of those the reply left out. It joins nobody, moves no read position and does not
+// count as activity for the board's quiet timeout.
+func (c *Client) History(ctx context.Context, after uint64) (MessagesReply, error) {
+	var reply MessagesReply
+	query := url.Values{paramAfter: {strconv.FormatUint(after, 10)}}
+	request := websrv.Request{Method: methodGet, Path: pathHistory, Query: query}
+	err := c.do(ctx, request, &reply)
+	return reply, err
+}
+
 // Wait is Read that blocks on the board while nothing is unread for name, for at most timeout
 // (the board clamps it to its quiet timeout); a reply with no messages is a timeout. No reply
 // within timeout plus 15 seconds is ErrGone.

@@ -549,6 +549,75 @@ func TestWait_EndsWithoutAPost(t *testing.T) {
 	}
 }
 
+// historySeqs returns the sequence numbers History gives for after, failing on an error.
+func historySeqs(t *testing.T, b *Board, after uint64) []uint64 {
+	t.Helper()
+	history, err := b.History(after)
+	if err != nil {
+		t.Fatalf("History(%d): %v", after, err)
+	}
+	return seqsOf(history)
+}
+
+func TestHistory_EverySenderOldestFirst(t *testing.T) {
+	b, _ := newBoard(t)
+	post(t, b, "a", "one")
+	post(t, b, "b", "two")
+	post(t, b, "a", "three")
+
+	history, err := b.History(0)
+
+	if err != nil || !slices.Equal(seqsOf(history), []uint64{1, 2, 3}) {
+		t.Fatalf("History(0) = %v, %v; want [1 2 3], a's own posts included", seqsOf(history), err)
+	}
+	if history[1].From != "b" || history[1].Text != "two" {
+		t.Errorf("History(0)[1] = %+v; want b's \"two\"", history[1])
+	}
+}
+
+func TestHistory_PagesByAfter(t *testing.T) {
+	b, _ := newBoard(t)
+	for _, text := range []string{"one", "two", "three"} {
+		post(t, b, "a", text)
+	}
+
+	tests := []struct {
+		after uint64
+		want  []uint64
+	}{
+		{after: 1, want: []uint64{2, 3}},
+		{after: 2, want: []uint64{3}},
+		{after: 3, want: nil},
+		{after: 99, want: nil},
+	}
+	for _, tt := range tests {
+		if got := historySeqs(t, b, tt.after); !slices.Equal(got, tt.want) {
+			t.Errorf("History(%d) = %v, want %v", tt.after, got, tt.want)
+		}
+	}
+}
+
+func TestHistory_JoinsNobodyAndMovesNoPosition(t *testing.T) {
+	b, _ := newBoard(t)
+	join(t, b, "b", "")
+	post(t, b, "a", "one")
+	post(t, b, "a", "two")
+	unreadSeqs(t, b, "b", 1)
+
+	historySeqs(t, b, 0)
+
+	if got := unreadSeqs(t, b, "b", 0); !slices.Equal(got, []uint64{2}) {
+		t.Errorf("b's Unread after History = %v, want [2]", got)
+	}
+	if got := unreadSeqs(t, b, "c", 0); !slices.Equal(got, []uint64{1, 2}) {
+		t.Errorf("c's Unread after History = %v, want [1 2]", got)
+	}
+	names, err := b.Join("d", "")
+	if err != nil || !slices.Equal(names, []string{"b", "a", "c", "d"}) {
+		t.Errorf("Join(d) after History = %v, %v; want [b a c d], History joining nobody", names, err)
+	}
+}
+
 func TestBoard_EveryCallAfterCloseIsClosed(t *testing.T) {
 	b, _ := newBoard(t)
 	post(t, b, "a", "one")
@@ -559,8 +628,10 @@ func TestBoard_EveryCallAfterCloseIsClosed(t *testing.T) {
 	_, _, postErr := b.Post("a", "two", 0)
 	_, unreadErr := b.Unread("b", 0)
 	_, waitErr := b.Wait(context.Background(), "b", 0, time.Minute)
+	_, historyErr := b.History(0)
 
-	for call, err := range map[string]error{"Join": joinErr, "Post": postErr, "Unread": unreadErr, "Wait": waitErr} {
+	calls := map[string]error{"Join": joinErr, "Post": postErr, "Unread": unreadErr, "Wait": waitErr, "History": historyErr}
+	for call, err := range calls {
 		if !errors.Is(err, ErrClosed) {
 			t.Errorf("%s after Close = %v, want ErrClosed", call, err)
 		}

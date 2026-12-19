@@ -257,10 +257,11 @@ func TestSessionRead_OverOneMiBUnread_ReturnsOneReplyAndTheCountLeft(t *testing.
 func TestSession_BoardGone_RemovesTheRecord(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func(*Session) error{
-		"join": func(s *Session) error { _, err := s.Join(ctx, memoryAddress, "alice", ""); return err },
-		"post": func(s *Session) error { _, err := s.Post(ctx, "", "hi"); return err },
-		"read": func(s *Session) error { _, err := s.Read(ctx, ""); return err },
-		"wait": func(s *Session) error { _, err := s.Wait(ctx, "", time.Second); return err },
+		"join":    func(s *Session) error { _, err := s.Join(ctx, memoryAddress, "alice", ""); return err },
+		"post":    func(s *Session) error { _, err := s.Post(ctx, "", "hi"); return err },
+		"read":    func(s *Session) error { _, err := s.Read(ctx, ""); return err },
+		"wait":    func(s *Session) error { _, err := s.Wait(ctx, "", time.Second); return err },
+		"history": func(s *Session) error { _, err := s.History(ctx, 0); return err },
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
@@ -277,6 +278,42 @@ func TestSession_BoardGone_RemovesTheRecord(t *testing.T) {
 				t.Errorf("%s on a closed board left the join record", name)
 			}
 		})
+	}
+}
+
+func TestSessionHistory_OverServe_LeavesTheRecordUnchanged(t *testing.T) {
+	instance := serveBoard(t)
+	ctx := context.Background()
+	session := NewSession(JoinRecordPath(filepath.Join(t.TempDir(), "capcom")))
+	if _, err := session.Join(ctx, instance.URL(), "alice", ""); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	bob := &Client{Address: instance.URL()}
+	for _, text := range []string{"one", "two"} {
+		if _, err := bob.Post(ctx, "bob", text, 0); err != nil {
+			t.Fatalf("Post(bob, %q): %v", text, err)
+		}
+	}
+	if _, err := session.Post(ctx, "", "mine"); err != nil {
+		t.Fatalf("Post(alice): %v", err)
+	}
+	before, _, err := ReadRecord(session.RecordPath)
+	if err != nil {
+		t.Fatalf("ReadRecord before: %v", err)
+	}
+
+	history, err := session.History(ctx, 0)
+
+	if err != nil || len(history.Messages) != 3 || history.Messages[2].From != "alice" {
+		t.Fatalf("History(0) = %+v, %v; want all 3 messages, alice's own last", history, err)
+	}
+	after, _, err := ReadRecord(session.RecordPath)
+	if err != nil || !reflect.DeepEqual(after, before) {
+		t.Errorf("record after History = %+v, %v; want it unchanged from %+v", after, err, before)
+	}
+	read, err := session.Read(ctx, "")
+	if err != nil || len(read.Messages) != 2 || read.Messages[0].Seq != 1 {
+		t.Errorf("Read after History = %+v, %v; want bob's messages 1 and 2 still unread", read, err)
 	}
 }
 
@@ -314,11 +351,12 @@ func TestSessionJoin_OtherAddress_ReplacesTheRecord(t *testing.T) {
 func TestSession_NoRecord_IsErrNotJoined(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func(*Session) error{
-		"post":  func(s *Session) error { _, err := s.Post(ctx, "alice", "hi"); return err },
-		"read":  func(s *Session) error { _, err := s.Read(ctx, "alice"); return err },
-		"wait":  func(s *Session) error { _, err := s.Wait(ctx, "alice", time.Second); return err },
-		"leave": func(s *Session) error { return s.Leave() },
-		"close": func(s *Session) error { return s.Close(ctx) },
+		"post":    func(s *Session) error { _, err := s.Post(ctx, "alice", "hi"); return err },
+		"read":    func(s *Session) error { _, err := s.Read(ctx, "alice"); return err },
+		"wait":    func(s *Session) error { _, err := s.Wait(ctx, "alice", time.Second); return err },
+		"history": func(s *Session) error { _, err := s.History(ctx, 0); return err },
+		"leave":   func(s *Session) error { return s.Leave() },
+		"close":   func(s *Session) error { return s.Close(ctx) },
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {

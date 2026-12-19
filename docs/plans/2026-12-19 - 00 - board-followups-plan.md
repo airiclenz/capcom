@@ -156,7 +156,11 @@ internal/websrv/serve.go — Serve (doc comment); internal/websrv/lifecycle_test
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/websrv/`
 **Commit:** `feat(websrv): let a route serve requests that do not count as activity`
 
-## 7. board and boardlink: a history read
+## 7. board and boardlink: a history read — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): consequential edit — docs/site/concepts/boards.md: made necessary by the idle wording change in internal/cli/board.go ("no request" became "no join, post, read or wait"; a history read is a request that does not count)
+NOTES (2026-12-19): parseAck now delegates to a new parseSeq(query, param) shared with the history route's after; a malformed after is refused as invalid naming "after"
+NOTES (2026-12-19): the unreleased CHANGELOG line for `capcom board open` (CHANGELOG.md:13) still says "after --idle ... with no request"; the closeout may want to align it with the new wording (not edited here: shared record)
 
 **What:**
 **Goal:** `board.(*Board).History(after uint64) ([]Message, error)` returns every message above `after` from every sender, oldest first, joining nobody and moving no position (`ErrClosed` after Close); `GET /history?after=<seq>` serves it on a quiet route as a `MessagesReply` capped like read (its `Unread` counts the messages left out); `(*Client).History` and `(*Session).History(ctx, after)` call it with the join record's address, never touching any name's cursor, and remove the record on `ErrGone` as other calls do.

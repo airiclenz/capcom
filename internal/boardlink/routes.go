@@ -18,6 +18,7 @@ const (
 	pathJoin     = "/join"
 	pathMessages = "/messages"
 	pathWait     = "/wait"
+	pathHistory  = "/history"
 	pathClose    = "/close"
 )
 
@@ -33,6 +34,7 @@ const (
 	paramKey     = "key"
 	paramAck     = "ack"
 	paramTimeout = "timeout"
+	paramAfter   = "after"
 )
 
 // The HTTP statuses the routes answer with and the client reads.
@@ -94,9 +96,9 @@ type PostReply struct {
 	Unread int    `json:"unread"`
 }
 
-// MessagesReply is the answer of GET /messages and GET /wait: the oldest unread messages, and
-// the count of unread messages the reply left out. Messages is empty after a wait that timed
-// out.
+// MessagesReply is the answer of GET /messages, GET /wait and GET /history: the oldest unread
+// messages (for a history, the oldest above its after), and the count of those the reply left
+// out. Messages is empty after a wait that timed out.
 type MessagesReply struct {
 	Messages []Message `json:"messages"`
 	Unread   int       `json:"unread"`
@@ -109,7 +111,8 @@ type errorReply struct {
 }
 
 // Routes serves b as the board's websrv routes. A wait's timeout is clamped to idle, the
-// server's quiet timeout, and blocks on the handler's ctx; POST /close closes b, calls stop
+// server's quiet timeout, and blocks on the handler's ctx; GET /history is a quiet route, so a
+// view that only follows the board does not keep it open; POST /close closes b, calls stop
 // (which must end the server, as cancelling Serve's ctx does) and still answers 200.
 func Routes(b *board.Board, idle time.Duration, stop func()) []websrv.Route {
 	return []websrv.Route{
@@ -124,6 +127,9 @@ func Routes(b *board.Board, idle time.Duration, stop func()) []websrv.Route {
 		}},
 		{Method: methodGet, Path: pathWait, Handle: func(ctx context.Context, request *websrv.Request) websrv.Response {
 			return handleWait(ctx, b, idle, request)
+		}},
+		{Method: methodGet, Path: pathHistory, IsQuiet: true, Handle: func(_ context.Context, request *websrv.Request) websrv.Response {
+			return handleHistory(b, request)
 		}},
 		{Method: methodPost, Path: pathClose, Handle: func(context.Context, *websrv.Request) websrv.Response {
 			b.Close()
@@ -197,18 +203,38 @@ func handleWait(ctx context.Context, b *board.Board, idle time.Duration, request
 	return encodeReply(fitReply(unread))
 }
 
+// handleHistory answers with the messages above the query's after from every sender, joining
+// nobody and moving no read position.
+func handleHistory(b *board.Board, request *websrv.Request) websrv.Response {
+	after, err := parseSeq(request.Query, paramAfter)
+	if err != nil {
+		return refusal(err)
+	}
+	history, err := b.History(after)
+	if err != nil {
+		return refusal(err)
+	}
+	return encodeReply(fitReply(history))
+}
+
 // parseAck reads the ack parameter, a decimal sequence number; absent means 0. A malformed one
 // is an error wrapping board.ErrInvalid.
 func parseAck(query url.Values) (uint64, error) {
-	text := query.Get(paramAck)
+	return parseSeq(query, paramAck)
+}
+
+// parseSeq reads the parameter param, a decimal sequence number; absent means 0. A malformed one
+// is an error wrapping board.ErrInvalid.
+func parseSeq(query url.Values, param string) (uint64, error) {
+	text := query.Get(param)
 	if text == "" {
 		return 0, nil
 	}
-	ack, err := strconv.ParseUint(text, 10, 64)
+	seq, err := strconv.ParseUint(text, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("%w: ack %q is not a sequence number", board.ErrInvalid, text)
+		return 0, fmt.Errorf("%w: %s %q is not a sequence number", board.ErrInvalid, param, text)
 	}
-	return ack, nil
+	return seq, nil
 }
 
 // parseTimeout reads the timeout parameter, a Go duration such as "10m0s" that is not negative.
@@ -222,7 +248,7 @@ func parseTimeout(query url.Values) (time.Duration, error) {
 }
 
 // fitReply puts the oldest of unread into a reply, as many as fit in maxReplyMessages encoded
-// and at least one, and counts the rest as unread.
+// and at least one, and counts the rest as unread. A history passes its messages as unread.
 func fitReply(unread []board.Message) MessagesReply {
 	reply := MessagesReply{Messages: make([]Message, 0, len(unread))}
 	size := 0

@@ -235,6 +235,7 @@ func TestRoutes_MalformedParameters_AreInvalid(t *testing.T) {
 		{"post with a negative ack", websrv.Request{Method: "POST", Path: pathMessages, Query: url.Values{paramName: {"alice"}, paramAck: {"-1"}}, Body: []byte("hi")}},
 		{"wait without a timeout", websrv.Request{Method: "GET", Path: pathWait, Query: url.Values{paramName: {"alice"}}}},
 		{"wait with a negative timeout", websrv.Request{Method: "GET", Path: pathWait, Query: url.Values{paramName: {"alice"}, paramTimeout: {"-1s"}}}},
+		{"history with an after that is not a number", websrv.Request{Method: "GET", Path: pathHistory, Query: url.Values{paramAfter: {"x"}}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -259,6 +260,76 @@ func TestClient_ClosedBoard_IsGone(t *testing.T) {
 
 	if !errors.Is(err, ErrGone) || fixture.wire.status() != 410 {
 		t.Fatalf("Read on a closed board = %v (status %d); want ErrGone with status 410", err, fixture.wire.status())
+	}
+}
+
+func TestClient_HistoryClosedBoard_IsGone(t *testing.T) {
+	fixture := newFixture(t, board.DefaultLimits)
+	fixture.board.Close()
+
+	_, err := fixture.client.History(context.Background(), 0)
+
+	if !errors.Is(err, ErrGone) || fixture.wire.status() != 410 {
+		t.Fatalf("History on a closed board = %v (status %d); want ErrGone with status 410", err, fixture.wire.status())
+	}
+}
+
+func TestClient_History_EverySenderAndNoPositionMoved(t *testing.T) {
+	fixture := newFixture(t, board.DefaultLimits)
+	client, ctx := fixture.client, context.Background()
+	for _, post := range []struct{ name, text string }{{"alice", "one"}, {"bob", "two"}, {"alice", "three"}} {
+		if _, err := client.Post(ctx, post.name, post.text, 0); err != nil {
+			t.Fatalf("Post(%s): %v", post.name, err)
+		}
+	}
+
+	all, err := client.History(ctx, 0)
+	if err != nil || len(all.Messages) != 3 || all.Unread != 0 || all.Messages[0].From != "alice" || all.Messages[1].Text != "two" {
+		t.Fatalf("History(0) = %+v, %v; want messages 1 to 3 from both senders, 0 left out", all, err)
+	}
+	paged, err := client.History(ctx, 2)
+	if err != nil || len(paged.Messages) != 1 || paged.Messages[0].Seq != 3 {
+		t.Fatalf("History(2) = %+v, %v; want message 3 alone", paged, err)
+	}
+
+	read, err := client.Read(ctx, "alice", 0)
+	if err != nil || len(read.Messages) != 1 || read.Messages[0].Seq != 2 {
+		t.Errorf("Read(alice, 0) after History = %+v, %v; want bob's message 2 still unread", read, err)
+	}
+	late, err := client.Join(ctx, "carol", "", 0)
+	if err != nil || strings.Join(late.Participants, ",") != "alice,bob,carol" || late.Unread != 3 {
+		t.Errorf("Join(carol) after History = %+v, %v; want [alice bob carol], History joining nobody", late, err)
+	}
+}
+
+func TestRoutes_OnlyHistoryIsQuiet(t *testing.T) {
+	for _, route := range Routes(board.New(board.DefaultLimits, &fakeClock{}), testIdle, func() {}) {
+		if isHistory := route.Path == pathHistory; route.IsQuiet != isHistory {
+			t.Errorf("%s %s IsQuiet = %v, want %v", route.Method, route.Path, route.IsQuiet, isHistory)
+		}
+	}
+}
+
+func TestHistory_ThreeLargeMessages_ArriveOverTwoReplies(t *testing.T) {
+	const messageBytes = 400 << 10
+	limits := board.DefaultLimits
+	limits.MaxMessageBytes = messageBytes
+	fixture := newFixture(t, limits)
+	client, ctx := fixture.client, context.Background()
+	for i := range 3 {
+		if _, err := client.Post(ctx, "bob", strings.Repeat("x", messageBytes), 0); err != nil {
+			t.Fatalf("Post %d: %v", i+1, err)
+		}
+	}
+
+	first, err := client.History(ctx, 0)
+	if err != nil || len(first.Messages) != 2 || first.Unread != 1 {
+		t.Fatalf("first History = %d messages, %d left out, %v; want 2 and 1", len(first.Messages), first.Unread, err)
+	}
+	second, err := client.History(ctx, first.Messages[1].Seq)
+
+	if err != nil || len(second.Messages) != 1 || second.Messages[0].Seq != 3 || second.Unread != 0 {
+		t.Fatalf("second History = %d messages, %d left out, %v; want message 3 and 0", len(second.Messages), second.Unread, err)
 	}
 }
 
