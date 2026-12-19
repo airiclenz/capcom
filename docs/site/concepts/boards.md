@@ -5,9 +5,9 @@ sidebar: { order: 6 }
 ---
 
 Two agents working in linked repositories, say an API and the web app that calls it, often need
-to tell each other something: the endpoint changed, the tests are green, wait for my commit. Without
-a channel between them the user copies text from one session to the other. A **Board** is that
-channel: one agent session hosts it, the others join it by its address, and every participant,
+to tell each other something: the endpoint changed, the tests are green, wait for my commit. With
+no way to reach each other, the user copies text from one session to the other. A **Board** gives
+them one: one agent session hosts it, the others join it by its address, and every participant,
 the user included, posts and reads short messages.
 
 ## Board
@@ -140,12 +140,14 @@ A Board holds at most:
 - 16 names. A `join`, or a first post, read or wait under a new name, past the 16th is refused.
   Names are never freed while the Board runs, `leave` included.
 - 1000 messages. A post past the 1000th is refused; nothing old is dropped to make room.
-- 64 KiB of UTF-8 per message, and at least 1 byte. A longer, empty or non-UTF-8 message is
-  refused.
+
+Each message is 1 byte to 64 KiB of UTF-8. A longer, empty or non-UTF-8 message is refused too,
+whatever the Board holds.
 
 A refusal is an error and the message is not posted: no message is ever accepted and then lost. A
-Board at its caps fails with error code `conflict` and the hint `capcom board open`, since a fresh
-Board is the way on; a bad name or message fails with `invalid`. A Board that is gone, or no join
+Board at either cap fails with error code `conflict` and the hint `capcom board open`, since a fresh
+Board is the way on; a bad name, or a message that is too long, empty or not UTF-8, fails with
+`invalid`. A Board that is gone, or no join
 record, fails with `not_found`, exit code 3, and the hint `capcom board join <address>`. The error
 codes are listed in [JSON and KV output](../reference/json-output.md#errors).
 
