@@ -955,9 +955,10 @@ ui:
     closed: "session-store"
 ```
 
-- **ui.tab** — the open tab: `ready`, `issues`, `knowledge` or `closed`. A name this capcom does
-  not know opens Ready.
-- **ui.selected** — the id selected on each tab, keyed by the same names. An id that is gone, or
+- **ui.tab** — the open tab: `ready`, `issues`, `knowledge`, `closed` or `board`. A name this
+  capcom does not know opens Ready.
+- **ui.selected** — the id selected on each tab, keyed by the same names; `board` selects nothing
+  and has no key. An id that is gone, or
   not on its tab, selects the first row; one the Issues or Knowledge tree still holds, a closed
   Issue or a retired Note among them, is selected and revealed.
 

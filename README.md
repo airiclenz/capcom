@@ -90,8 +90,9 @@ line naming the command that fixes them, so an agent recovers without guessing.
 `capcom ui` opens a full-screen terminal UI to browse and update issues and Notes without
 leaving the terminal.
 
-- **Four tabs:** Issues (a collapsible tree), Ready, Knowledge and Closed (the closed issues,
-  newest first), on keys `1` to `4`, each with its count.
+- **Five tabs:** Issues (a collapsible tree), Ready, Knowledge, Closed (the closed issues,
+  newest first), each with its count, and Board (the [board](docs/site/concepts/boards.md) this
+  worktree joined, to follow and post to as `user` with `p`), on keys `1` to `5`.
 - **Opens where you left off:** it remembers the tab and selection per worktree;
   `capcom ui closed <id>` opens straight on a tab and an issue.
 - **Detail pane** with rendered markdown and clickable issue and Note links.

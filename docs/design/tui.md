@@ -17,7 +17,7 @@ node, and it never edits dependencies, labels or titles.
 ## Command
 
 ```
-capcom ui [issues|ready|knowledge|closed] [id]
+capcom ui [issues|ready|knowledge|closed|board] [id]
 ```
 
 - No argument reopens on the tab and each tab's selection last saved for this worktree in
@@ -27,27 +27,27 @@ capcom ui [issues|ready|knowledge|closed] [id]
   names. An id the tab does not hold is a status-bar notice; a stored id that is gone or not on its
   tab, or a stored tab name this binary does not know, falls back to the first row or Ready
   silently. A stored id the Issues or Knowledge tree still holds, closed or retired among them, is
-  selected and revealed.
+  selected and revealed. `board` takes no id: an id after it is a usage error.
 - It needs a terminal: when stdin or stdout is not a TTY it fails with an error and exit code 1.
 - `--json` does not apply and is refused.
 
 ## Layout
 
 ```
- Issues  │  Ready  │  Knowledge  │  Closed  v0.7.0 · capcom
-─────────────────────┬─────────────────────────────────────
-▼ capcom-ui        ┃ │ Ready queue view                   ┃
-┝ ▶ ready-view     ┃ │                                    ┃
-┕ ▼ issue-detail   ┃ │ status: active · P1                ┃
-  ┕ · deep-links   ┃ │ deps: knowledge-view               │
-▶ release-x        │ │                                    │
-· docs-pass        │ │ Body markdown...                   │
-─────────────────────┴─────────────────────────────────────
+ Issues  │  Ready  │  Knowledge  │  Closed  │  Board  v0.7.0 · capcom
+─────────────────────┬───────────────────────────────────────────────
+▼ capcom-ui        ┃ │ Ready queue view                             ┃
+┝ ▶ ready-view     ┃ │                                              ┃
+┕ ▼ issue-detail   ┃ │ status: active · P1                          ┃
+  ┕ · deep-links   ┃ │ deps: knowledge-view                         │
+▶ release-x        │ │                                              │
+· docs-pass        │ │ Body markdown...                             │
+─────────────────────┴───────────────────────────────────────────────
  lock  free · ? help · q quit
 ```
 
-- **Tab bar**: Issues, Ready, Knowledge, Closed, in that order for `1 2 3 4`. Each tab keeps its own
-  selection, expanded nodes and filter. The open tab and each tab's selection persist across runs
+- **Tab bar**: Issues, Ready, Knowledge, Closed, Board, in that order for `1 2 3 4 5`. Each tab
+  keeps its own selection, expanded nodes and filter; Board has none of the three, and no count. The open tab and each tab's selection persist across runs
   in `ui-state.yaml`, per worktree (ADR 0015): a tab change saves at once, a selection change one
   second after the last (`internal/ui/uistate.go` debounces), and quitting flushes a pending save;
   the first failed load or save of a session is a status-bar notice. A `─` rule in the border colour sets it off from the panes,
@@ -171,6 +171,29 @@ ending in `…`, so scrolling never shifts the types or the titles. It shares Re
 reopens the selected issue, which leaves the tab on the next read; `e` opens its file; `a`, `s`,
 `c` and `L` do nothing here. `d` opens the dependency view as on the Ready and Issues tabs.
 
+### Board tab
+
+One pane across the body, no sidebar, detail pane, divider or layout button
+(`internal/ui/board.go`). Opening the tab reads `<git-dir>/capcom/board-join.json`; with none it
+shows `no board: capcom board open, or capcom board join <address>`. With a record it shows the
+board's host and port, never the token, and the joined name, then every message as
+`#<seq> <from> <hh:mm>` (local time) with each text line behind `  | `, sender and text through
+`termsafe.Escape`. While the tab is shown, each tick runs at most one `boardlink.Client.History`
+read above the last sequence shown (`GET /history?after=<seq>`, 10s timeout): it joins nobody,
+moves no read position and is a quiet route, so watching never keeps a board alive (ADR 0026
+amendment of 2026-12-19). It goes through a `Client`, never a `Session`, so a gone board leaves
+the join record in place: the pane ends in `board closed` and stops reading until the tab is opened
+again; another failure shows `board: <error>` until a read succeeds. A pane at its last line
+follows new messages.
+
+`p` opens a one-line prompt (`post as user: `) and posts the line as `user` with ack 0, off the
+update loop; a blank line posts nothing and a refusal is a `board post: <error>` notice. The post
+touches no store file, so it asks no Tree lock question. A read-only (ui-web without
+`--allow-writes`) session refuses `p` with
+`read-only: restart capcom ui --web with --allow-writes to post to the board`. `?`, Tab, the tab
+keys, the scroll keys, ctrl+l and `q` act as elsewhere; every other key and a click in the pane
+do nothing, and the wheel scrolls three rows.
+
 ### Filter
 
 `/` opens a filter line over the current sidebar: free text matches the title and body (as
@@ -221,7 +244,7 @@ the holder's, even from a process that descends from the holder process.
 ```
 move     ↑↓←→  j k h l
 expand   → / l    collapse ← / h
-tabs     Tab  1 Issues  2 Ready  3 Knowledge  4 Closed
+tabs     Tab  1 Issues  2 Ready  3 Knowledge  4 Closed  5 Board
 open     Enter    back     Esc
 scroll   PgUp PgDn  ctrl+u ctrl+d
 resize   < >      drag the divider, double-click resets
@@ -231,7 +254,7 @@ status   s        claim    a
 close    c        reopen   R
 log      L        editor   e
 help     ?        quit     q
-repaint  ctrl+l
+repaint  ctrl+l   post     p
 ```
 
 `?` shows the full map. `v` toggles the layout where the terminal fits both (see Layout). Prompts (reason, log text, confirmations) take Enter to submit and Esc

@@ -245,7 +245,13 @@ internal/ui/readonly_test.go — TestHelpRows_NoOptions_IsTheFullKeyMap; interna
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/`
 **Commit:** `feat(ui): post to the board as user from the Board tab`
 
-## 11. docs: the Board tab
+## 11. docs: the Board tab — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): consequential edit — .capcom/knowledge/decisions/adr-0015.md: made necessary by the new Note adr-0015-amend-1219 (the ADR's index paragraph and Status line name its amendments)
+NOTES (2026-12-19): consequential edit — .capcom/knowledge/decisions/adr-0026.md: made necessary by extending adr-0026-amend-1219 (Status line and reading order now name the amendment, which item 5 had left unlisted)
+NOTES (2026-12-19): consequential edit — internal/uiweb/session_test.go: made necessary by the regression guard's tab-set grep (comment "the four tabs on the tab bar" now says the four issue and Note tabs, Board aside; comment only)
+NOTES (2026-12-19): adr-0026-amend-1219 title widened to name the history read and the Board tab, since the Note now carries both; the ADR 0026 amendment was edited by hand, then capcom check (no problems)
+NOTES (2026-12-19): the screen diagrams in terminal-ui.md and tui.md were widened by 10 columns to fit the Board label; terminal-ui.md also gained a "The Board tab" subsection, `capcom ui board` in Start it, `board` in the tab-name list, `p` in the keys block and the Board-pane wheel in Mouse
 
 **What:**
 **Goal:** `docs/site/getting-started/terminal-ui.md` documents the Board tab, `5`, `p` and the ui-web refusal; `docs/site/concepts/boards.md` says the user can follow and post from `capcom ui`, that the view reads history without moving any read position, and that viewing does not keep a board alive; `docs/design/tui.md` and `docs/site/reference/file-format.md` list `board` as a tab name; a Note `adr-0015-amend-1219` adds `board` to `ui.tab`; the Note `adr-0026-amend-1219` (item 5) gains the history route and replaces the "later issue (`board-ui`)" out-of-scope line.

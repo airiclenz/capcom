@@ -1,13 +1,14 @@
 ---
 title: "Terminal UI"
-description: "Watch the Issues and Knowledge change while agents work, and claim, set a status, close, reopen or log an Issue from capcom ui, in a terminal or in a browser."
+description: "Watch the Issues, the Knowledge and the Board change while agents work, and claim, set a status, close, reopen or log an Issue, or post to the Board, from capcom ui, in a terminal or in a browser."
 sidebar: { order: 4 }
 ---
 
 `capcom ui` is a terminal UI for the person working next to the coding agents. It shows the Ready
-queue, the Issue tree, the Knowledge tree and the closed Issues, redraws them as the agents
-change the files, and makes the small changes a supervisor makes: claim an Issue, set its Status,
-close or reopen it, add a Log entry. Anything larger opens the file in your editor.
+queue, the Issue tree, the Knowledge tree, the closed Issues and the [Board](../concepts/boards.md)
+this worktree joined, redraws them as the agents change the files and post, and makes the small
+changes a supervisor makes: claim an Issue, set its Status, close or reopen it, add a Log entry,
+post to the Board. Anything larger opens the file in your editor.
 
 It is a viewer with light writes, not an editor: it never creates, renames, moves or removes an
 Issue or a Note, and it never edits dependencies, labels or titles. Every write it makes is the
@@ -21,13 +22,14 @@ capcom ui issues                    # the Issues tab
 capcom ui issues login-timeout-race # the Issues tab with that Issue selected
 capcom ui knowledge store-layout    # the Knowledge tab with that Note selected
 capcom ui closed login-timeout-race # the Closed tab with that closed Issue selected
+capcom ui board                     # the Board tab
 ```
 
 With no argument `capcom ui` reopens where you left it in this worktree: on the tab you were on,
 with the Issue or Note you had selected on each tab selected again, a closed Issue or a retired
 Note revealed in its tree. The first time, it opens on the Ready tab. The first argument names the
-tab (`ready`, `issues`, `knowledge` or `closed`), and an id after it selects that Issue or Note
-there; an Alias resolves as it does for `capcom show`. The arguments win: a tab name opens that
+tab (`ready`, `issues`, `knowledge`, `closed` or `board`), and an id after it selects that Issue
+or Note there, on every tab but `board`, which takes none; an Alias resolves as it does for `capcom show`. The arguments win: a tab name opens that
 tab, and every tab still selects what it last had, except where an id names the selection. An id
 the tab does not hold is reported in the status bar; a remembered one that is gone just selects
 the first row.
@@ -47,21 +49,22 @@ browser instead and needs no terminal; see [In a browser](#in-a-browser). The fl
 ## The screen
 
 ```text
- Issues [12]  │  Ready [4]  │  Knowledge [9]  │  Closed [31]  vX.Y.Z · capcom
-─────────────────────┬───────────────────────────────────────────────────────
-▼ capcom-ui        ┃ │ Ready queue view                                     ┃
-┝ ▶ ready-view     ┃ │                                                      ┃
-┕ ▼ issue-detail   ┃ │ status: active · P1                                  ┃
-  ┕ · deep-links   ┃ │ deps: knowledge-view                                 │
-▶ release-x        │ │                                                      │
-· docs-pass        │ │ Body markdown...                                     │
-─────────────────────┴───────────────────────────────────────────────────────
+ Issues [12]  │  Ready [4]  │  Knowledge [9]  │  Closed [31]  │  Board   vX.Y.Z · capcom
+─────────────────────┬─────────────────────────────────────────────────────────────────
+▼ capcom-ui        ┃ │ Ready queue view                                               ┃
+┝ ▶ ready-view     ┃ │                                                                ┃
+┕ ▼ issue-detail   ┃ │ status: active · P1                                            ┃
+  ┕ · deep-links   ┃ │ deps: knowledge-view                                           │
+▶ release-x        │ │                                                                │
+· docs-pass        │ │ Body markdown...                                               │
+─────────────────────┴─────────────────────────────────────────────────────────────────
  lock  free · ? help · q quit
 ```
 
-- **Tab bar**: Issues, Ready, Knowledge and Closed. `Tab` moves to the next one, and `1`, `2`,
-  `3` and `4` open Issues, Ready, Knowledge and Closed directly. Each tab keeps its own selection,
-  expanded nodes and filter. Each label counts what its tab lists with no filter, as `Ready [4]`:
+- **Tab bar**: Issues, Ready, Knowledge, Closed and Board. `Tab` moves to the next one, and `1`,
+  `2`, `3`, `4` and `5` open Issues, Ready, Knowledge, Closed and Board directly. Each tab keeps its
+  own selection, expanded nodes and filter. Each label but Board's counts what its tab lists with
+  no filter, as `Ready [4]`:
   the Issues outside a closed category, the Ready queue, the Notes the Knowledge tree shows, and
   the Issues in a closed category. With a filter in effect
   it counts the matches the tab shows over that total, as `Ready [1/4]`; a `status:` filter naming
@@ -163,6 +166,8 @@ described under [The state file](../reference/file-format.md#the-state-file).
   Closed date (`2026-10-26`, in UTC), id, priority, type and title; two closed at the same time sort by id. The
   only writes here are `R`, which reopens the Issue and takes it off the tab, and `e`; `a`, `s`,
   `c` and `L` do nothing.
+- **Board** shows the [Board](#the-board-tab) this worktree joined or hosts, and posts to it with
+  `p`. It is one pane across the screen, with no sidebar, filter or detail pane.
 
 On the Ready and Issues tabs the Statuses line up in one column and the priorities in another, at
 every depth of the Tree, so they stay put as you scroll.
@@ -178,12 +183,55 @@ Both trees open collapsed to the top level. Selecting an id, from the command li
 a link, expands its ancestors; a hidden one (a Closed Issue, a Retired or Background Note) shows
 muted, with its ancestors, for as long as it stays selected.
 
+### The Board tab
+
+The Board tab follows the [Board](../concepts/boards.md) named by this worktree's join record, the
+one `capcom board open` or `capcom board join` wrote. It shows the Board's host and port, never
+its token, and the name the worktree joined under, then every message on the Board, oldest first
+and the newest at the bottom: a header line `#<seq> <from> <hh:mm>`, in your local time, then the
+text with every line behind `  | `. A sender or a text holding a control character shows it as
+visible `\xHH` text, so a message cannot move the cursor, set the title or recolour the screen.
+
+```text
+board  127.0.0.1:32811
+name   api
+
+#1 web 09:49
+  | api-limits: the 429 body now carries retry_after
+#2 user 09:51
+  | merged: go ahead
+```
+
+With no join record the tab says how to get one:
+`no board: capcom board open, or capcom board join <address>`. It reads the join record each time
+you open the tab, so a Board joined or left since shows there, and it never joins, leaves or
+rewrites the record itself.
+
+While the tab is shown it reads the Board's new messages about once a second, from every sender,
+`user` and this worktree's own name included. Reading them joins no
+name, moves no one's read position and does not keep the Board alive: `capcom board read` in any
+session still prints what that session has not received, and a Board nobody else uses still ends
+at its idle time while you watch it. A pane scrolled to its last line follows the newest message;
+scrolled up, it stays where it is. The arrows, `j` `k`, PgUp, PgDn, ctrl+u, ctrl+d and the wheel
+scroll it. A Board that is gone shows `board closed` under its messages and is read no more until
+you open the tab again; a read that fails shows `board: <error>` there until one succeeds.
+
+`p` opens a one-line prompt, `post as user: `, and Enter posts the line to the Board as `user`,
+the post `capcom board post --as user` makes, so `user` joins the Board as a name of its own on
+its first post. The post moves no read position, and it shows in the pane on the next read. A
+blank line posts nothing, and a post the Board refuses, such as one past its 1000 messages, shows
+`board post: <error>` in the status bar. A post writes nothing to the store, so the Tree lock is
+not asked about. With no Board joined `p` does nothing.
+
+`?`, Tab, `1` to `5`, ctrl+l and `q` act there as on every tab. Every other key does nothing on the
+Board tab: Enter, Esc, the writes on an Issue, `e`, `/`, `d`, `<`, `>` and `v` among them. A click in the pane does nothing, and the layout button is not drawn.
+
 ## Keys
 
 ```text
 move     ↑↓←→  j k h l
 expand   → / l    collapse ← / h
-tabs     Tab  1 Issues  2 Ready  3 Knowledge  4 Closed
+tabs     Tab  1 Issues  2 Ready  3 Knowledge  4 Closed  5 Board
 open     Enter    back     Esc
 scroll   PgUp PgDn  ctrl+u ctrl+d
 resize   < >      drag the divider, double-click resets
@@ -193,7 +241,7 @@ status   s        claim    a
 close    c        reopen   R
 log      L        editor   e
 help     ?        quit     q
-repaint  ctrl+l
+repaint  ctrl+l   post     p
 ```
 
 - The up and down arrows and `j` `k` move the sidebar's selection. On a tree, → and `l` expand the
@@ -210,7 +258,9 @@ repaint  ctrl+l
   or garbled. It works on every tab and on the help screen, but not while a prompt, the status
   picker or the filter line is open. The UI repaints the same way when the
   editor exits.
-- Prompts (a reason, a Log entry, a confirmation) take Enter to submit and Esc to cancel; a
+- `p` posts to the Board on the Board tab; see [The Board tab](#the-board-tab). The help screen
+  names it there only, and leaves it out in a read-only browser session.
+- Prompts (a reason, a Log entry, a post, a confirmation) take Enter to submit and Esc to cancel; a
   confirmation also takes `y` and `n`.
 
 ### Dependencies
@@ -365,7 +415,7 @@ the screen opens, with `CAPCOM_UI_TRACE: <path>: <error>`.
   Issues tab or that Note in the Knowledge tab. URLs and file references are styled but not
   followed. Body links are mouse-only.
 - The wheel over the sidebar moves the selection a row; over the detail pane it scrolls three rows,
-  or moves the dependency view's cursor.
+  or moves the dependency view's cursor; over the Board tab's pane it scrolls three rows.
 - A drag on the divider between the panes resizes the sidebar, and a double-click on it resets
   it; in the stacked layout the divider is the rule row between the panes. See
   [Resizing the sidebar](#resizing-the-sidebar).
@@ -433,8 +483,11 @@ to write wins.
 
 - **Read-only unless `--allow-writes`.** Without the flag no browser session writes: `a`, `s`,
   `c`, `R` and `L` show `read-only: restart capcom ui --web with --allow-writes to change Issues`
-  in the status bar, and the help screen leaves them out. `--allow-writes` lets every session make
-  the writes under [Writes](#writes), with the same Tree lock question.
+  in the status bar, and the help screen leaves them out. `p` on the Board tab shows
+  `read-only: restart capcom ui --web with --allow-writes to post to the board` and opens no
+  prompt; the tab still shows the Board's messages. `--allow-writes` lets every session make the
+  writes under [Writes](#writes), with the same Tree lock question, and post to the Board as
+  `user`.
 - **No editor.** `e` never runs `$VISUAL` or `$EDITOR`, which would open on the serving machine;
   it shows `the editor is not available in a web session`, and the help screen leaves it out.
 - **Copy through the browser only.** A drag in the detail pane copies through OSC 52 to the

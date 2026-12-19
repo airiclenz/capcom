@@ -36,7 +36,7 @@ const shortSizeWait = 100 * time.Millisecond
 // testVersion is the release version the test sessions' tab bar names.
 const testVersion = "1.2.3"
 
-// tabLabels are the labels of the four tabs on the tab bar.
+// tabLabels are the labels of the four issue and Note tabs on the tab bar, Board aside.
 var tabLabels = []string{"Issues", "Ready", "Knowledge", "Closed"}
 
 // knowledgeTabLine matches the line of a saved worktree state file that names the Knowledge tab.
