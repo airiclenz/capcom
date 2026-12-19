@@ -199,7 +199,12 @@ internal/cli/complete.go — completeUITarget; internal/cli/ui.go — uiTarget
 - `GOMEMLIMIT=2GiB go test -count=1 -run 'UI|Complete' ./internal/cli/`
 **Commit:** `feat(ui): add a Board tab`
 
-## 9. ui: the Board tab shows the board's messages and follows them
+## 9. ui: the Board tab shows the board's messages and follows them — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): boardSource carries History only, as History(ctx, address, after): the reads go through a boardlink.Client at the join record's address (the regression guard), so the address is an argument; Post is left to item 10, which has its first caller
+NOTES (2026-12-19): consequential edit — internal/ui/doc.go: made necessary by board.go now following the board's history (the file map's line for board.go)
+NOTES (2026-12-19): beyond the item text: a reply that left messages out (Unread > 0) reads the rest at once; each read is bounded by a 10s timeout (boardFetchTimeout) besides the model's context, so a board that stops answering frees the one read in flight; each read of the join record (every switch to the tab) clears a gone board or a failed read and tries the board once more; a pane showing its last line follows new messages, one scrolled up stays put
+NOTES (2026-12-19): the history read is started on the tick only while polling runs: once another capcom version's index stops polling (no more ticks), the Board tab stops following too
 
 **What:**
 **Goal:** while the Board tab is shown and a join record exists, the view fetches the board's history and then new messages about once per refresh tick, with at most one fetch in flight, cancelled when the program ends; it makes no board call while another tab is shown; each message renders as `#<seq> <from> <hh:mm>` then its text lines prefixed `  | `, escaped through `internal/termsafe`, newest at the bottom; a gone board shows `board closed` and stops fetching; a failed fetch shows its error on the tab.

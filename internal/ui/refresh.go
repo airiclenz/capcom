@@ -87,12 +87,14 @@ func (s *session) poll() refreshedMsg {
 	return msg
 }
 
-// tickUpdate polls the index, unless polling has stopped.
+// tickUpdate polls the index, unless polling has stopped, and, while the Board tab is shown, reads
+// the board's new messages.
 func (m model) tickUpdate() (model, tea.Cmd) {
 	if m.isPollingStopped {
 		return m, nil
 	}
-	return m, pollIndex(m.session)
+	m, fetch := m.fetchBoard()
+	return m, tea.Batch(pollIndex(m.session), fetch)
 }
 
 // applyRefreshed takes in one poll: the Tree lock, the config.yaml and refresh notices, and, when

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"flag"
 	"io/fs"
 	"os"
@@ -13,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/airiclenz/capcom/internal/boardlink"
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/store"
 )
@@ -165,11 +167,15 @@ func newTestModel(t *testing.T, ts *testStore, width, height int) model {
 // writes that do nothing, and the copy notice's clear is never scheduled, so a test sends
 // flashClearMsg itself. Nor is a selection's debounced save to the worktree state file: a test
 // that needs it replaces saveTick or sends selectionSaveMsg itself. Nor is the check on a pending
-// detail read: a test that needs it replaces detailTick or sends detailWatchMsg itself.
+// detail read: a test that needs it replaces detailTick or sends detailWatchMsg itself. Nor does a
+// read of a board's history leave the process: every one answers with no messages, and a test that
+// needs a board replaces boardSource before it opens the Board tab.
 func startModel(t *testing.T, options Options, width, height int) model {
 	t.Helper()
 	m := newModel(options)
+	t.Cleanup(m.cancelBoard)
 	m.tick = noTick
+	m.boardSource = emptyBoard{}
 	m.setClipboard = noSetClipboard
 	m.writeNative = noWrite
 	m.writeTmux = noWrite
@@ -178,6 +184,15 @@ func startModel(t *testing.T, options Options, width, height int) model {
 	m.detailTick = noFlashTick
 	m = drive(t, m, m.Init())
 	return press(t, m, tea.WindowSizeMsg{Width: width, Height: height})
+}
+
+// emptyBoard stands in for the board client in tests: every read of a history answers with no
+// messages, and no call leaves the process.
+type emptyBoard struct{}
+
+// History answers with no messages.
+func (emptyBoard) History(context.Context, string, uint64) (boardlink.MessagesReply, error) {
+	return boardlink.MessagesReply{}, nil
 }
 
 // noTick stands in for scheduleTick in tests: it schedules nothing.

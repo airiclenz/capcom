@@ -160,6 +160,7 @@ func Run(options Options) error {
 	program := tea.NewProgram(initial, programOptions(options)...)
 	stopResizes := forwardResizes(program, options.Resizes)
 	final, err := program.Run()
+	initial.cancelBoard()
 	stopResizes()
 	if isStoppedByContext(options.Context, err) {
 		err = nil

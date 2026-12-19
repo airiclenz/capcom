@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -187,6 +188,13 @@ type model struct {
 	boardRecordPath string
 	issue           issueDetail
 	deps            depView
+
+	// boardSource reads the board's history: clientSource, which tests replace so no call leaves
+	// the process. boardCtx bounds every read, and cancelBoard, which Run calls once the program
+	// has ended, cancels a read still in flight.
+	boardSource boardSource
+	boardCtx    context.Context
+	cancelBoard context.CancelFunc
 	// detailSeq is the sequence number of the last detail read asked for, and detailPending the
 	// one read the detail pane waits on, at most one: only its answer applies.
 	detailSeq     int
@@ -237,6 +245,7 @@ func newModel(options Options) model {
 	userState, saver, stateNotice := loadUserState(options.UserStatePath)
 	worktreeState, worktreeSaver, worktreeStateNotice := loadWorktreeState(options.UIStatePath, options.Store)
 	writer := clipboardWriter(options.Store.WorktreeRoot)
+	boardCtx, cancelBoard := context.WithCancel(context.Background())
 	m := model{
 		session:    newSession(options.Store, options.Index),
 		tab:        openedTab(options.Tab, options.IsTabGiven, worktreeState.Tab),
@@ -260,6 +269,9 @@ func newModel(options Options) model {
 		worktreeStateNotice: worktreeStateNotice,
 		worktree:            worktreeTracking{saver: worktreeSaver},
 		boardRecordPath:     boardlink.JoinRecordPath(index.Dir(options.Store)),
+		boardSource:         clientSource{},
+		boardCtx:            boardCtx,
+		cancelBoard:         cancelBoard,
 		isNoColor:           options.NoColor,
 		lockText:            lockReadingText,
 		tick:                scheduleTick,
@@ -496,12 +508,12 @@ func (m model) initialRead(tab Tab) tabRead {
 
 // Update records a new terminal size, abandoning a drag of the divider whose layout it takes off
 // screen, the Tree lock's state, the Ready queue, the issues, the
-// Notes, the closed issues, the shown issue or Note, the dependency view's read, a matched filter, a poll of the
-// index, a write's run, the status picker's statuses, an edit's steps, a save of the state file or
+// Notes, the closed issues, the join record, a read of the board's history, the shown issue or
+// Note, the dependency view's read, a matched filter, a poll of the index, a write's run, the status picker's statuses, an edit's steps, a save of the state file or
 // the worktree state file, a selection's debounced save, the clear of the copy notice, the
 // painter's width measure and the terminal's background colour, polls the index on a tick, and
-// handles the keys: an open confirmation prompt takes
-// every key, then an open text prompt, then an open status picker, then the open filter line,
+// reads the board's new messages there while the Board tab is shown, and handles the keys: an open
+// confirmation prompt takes every key, then an open text prompt, then an open status picker, then the open filter line,
 // ahead of the dependency view's, which the Board tab has none of, then the model's own; every key first clears the detail
 // selection. While the dependency view is open it keeps the detail
 // pane over whatever else repaints it. Clicks and wheel notches go to the mouse handlers, which
@@ -537,7 +549,9 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	case closedMsg:
 		return m.applyClosed(msg)
 	case boardMsg:
-		m = m.applyBoard(msg)
+		return m.applyBoard(msg)
+	case boardHistoryMsg:
+		return m.applyBoardHistory(msg)
 	case detailMsg:
 		m = m.applyDetail(msg).paintDeps()
 	case detailWatchMsg:

@@ -13,7 +13,7 @@
 // Every non-test file of the package, with its responsibility. TestDocFileMap_MatchesDirectory
 // fails when a file is missing from this map or the map names a file that does not exist.
 //
-//   - `board.go` — the Board tab: reading the join record and painting its one pane
+//   - `board.go` — the Board tab: reading the join record, following the board's history and painting its one pane
 //   - `clipboard.go` — copyText: the copy over OSC 52, the native clipboard and tmux, and its notice
 //   - `closed.go` — the Closed tab: loading the closed issues and painting their dated rows
 //   - `depview.go` — the dependency view d opens over the detail pane: its rows, keys and painting

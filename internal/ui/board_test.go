@@ -1,16 +1,23 @@
 package ui
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/airiclenz/capcom/internal/board"
 	"github.com/airiclenz/capcom/internal/boardlink"
+	"github.com/airiclenz/capcom/internal/websrv"
 )
 
 // boardTestToken is the token of the board address the tests record; no view may show it.
@@ -184,5 +191,308 @@ func assertNoStateFile(t *testing.T, path string) {
 	t.Helper()
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("state file %s: err = %v, want it never written", path, err)
+	}
+}
+
+// stubBoard stands in for a board: each read of its history is counted with the after it asked
+// for, and answers with err when it is set, otherwise with the next of replies, then with no
+// messages once they have run out.
+type stubBoard struct {
+	calls   int
+	afters  []uint64
+	replies []boardlink.MessagesReply
+	err     error
+}
+
+// History counts the read and answers it.
+func (s *stubBoard) History(_ context.Context, _ string, after uint64) (boardlink.MessagesReply, error) {
+	s.calls++
+	s.afters = append(s.afters, after)
+	if s.err != nil {
+		return boardlink.MessagesReply{}, s.err
+	}
+	if len(s.replies) == 0 {
+		return boardlink.MessagesReply{}, nil
+	}
+	reply := s.replies[0]
+	s.replies = s.replies[1:]
+	return reply, nil
+}
+
+// blockingBoard stands in for a board that never answers: a read of its history ends only with
+// its context.
+type blockingBoard struct{}
+
+// History waits for ctx to end and returns its error.
+func (blockingBoard) History(ctx context.Context, _ string, _ uint64) (boardlink.MessagesReply, error) {
+	<-ctx.Done()
+	return boardlink.MessagesReply{}, ctx.Err()
+}
+
+// boardMessage returns the board message seq from sender with text, sent at hour:minute today in
+// local time.
+func boardMessage(seq uint64, sender string, hour, minute int, text string) boardlink.Message {
+	return boardlink.Message{Seq: seq, From: sender, At: time.Date(2026, 12, 19, hour, minute, 0, 0, time.Local), Text: text}
+}
+
+// boardModel returns a test model sized width by height with a join record for alice and source
+// as its board, still on the Ready tab.
+func boardModel(t *testing.T, source boardSource, width, height int) model {
+	t.Helper()
+	m := newTestModel(t, newTestStore(t, nil), width, height)
+	recordBoard(t, m, "alice")
+	m.boardSource = source
+	return m
+}
+
+func TestBoardTab_OtherTabShown_ReadsNoHistory(t *testing.T) {
+	source := &stubBoard{}
+	m := boardModel(t, source, wideWidth, wideHeight)
+
+	for range 3 {
+		m = press(t, m, tickMsg{})
+	}
+	if source.calls != 0 {
+		t.Fatalf("history reads on Ready = %d, want 0", source.calls)
+	}
+	m = press(t, m, runeKey('5'))
+	if source.calls != 1 {
+		t.Fatalf("history reads after 5 = %d, want 1", source.calls)
+	}
+	m = press(t, m, tickMsg{})
+	if source.calls != 2 {
+		t.Fatalf("history reads after a tick on Board = %d, want 2", source.calls)
+	}
+	m = press(t, m, runeKey('2'))
+	m = press(t, m, tickMsg{})
+	if m.tab != TabReady || source.calls != 2 {
+		t.Errorf("tab %v, history reads after a tick back on Ready = %d, want ready and 2", m.tab, source.calls)
+	}
+}
+
+func TestBoardTab_NoJoinRecord_ReadsNoHistory(t *testing.T) {
+	source := &stubBoard{}
+	m := newTestModel(t, newTestStore(t, nil), wideWidth, wideHeight)
+	m.boardSource = source
+
+	m = press(t, press(t, m, runeKey('5')), tickMsg{})
+
+	if source.calls != 0 {
+		t.Errorf("history reads without a join record = %d, want 0", source.calls)
+	}
+}
+
+func TestBoardTab_ReadInFlight_TickStartsNoOther(t *testing.T) {
+	source := &stubBoard{}
+	m := press(t, boardModel(t, source, wideWidth, wideHeight), runeKey('5'))
+
+	first, firstCmd := m.update(tickMsg{})
+	second, secondCmd := first.update(tickMsg{})
+	second = drive(t, second, secondCmd)
+	if source.calls != 1 {
+		t.Fatalf("history reads with one in flight = %d, want 1", source.calls)
+	}
+	second = drive(t, second, firstCmd)
+
+	if source.calls != 2 || second.board.isFetching {
+		t.Errorf("history reads = %d, in flight %t, want 2 and none", source.calls, second.board.isFetching)
+	}
+}
+
+func TestBoardTab_Messages_MatchGolden(t *testing.T) {
+	source := &stubBoard{replies: []boardlink.MessagesReply{{Messages: []boardlink.Message{
+		boardMessage(1, "alice", 14, 3, "hello\nsecond line"),
+		boardMessage(2, "bob\x1b[31m", 14, 5, "\x1b]0;pwned\x07 hi"),
+	}}}}
+	m := boardModel(t, source, wideWidth, wideHeight)
+
+	m = press(t, m, runeKey('5'))
+
+	view := strippedView(m)
+	for _, want := range []string{"#1 alice 14:03", "  | hello", "  | second line", `#2 bob\x1b[31m 14:05`, `  | \x1b]0;pwned\x07 hi`} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view = %q, want it to hold %q", view, want)
+		}
+	}
+	if content := m.View().Content; strings.Contains(content, "\x1b]0;") || strings.Contains(content, "\x07") {
+		t.Errorf("view holds a raw escape sequence from a message: %q", content)
+	}
+	golden(t, "board-messages-120x30", m.View())
+}
+
+func TestBoardTab_Tick_AddsTheNewMessagesAfterTheShownOnes(t *testing.T) {
+	source := &stubBoard{replies: []boardlink.MessagesReply{
+		{Messages: []boardlink.Message{boardMessage(1, "alice", 9, 0, "first")}},
+		{Messages: []boardlink.Message{boardMessage(2, "bob", 9, 1, "second")}},
+	}}
+	m := press(t, boardModel(t, source, wideWidth, wideHeight), runeKey('5'))
+
+	m = press(t, m, tickMsg{})
+
+	if want := []uint64{0, 1}; !slices.Equal(source.afters, want) {
+		t.Errorf("reads asked after %v, want %v", source.afters, want)
+	}
+	view := strippedView(m)
+	first, second := strings.Index(view, "  | first"), strings.Index(view, "  | second")
+	if first < 0 || second < first {
+		t.Errorf("view = %q, want first then second", view)
+	}
+}
+
+func TestBoardTab_ReplyThatLeftMessagesOut_ReadsTheRestAtOnce(t *testing.T) {
+	source := &stubBoard{replies: []boardlink.MessagesReply{
+		{Messages: []boardlink.Message{boardMessage(1, "alice", 9, 0, "first")}, Unread: 1},
+		{Messages: []boardlink.Message{boardMessage(2, "bob", 9, 1, "second")}},
+	}}
+
+	m := press(t, boardModel(t, source, wideWidth, wideHeight), runeKey('5'))
+
+	if want := []uint64{0, 1}; !slices.Equal(source.afters, want) {
+		t.Errorf("reads asked after %v, want %v", source.afters, want)
+	}
+	if view := strippedView(m); !strings.Contains(view, "  | second") {
+		t.Errorf("view = %q, want it to hold the second message", view)
+	}
+}
+
+func TestBoardTab_ManyMessages_FollowTheNewestUnlessScrolledUp(t *testing.T) {
+	var messages []boardlink.Message
+	for seq := uint64(1); seq <= 40; seq++ {
+		messages = append(messages, boardMessage(seq, "alice", 9, 0, fmt.Sprintf("message %d", seq)))
+	}
+	source := &stubBoard{replies: []boardlink.MessagesReply{
+		{Messages: messages},
+		{Messages: []boardlink.Message{boardMessage(41, "bob", 9, 1, "message 41")}},
+		{Messages: []boardlink.Message{boardMessage(42, "bob", 9, 2, "message 42")}},
+	}}
+	m := press(t, boardModel(t, source, wideWidth, wideHeight), runeKey('5'))
+
+	view := strippedView(m)
+	if !strings.Contains(view, "  | message 40") || strings.Contains(view, "#1 alice 09:00") {
+		t.Fatalf("view = %q, want the newest message at the bottom", view)
+	}
+	m = press(t, m, tickMsg{})
+	if view := strippedView(m); !strings.Contains(view, "  | message 41") {
+		t.Fatalf("view = %q, want it to follow message 41", view)
+	}
+	m = press(t, m, runeKey('k'))
+	offset := m.board.offset
+	m = press(t, m, tickMsg{})
+	if m.board.offset != offset {
+		t.Errorf("offset after a new message = %d, want %d: a pane scrolled up stays put", m.board.offset, offset)
+	}
+}
+
+func TestBoardTab_GoneBoard_ShowsBoardClosedAndKeepsTheJoinRecord(t *testing.T) {
+	source := &stubBoard{err: fmt.Errorf("boardlink: %w", boardlink.ErrGone)}
+	m := press(t, boardModel(t, source, wideWidth, wideHeight), runeKey('5'))
+
+	m = press(t, m, tickMsg{})
+
+	if view := strippedView(m); !strings.Contains(view, boardClosedText) {
+		t.Errorf("view = %q, want it to hold %q", view, boardClosedText)
+	}
+	if source.calls != 1 {
+		t.Errorf("history reads = %d, want 1: a gone board is read no more", source.calls)
+	}
+	if _, err := os.Stat(m.boardRecordPath); err != nil {
+		t.Errorf("join record: %v, want it left in place", err)
+	}
+}
+
+func TestBoardTab_FailedRead_ShowsItsErrorUntilAReadSucceeds(t *testing.T) {
+	source := &stubBoard{err: errors.New("board at 127.0.0.1:4242 refused")}
+	m := press(t, boardModel(t, source, wideWidth, wideHeight), runeKey('5'))
+
+	want := boardFetchErrorPrefix + "board at 127.0.0.1:4242 refused"
+	if view := strippedView(m); !strings.Contains(view, want) {
+		t.Fatalf("view = %q, want it to hold %q", view, want)
+	}
+	source.err = nil
+	m = press(t, m, tickMsg{})
+
+	if source.calls != 2 {
+		t.Errorf("history reads = %d, want 2: a failed read is tried again on the next tick", source.calls)
+	}
+	if view := strippedView(m); strings.Contains(view, want) {
+		t.Errorf("view = %q, want the error gone after a read succeeded", view)
+	}
+}
+
+func TestBoardTab_CancelledBoardContext_EndsARead(t *testing.T) {
+	m := boardModel(t, blockingBoard{}, wideWidth, wideHeight)
+	m.cancelBoard()
+
+	m = press(t, m, runeKey('5'))
+
+	if want := boardFetchErrorPrefix + context.Canceled.Error(); !strings.Contains(strippedView(m), want) {
+		t.Errorf("view = %q, want it to hold %q", strippedView(m), want)
+	}
+}
+
+func TestBoardTab_LoopbackBoard_ShowsItsMessagesThenBoardClosed(t *testing.T) {
+	instance, exits := startLoopbackBoard(t)
+	client := boardlink.Client{Address: instance.URL()}
+	if _, err := client.Post(context.Background(), "peer", "hello board", 0); err != nil {
+		t.Fatalf("Post: %v", err)
+	}
+	m := newTestModel(t, newTestStore(t, nil), wideWidth, wideHeight)
+	if err := boardlink.NewSession(m.boardRecordPath).Record(instance.URL(), "alice"); err != nil {
+		t.Fatalf("record the board: %v", err)
+	}
+	m.boardSource = clientSource{}
+
+	m = press(t, m, runeKey('5'))
+
+	view := strippedView(m)
+	for _, want := range []string{"#1 peer ", "  | hello board"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view = %q, want it to hold %q", view, want)
+		}
+	}
+	if strings.Contains(view, instance.Token) {
+		t.Errorf("view = %q, want it without the token", view)
+	}
+	if err := client.Close(context.Background()); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	<-exits
+	m = press(t, m, tickMsg{})
+	if view := strippedView(m); !strings.Contains(view, boardClosedText) {
+		t.Errorf("view after the board closed = %q, want it to hold %q", view, boardClosedText)
+	}
+	if _, err := os.Stat(m.boardRecordPath); err != nil {
+		t.Errorf("join record: %v, want it left in place", err)
+	}
+}
+
+// startLoopbackBoard serves a board on a loopback port, as capcom board open does, until the test
+// ends or the board closes, and returns its instance and the channel its exit arrives on.
+func startLoopbackBoard(t *testing.T) (websrv.Instance, <-chan websrv.Exit) {
+	t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	announced := make(chan websrv.Instance, 1)
+	exits := make(chan websrv.Exit, 1)
+	config := websrv.Config{
+		RecordPath: filepath.Join(t.TempDir(), "board.json"),
+		Auth:       websrv.AuthBearer,
+		Idle:       time.Minute,
+		Routes:     boardlink.Routes(board.New(board.DefaultLimits, board.SystemClock), time.Minute, stop),
+		Announce:   func(instance websrv.Instance) { announced <- instance },
+	}
+	go func() {
+		exit, err := websrv.Serve(ctx, config)
+		if err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+		exits <- exit
+	}()
+	t.Cleanup(stop)
+	select {
+	case instance := <-announced:
+		return instance, exits
+	case <-time.After(10 * time.Second):
+		t.Fatal("the test board did not announce within 10s")
+		return websrv.Instance{}, nil
 	}
 }
