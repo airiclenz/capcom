@@ -87,7 +87,11 @@ func parseSize(payload []byte) (ui.Size, error) {
 	return ui.Size{Width: cols, Height: rows}, nil
 }
 
-// frameWriter is a UI program's screen: each write goes to the browser as one binary frame.
+// frameWriter is a UI program's screen: each write goes to the browser as one binary frame, with
+// every line feed turned into a carriage return and a line feed. Without a terminal as its input
+// the program draws as if a terminal driver did that (the ONLCR mode of a tty): it moves down a row
+// with a bare line feed and counts the cursor as back in the first column. xterm.js moves only
+// down, so without this each such row would start where the row above ended.
 type frameWriter struct {
 	conn sessionConn
 }
@@ -96,11 +100,17 @@ func (w frameWriter) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
-	if err := w.conn.Write(p, false); err != nil {
+	if err := w.conn.Write(bytes.ReplaceAll(p, lineFeed, carriageReturnLineFeed), false); err != nil {
 		return 0, err
 	}
 	return len(p), nil
 }
+
+// lineFeed and carriageReturnLineFeed are what frameWriter replaces and what it writes instead.
+var (
+	lineFeed               = []byte("\n")
+	carriageReturnLineFeed = []byte("\r\n")
+)
 
 // runSession runs one UI program on conn for options, until the program ends, the browser leaves
 // or ctx ends. It first waits up to sizeWait for the browser's first message, which must be a size

@@ -561,3 +561,47 @@ func TestSession_TwoAtOnce_RunApart(t *testing.T) {
 		t.Errorf("second session closed with %d, want %d", code, closeNormal)
 	}
 }
+
+// bareLineFeed matches a line feed that no carriage return comes right before.
+var bareLineFeed = regexp.MustCompile(`(^|[^\r])\n`)
+
+func TestFrameWriter_TurnsEachLineFeedIntoCarriageReturnLineFeed(t *testing.T) {
+	conn := newFakeConn()
+	const written = "one\ntwo\r\nthree\n"
+
+	n, err := frameWriter{conn: conn}.Write([]byte(written))
+
+	if err != nil || n != len(written) {
+		t.Errorf("Write = %d, %v, want %d, nil", n, err, len(written))
+	}
+	if got, want := conn.screenText(), "one\r\ntwo\r\r\nthree\r\n"; got != want {
+		t.Errorf("frame = %q, want %q", got, want)
+	}
+}
+
+// The program draws as if a tty's driver turned each line feed into a carriage return and a line
+// feed; a bare line feed reaching xterm.js starts the next row where the row above ended.
+func TestSession_EveryLineFeedReachesTheBrowserAfterACarriageReturn(t *testing.T) {
+	files := map[string]string{}
+	for _, name := range []string{"alpha", "bravo", "charlie", "delta", "echo"} {
+		files["issues/"+name+".md"] = issueFile("title: "+name+" task\nstatus: open\npriority: 2\n", "The body of "+name+".\nA second line.\n")
+	}
+	s := newTestStore(t, files)
+	session := startSession(t, testOptions(s), firstSizeWait)
+
+	session.sendSize(t, 100, 30)
+	first := session.waitScreen(t, "first frame with every issue", func(screen string) bool {
+		return hasTabLabels(screen) && strings.Contains(screen, "echo")
+	})
+	session.send(t, "j", false)
+	session.sendSize(t, 80, 24)
+	screen := session.waitScreen(t, "frame 80 columns wide", func(screen string) bool {
+		row, isComplete := lastTabBarRow(screen[len(first):])
+		return isComplete && rowWidth(row) == 80
+	})
+
+	if location := bareLineFeed.FindStringIndex(screen); location != nil {
+		start := max(location[0]-40, 0)
+		t.Errorf("a bare line feed reaches the browser: %q", screen[start:location[1]])
+	}
+}
