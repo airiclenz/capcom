@@ -19,6 +19,7 @@ import (
 	"github.com/airiclenz/capcom/internal/elsewhere"
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/lock"
+	"github.com/airiclenz/capcom/internal/proc"
 	"github.com/airiclenz/capcom/internal/store"
 )
 
@@ -629,5 +630,65 @@ func TestCompose_WithoutStore_NeverRunsTheWebUIReader(t *testing.T) {
 
 	if isRun || got.WebUI != "" {
 		t.Errorf("reader run %v, WebUI %q; want the reader skipped on a store failure", isRun, got.WebUI)
+	}
+}
+
+// briefingJoinRecord is a join record for the board at 127.0.0.1:43211 with lead as its default
+// name, two messages unread for lead when it was last seen.
+const briefingJoinRecord = `{"address":"http://127.0.0.1:43211/?t=join-token","name":"lead",` +
+	`"names":{"lead":{"cursor":3,"unread":2,"seen":"2026-12-19T10:00:00Z"},` +
+	`"peer":{"cursor":1,"unread":7}}}`
+
+func TestCompose_HostedAndJoinRecords_SetTheBoard(t *testing.T) {
+	self, isFound := proc.Lookup(os.Getpid())
+	if !isFound {
+		t.Skip("proc.Lookup cannot read processes on " + runtime.GOOS)
+	}
+	files := briefingStore()
+	files[".git/capcom/board.json"] = fmt.Sprintf(
+		`{"pid":%d,"started":%q,"addr":"127.0.0.1:43210","token":"host-token"}`, self.PID, self.Started)
+	files[".git/capcom/board-join.json"] = briefingJoinRecord
+	root := newBriefingRepo(t, files)
+
+	got := Compose(root, time.Now())
+
+	if len(got.Failures) != 0 || got.Board == nil {
+		t.Fatalf("Compose = %+v; want the board and no failure", got)
+	}
+	if want := "http://127.0.0.1:43210/?t=host-token"; got.Board.Hosting != want {
+		t.Errorf("Hosting = %q, want %q", got.Board.Hosting, want)
+	}
+	wantJoin := BoardJoin{Name: "lead", Unread: 2, Seen: time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)}
+	if joined := got.Board.Joined; joined == nil || joined.Name != wantJoin.Name ||
+		joined.Unread != wantJoin.Unread || !joined.Seen.Equal(wantJoin.Seen) {
+		t.Errorf("Joined = %+v, want %+v", got.Board.Joined, wantJoin)
+	}
+}
+
+func TestCompose_NoBoardRecords_LeavesTheBoardOut(t *testing.T) {
+	root := newBriefingRepo(t, briefingStore())
+
+	got := Compose(root, time.Now())
+
+	if got.Board != nil || len(got.Failures) != 0 {
+		t.Errorf("Board = %+v, failures %v; want no board and no failure", got.Board, got.Failures)
+	}
+}
+
+func TestCompose_CorruptJoinRecord_IsOneBoardFailureAndKeepsTheRest(t *testing.T) {
+	files := briefingStore()
+	files[".git/capcom/board-join.json"] = "{not json\n"
+	root := newBriefingRepo(t, files)
+
+	got := Compose(root, time.Now())
+
+	if sections := failedSections(got.Failures); !slices.Equal(sections, []Section{SectionBoard}) {
+		t.Fatalf("failed sections = %v (failures %v), want [board]", sections, got.Failures)
+	}
+	if !strings.Contains(got.Failures[0].Err.Error(), "board-join.json") {
+		t.Errorf("failure %q, want it to name board-join.json", got.Failures[0].Err)
+	}
+	if got.Board != nil || got.Work == nil || got.LockOverview == nil || got.Health == nil {
+		t.Errorf("Compose = %+v; want no board and every other section", got)
 	}
 }

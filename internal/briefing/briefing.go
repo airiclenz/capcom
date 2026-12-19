@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/capcom/internal/agents"
+	"github.com/airiclenz/capcom/internal/boardlink"
 	"github.com/airiclenz/capcom/internal/check"
 	"github.com/airiclenz/capcom/internal/config"
 	"github.com/airiclenz/capcom/internal/diagnose"
@@ -14,6 +15,7 @@ import (
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/lock"
 	"github.com/airiclenz/capcom/internal/store"
+	"github.com/airiclenz/capcom/internal/websrv"
 )
 
 // The sources Compose reads through a seam, so a test can make one fail or panic.
@@ -40,6 +42,7 @@ const (
 	SectionLocks     Section = "locks"
 	SectionCheck     Section = "check"
 	SectionElsewhere Section = "elsewhere"
+	SectionBoard     Section = "board"
 	SectionWebUI     Section = "web ui"
 	// SectionInternal is a defect in Compose itself, recovered from a panic.
 	SectionInternal Section = "prime"
@@ -75,10 +78,33 @@ type Briefing struct {
 	// WebUI is the URL of the web UI live for this worktree, as the WithWebUI reader returned it:
 	// the empty string when none is live, when the reader failed and when Compose was given none.
 	WebUI string
+	// Board is the board this worktree hosts and the one it joined, as their records say: nil when
+	// it hosts no live board and keeps no join record, and when neither record could be read.
+	Board *Board
 	// Failures are in the order Compose reads the sources: store, index, ready, doing, locks (one
 	// per invalid or unreadable lock record when the rest were listed), check, then one per
-	// Elsewhere scan warning, worded as the scan wrote it, then web ui.
+	// Elsewhere scan warning, worded as the scan wrote it, then board (one per record that cannot
+	// be read), then web ui.
 	Failures []Failure
+}
+
+// Board is what this worktree's board records say, read without a network call.
+type Board struct {
+	// Hosting is the address of the live board this worktree hosts, the text of its server's
+	// Instance.URL with the token: the empty string when it hosts none.
+	Hosting string
+	// Joined is the board this worktree joined, nil when it keeps no join record.
+	Joined *BoardJoin
+}
+
+// BoardJoin is the join record's default name and what that name last saw on the board.
+type BoardJoin struct {
+	// Name is the default name post, read and wait use.
+	Name string
+	// Unread is the count of messages unread for Name in the last reply.
+	Unread int
+	// Seen is when that reply arrived.
+	Seen time.Time
 }
 
 // Work is the Briefing's issue sections, each in Ready-list order.
@@ -152,6 +178,7 @@ func Compose(cwd string, now time.Time, opts ...Option) (composed Briefing) {
 		func(part *Briefing) { part.readHealth(s) },
 		func(part *Briefing) { part.scanElsewhere(s, now) },
 		func(part *Briefing) { part.readAgentsBlock(s) },
+		func(part *Briefing) { part.readBoard(s) },
 	}
 	if options.readWebUI != nil {
 		sources = append(sources, func(part *Briefing) { part.readWebUI(s, options.readWebUI) })
@@ -210,6 +237,33 @@ func (b *Briefing) absorb(part Briefing) {
 	}
 	if part.WebUI != "" {
 		b.WebUI = part.WebUI
+	}
+	if part.Board != nil {
+		b.Board = part.Board
+	}
+}
+
+// readBoard sets Board from the two board records of s's worktree, the live hosted one and the
+// join record, and never dials the board. A record that cannot be read is one Failure of
+// SectionBoard, and Board keeps what the other record says.
+func (b *Briefing) readBoard(s *store.Store) {
+	dir := index.Dir(s)
+	var board Board
+	instance, isHosting, err := websrv.Live(boardlink.HostedRecordPath(dir))
+	if err != nil {
+		b.fail(SectionBoard, err)
+	} else if isHosting {
+		board.Hosting = instance.URL()
+	}
+	record, isJoined, err := boardlink.ReadRecord(boardlink.JoinRecordPath(dir))
+	if err != nil {
+		b.fail(SectionBoard, err)
+	} else if isJoined {
+		state := record.Names[record.Name]
+		board.Joined = &BoardJoin{Name: record.Name, Unread: state.Unread, Seen: state.Seen}
+	}
+	if board.Hosting != "" || board.Joined != nil {
+		b.Board = &board
 	}
 }
 

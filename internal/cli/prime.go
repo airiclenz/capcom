@@ -56,6 +56,14 @@ const (
 // webUILine is the Briefing's line on the web UI live for this worktree, its URL in place of %s.
 const webUILine = "web ui: %s\n"
 
+// The Briefing's lines on this worktree's boards: the live board it hosts, its address in place
+// of %s, and the board it joined, with the join record's default name, that name's last-seen
+// unread count and how long ago it was seen.
+const (
+	primeBoardHostingLine = "board: hosting %s\n"
+	primeBoardJoinedLine  = "board: joined as %s, %d unread (seen %s ago)\n"
+)
+
 // agentsBlockMissingLine is the Briefing's line on a block file (agents.file) that holds no
 // Managed block, the file's name in place of %s.
 const agentsBlockMissingLine = "agent guide: no capcom block in %s; run capcom agents so every agent " +
@@ -76,6 +84,7 @@ type primeData struct {
 	Locks          []lockData      `json:"locks,omitzero"`
 	Worktree       *primeWorktree  `json:"worktree,omitempty"`
 	WebUI          string          `json:"web_ui,omitempty"`
+	Board          *primeBoard     `json:"board,omitempty"`
 	BrokenRefs     []check.Problem `json:"broken_refs,omitzero"`
 	UnsharedRefs   []check.Problem `json:"unshared_refs,omitzero"`
 	CheckProblems  *int            `json:"check_problems,omitempty"`
@@ -88,6 +97,21 @@ type primeWorktree struct {
 	Key    string `json:"key"`
 	State  string `json:"state"`
 	Advice string `json:"advice"`
+}
+
+// primeBoard is this worktree's boards as the board records say: the address of the live board
+// it hosts, left out when none, and the board it joined, left out when it keeps no join record.
+type primeBoard struct {
+	Hosting string            `json:"hosting,omitempty"`
+	Joined  *primeBoardJoined `json:"joined,omitempty"`
+}
+
+// primeBoardJoined is the join record's default name, that name's last-seen unread count and when
+// it was seen.
+type primeBoardJoined struct {
+	Name   string    `json:"name"`
+	Unread int       `json:"unread"`
+	Seen   time.Time `json:"seen"`
 }
 
 // primeListData is one capped Ready list: how many issues there are, and the first primeListCap.
@@ -104,6 +128,9 @@ const (
 		"that no longer resolve, and those a clone lacks; and the number of problems capcom check " +
 		"finds.\n\n" +
 		"While capcom ui --web serves this worktree, a line after the Tree locks names its URL.\n\n" +
+		"While this worktree hosts a capcom board, a line names its address; while it keeps the " +
+		"record of a board it joined, a line names the name it joined as and the unread count it " +
+		"last saw. prime reads both from disk and never connects to the board.\n\n" +
 		"It never fails: a part that cannot be read becomes a warning line, and the command exits " +
 		"0.\n\n" +
 		"init --claude-hooks and init --codex-hooks run it at session start and before compaction; " +
@@ -117,7 +144,8 @@ const (
 
 // newPrimeCommand prints the Briefing an agent session starts with: Ready work split planned and
 // unplanned, the issues in progress, every worktree's Tree lock, issue changes on other branches,
-// broken and unshared Note refs, the count of check problems and the URL of a live web UI. It never fails: a source that cannot be read
+// broken and unshared Note refs, the count of check problems, the URL of a live web UI and the
+// boards this worktree hosts and joined. It never fails: a source that cannot be read
 // becomes one warning line, and the command exits 0. With --additional-context it prints the
 // text as a GitHub Copilot sessionStart hook's JSON (writeAdditionalContext); combined with
 // --json that is a usage error.
@@ -195,7 +223,8 @@ func readWebUI(s *store.Store) (string, error) {
 // holder process of this worktree's lock told apart through ancestry, the caller's. A section
 // composed left out is left out of the text and the data, and each failure is one warning. A block
 // file without the Managed block adds the agent guide line after the health lines. A live web UI
-// adds its line right after the lock lines, or in their place when the lock section is left out.
+// adds its line right after the lock lines, or in their place when the lock section is left out,
+// and the board lines follow it.
 func renderBriefing(
 	composed briefing.Briefing, now time.Time, ancestry func() []proc.Process,
 ) (result output.Result) {
@@ -224,6 +253,9 @@ func renderBriefing(
 		data.WebUI = url
 		fmt.Fprintf(&text, webUILine, flatten(url))
 	}
+	if board := composed.Board; board != nil {
+		data.Board = addBoard(&text, *board, now)
+	}
 	if health := composed.Health; health != nil {
 		data.BrokenRefs = append([]check.Problem{}, health.BrokenRefs...)
 		if len(health.UnsharedRefs) > 0 {
@@ -243,6 +275,22 @@ func renderBriefing(
 		Warnings:  warnings,
 		Elsewhere: composed.Elsewhere,
 	}
+}
+
+// addBoard writes the line on the board this worktree hosts, then the one on the board it joined,
+// with the seen age measured back from now, and returns their data. The address, which carries
+// the token, is on the hosting line only.
+func addBoard(text *strings.Builder, board briefing.Board, now time.Time) *primeBoard {
+	data := &primeBoard{Hosting: board.Hosting}
+	if board.Hosting != "" {
+		fmt.Fprintf(text, primeBoardHostingLine, flatten(board.Hosting))
+	}
+	if joined := board.Joined; joined != nil {
+		data.Joined = &primeBoardJoined{Name: joined.Name, Unread: joined.Unread, Seen: joined.Seen}
+		seenAge := lock.AgeText(now.Sub(joined.Seen))
+		fmt.Fprintf(text, primeBoardJoinedLine, flatten(joined.Name), joined.Unread, seenAge)
+	}
+	return data
 }
 
 // primeWarnings renders each failure as one warning line: `<section>: <error>` on one line, the

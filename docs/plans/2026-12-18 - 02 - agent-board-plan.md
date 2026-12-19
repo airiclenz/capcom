@@ -256,7 +256,12 @@ internal/cli/output/output.go — Result.Notice, textRenderer.Render; internal/c
 - `go run ./cmd/gendocs && GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/...`
 **Commit:** `feat(cli): add capcom board join, leave, post, read and wait`
 
-## 8. prime names the hosted and the joined board
+## 8. prime names the hosted and the joined board — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): consequential edit — docs/site/reference/cli/capcom_prime.md: made necessary by the new paragraph in prime's long help (go run ./cmd/gendocs)
+NOTES (2026-12-19): the prime line constants are named primeBoardHostingLine and primeBoardJoinedLine, since board_messages.go already declares boardJoinedLine
+NOTES (2026-12-19): the board source runs in Compose's base sources, before the WithWebUI source, so web ui stays the last source; a board Failure sorts before a web ui one
+NOTES (2026-12-19): when one board record cannot be read, Board keeps what the other record says (one Failure per unreadable record), rather than leaving the whole section out
 
 Depends on item 7.
 **What:**

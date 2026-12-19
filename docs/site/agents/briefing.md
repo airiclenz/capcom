@@ -1,6 +1,6 @@
 ---
 title: "The session briefing"
-description: "What capcom prime prints at the start of an agent session (Ready work, Issues in progress, Tree locks, a live web UI as web_ui, broken and unshared Note refs, store health, a missing capcom block as agents_block, Elsewhere) and when to run it."
+description: "What capcom prime prints at the start of an agent session (Ready work, Issues in progress, Tree locks, a live web UI as web_ui, the hosted and joined board as board, broken and unshared Note refs, store health, a missing capcom block as agents_block, Elsewhere) and when to run it."
 sidebar: { order: 2 }
 ---
 
@@ -22,6 +22,7 @@ locks: 1
   _main: held by claude@devbox for 0m, heartbeat 0m ago: implementing the login rework
 this worktree: held; if it is yours, run the same capcom lock acquire --purpose <text> or capcom start <id> again to resume it (or pass --token <token>), otherwise ask the user before editing it
 web ui: http://127.0.0.1:43210/?t=3f9c1e7a52b8d604
+board: joined as api, 2 unread (seen 4m ago)
 broken Note refs: 0
 check: no problems
 elsewhere: rate-limit: active on rate-limit-work (unmerged)
@@ -72,6 +73,16 @@ Section by section:
   line, or in that line's place when the lock section is left out. A server record whose process
   is gone prints no line and is removed; a record that cannot be read is one `warning: web ui: …`
   line naming it.
+- **`board`**: printed only while this worktree hosts a live board or keeps the record of one it
+  joined (see [`capcom board`](../reference/cli/capcom_board.md)), after any `web ui` line.
+  `board: hosting <address>` names the address of the board this worktree's `capcom board open`
+  serves, its token included; `board: joined as <name>, <n> unread (seen <age> ago)` names the
+  join record's default name and the unread count that name last saw, `<age>` ago. The
+  worktree that hosts a board has joined it too, so it prints both lines. `prime` reads both
+  from the records on disk and never connects to the board, so the count is the one the last
+  `post`, `read` or `wait` saw; run `capcom board read` for the messages themselves. A hosted
+  record whose process is gone prints no line and is removed; a record that cannot be read is one
+  `warning: board: …` line naming it.
 - **`broken Note refs`**: the [Refs](../concepts/knowledge.md#ref-and-suspect-notes) of Notes that
   no longer resolve, each as `path:line: ref "<ref>": <why>`. Those Notes are suspect: read them
   with care, and fix them when the work touches them.
@@ -125,6 +136,7 @@ with kind `prime`. Its `data` holds:
 | `locks` | one object per held lock: `lock`, `worktree`, `holder`, `purpose`, `host`, `user`, `branch`, `since`, `heartbeat`, `stale`; then one per orphaned record, `lock` `free` with `"orphaned": true` |
 | `worktree` | this worktree's Tree lock: `{"key": ..., "state": ..., "advice": ...}`, its key, its state (`free`, `held`, `stale`, `invalid` or `unreadable`) and `advice`, the `this worktree:` line of the text; left out when the lock section failed |
 | `web_ui` | the URL of the web UI live for this worktree, the `web ui:` line of the text; left out when none is live |
+| `board` | `{"hosting": ..., "joined": {"name": ..., "unread": N, "seen": ...}}`, the `board:` lines of the text: `hosting` the address of the board this worktree hosts, `joined` the join record's default name, its last-seen unread count and when it was seen; each left out when its record is absent, and `board` left out when both are |
 | `broken_refs` | the Note Refs that do not resolve |
 | `unshared_refs` | the Note Refs a clone lacks, in the shape of `broken_refs`; left out when there are none |
 | `check_problems` | the number of problems `capcom check` finds |

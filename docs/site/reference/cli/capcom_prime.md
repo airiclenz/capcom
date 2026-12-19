@@ -15,6 +15,8 @@ Print the Briefing an agent session starts with: the Ready Issues, split into th
 
 While capcom ui --web serves this worktree, a line after the Tree locks names its URL.
 
+While this worktree hosts a capcom board, a line names its address; while it keeps the record of a board it joined, a line names the name it joined as and the unread count it last saw. prime reads both from disk and never connects to the board.
+
 It never fails: a part that cannot be read becomes a warning line, and the command exits 0.
 
 init --claude-hooks and init --codex-hooks run it at session start and before compaction; init --apogee-hooks runs it at session start and after compaction.

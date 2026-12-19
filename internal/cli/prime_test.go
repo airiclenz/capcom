@@ -1,21 +1,27 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/airiclenz/capcom/internal/boardlink"
 	"github.com/airiclenz/capcom/internal/briefing"
 	"github.com/airiclenz/capcom/internal/lock"
 	"github.com/airiclenz/capcom/internal/proc"
+	"github.com/airiclenz/capcom/internal/websrv"
 )
 
 // primeConfig declares a doing status, so the Briefing has issues in progress to list.
@@ -659,6 +665,140 @@ func TestPrime_DirectoryAtTheWebUIRecord_ExitsZeroWithOneWarning(t *testing.T) {
 	if exitCode != ExitOK || stderr != "" || len(warning.FindAllString(stdout, -1)) != 1 ||
 		strings.Count(stdout, "warning: ") != 1 {
 		t.Errorf("prime = %d, stderr %q, stdout:\n%s\nwant 0 and one warning naming %s", exitCode, stderr, stdout, path)
+	}
+}
+
+// writeHostedBoardRecord writes instance as the hosted board record of the worktree at root, as
+// the board open process of that worktree would.
+func writeHostedBoardRecord(t *testing.T, root string, instance websrv.Instance) {
+	t.Helper()
+	content, err := json.Marshal(instance)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	path := filepath.Join(root, ".git", "capcom", "board.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+}
+
+// primeJoinAddress is the address of the join record the prime tests write: nobody listens there.
+const primeJoinAddress = "http://127.0.0.1:1/?t=join-token"
+
+// recordPrimeJoin writes the join record of the worktree at root for lead on primeJoinAddress,
+// with no network call.
+func recordPrimeJoin(t *testing.T, root string) {
+	t.Helper()
+	if err := boardlink.NewSession(joinRecordPath(root)).Record(primeJoinAddress, "lead"); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+}
+
+func TestPrime_HostedBoard_NamesItsAddressInTextAndJSON(t *testing.T) {
+	if _, isFound := proc.Lookup(os.Getpid()); !isFound {
+		t.Skip("proc.Lookup cannot read processes on " + runtime.GOOS)
+	}
+	root := newPrimeStore(t)
+	instance, _ := startTestBoard(t)
+	writeHostedBoardRecord(t, root, instance)
+
+	stdout, stderr, exitCode := runCLI(t, root, "prime")
+	envelope := decodeEnvelope(t, mustRun(t, root, "prime", "--json"))
+
+	wantLine := "board: hosting " + instance.URL() + "\n"
+	if exitCode != ExitOK || stderr != "" || !strings.Contains(stdout, "\n"+wantLine) ||
+		strings.Count(stdout, "board: ") != 1 {
+		t.Errorf("prime = %d, stderr %q, stdout:\n%s\nwant exactly the line %q",
+			exitCode, stderr, stdout, wantLine)
+	}
+	data, _ := envelope["data"].(map[string]any)
+	board, _ := data["board"].(map[string]any)
+	if _, isJoined := board["joined"]; board["hosting"] != instance.URL() || isJoined {
+		t.Errorf("data.board = %v, want hosting %q and no joined", data["board"], instance.URL())
+	}
+}
+
+// The board lines follow the web ui line: the hosting line, then the joined line with the default
+// name, its last-seen unread count and its age, the address on the hosting line only.
+func TestPrime_RenderBoard_FollowsTheWebUILine(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	composed := briefing.Briefing{
+		WebUI: primeWebURL,
+		Board: &briefing.Board{
+			Hosting: "http://127.0.0.1:43211/?t=host-token",
+			Joined:  &briefing.BoardJoin{Name: "lead", Unread: 3, Seen: now.Add(-65 * time.Minute)},
+		},
+	}
+
+	result := renderBriefing(composed, now, func() []proc.Process { return nil })
+
+	wantText := "web ui: " + primeWebURL + "\n" +
+		"board: hosting http://127.0.0.1:43211/?t=host-token\n" +
+		"board: joined as lead, 3 unread (seen 1h05m ago)\n"
+	data, _ := result.Data.(primeData)
+	wantBoard := &primeBoard{
+		Hosting: "http://127.0.0.1:43211/?t=host-token",
+		Joined:  &primeBoardJoined{Name: "lead", Unread: 3, Seen: now.Add(-65 * time.Minute)},
+	}
+	if result.Text != wantText || !reflect.DeepEqual(data.Board, wantBoard) {
+		t.Errorf("text %q, board %+v; want text %q and board %+v",
+			result.Text, data.Board, wantText, wantBoard)
+	}
+}
+
+func TestPrime_JoinRecord_NamesTheJoinedBoardInTextAndJSON(t *testing.T) {
+	root := newPrimeStore(t)
+	recordPrimeJoin(t, root)
+
+	stdout, stderr, exitCode := runCLI(t, root, "prime")
+	envelope := decodeEnvelope(t, mustRun(t, root, "prime", "--json"))
+
+	joinedLine := regexp.MustCompile(`(?m)^board: joined as lead, 0 unread \(seen \d+m ago\)$`)
+	if exitCode != ExitOK || stderr != "" || !joinedLine.MatchString(stdout) ||
+		strings.Contains(stdout, "join-token") {
+		t.Errorf("prime = %d, stderr %q, stdout:\n%s\nwant the joined line without the address",
+			exitCode, stderr, stdout)
+	}
+	data, _ := envelope["data"].(map[string]any)
+	board, _ := data["board"].(map[string]any)
+	joined, _ := board["joined"].(map[string]any)
+	_, isHosting := board["hosting"]
+	if isHosting || joined["name"] != "lead" || joined["unread"] != 0.0 || joined["seen"] == nil {
+		t.Errorf("data.board = %v, want joined lead with 0 unread and a seen time, and no hosting",
+			data["board"])
+	}
+}
+
+// prime reads the board records only: with a dial that fails and counts, a hosted record and a join
+// record whose address nobody listens on still print both lines, and nothing is dialled.
+func TestPrime_BoardRecords_NeverDialTheBoard(t *testing.T) {
+	self, isFound := proc.Lookup(os.Getpid())
+	if !isFound {
+		t.Skip("proc.Lookup cannot read processes on " + runtime.GOOS)
+	}
+	var dials atomic.Int32
+	t.Cleanup(websrv.SwapDial(func(context.Context, string, string) (net.Conn, error) {
+		dials.Add(1)
+		return nil, errors.New("dial refused by the test")
+	}))
+	root := newPrimeStore(t)
+	writeHostedBoardRecord(t, root, websrv.Instance{
+		PID: self.PID, Started: self.Started, Addr: "127.0.0.1:1", Token: "host-token",
+	})
+	recordPrimeJoin(t, root)
+
+	stdout, stderr, exitCode := runCLI(t, root, "prime")
+
+	wantHosting := "\nboard: hosting http://127.0.0.1:1/?t=host-token\n"
+	if exitCode != ExitOK || stderr != "" || !strings.Contains(stdout, wantHosting) ||
+		!strings.Contains(stdout, "\nboard: joined as lead, 0 unread (seen ") {
+		t.Errorf("prime = %d, stderr %q, stdout:\n%s\nwant 0 and both board lines", exitCode, stderr, stdout)
+	}
+	if count := dials.Load(); count != 0 {
+		t.Errorf("prime dialled %d times, want 0", count)
 	}
 }
 
