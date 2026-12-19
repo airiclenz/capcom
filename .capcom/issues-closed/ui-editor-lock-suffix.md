@@ -1,9 +1,11 @@
 ---
 title: An editor edit under another session's Tree lock gets no foreign-write suffix
-status: open
+status: done
 type: bug
 priority: 3
 created: 2026-12-19T02:54:44Z
+closed: 2026-12-19T16:24:45Z
+reason: "An e edit that changes its file after y to the Tree lock question ends its check report with the same suffix as a key write; an editor closed without a change adds none. Verified: go test passes for internal/ui (new tests: both suffixes, free lock, n, closed unsaved), internal/uiweb and internal/clidoc. Not tried in a live terminal."
 ---
 
 `capcom ui` adds a foreign-write suffix to a write's status-bar notice when the write lands after

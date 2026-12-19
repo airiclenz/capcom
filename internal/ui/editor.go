@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -44,12 +45,17 @@ const (
 
 // editRequest is one edit e asks for: the file of the selected issue or Note, relative to the
 // working tree root with forward slashes as the index records it, and the words of the editor
-// command. argv is the command to run, those words with the file's absolute path appended, once
-// prepareEdit has resolved it.
+// command. prepareEdit sets the rest: file is the file's absolute path, and argv the command to
+// run, words with file appended. When the Tree lock asks before the edit, lockSuffix is what ends
+// the notice of the edit once it lands, from the lock read the question was asked from, and before
+// is the file's content then, which tells an edit that landed from an editor closed unsaved.
 type editRequest struct {
-	path  string
-	words []string
-	argv  []string
+	path       string
+	words      []string
+	file       string
+	argv       []string
+	lockSuffix string
+	before     []byte
 }
 
 // editPreparedMsg carries an edit ready to run, and the question the Tree lock asks before it;
@@ -136,18 +142,24 @@ func (m model) selectedPath() (string, bool) {
 // prepareEdit returns the command that resolves edit's file to its absolute path in the session's
 // working tree and reads this worktree's Tree lock, through the session: while another session
 // holds the lock, live or stale, or when its record cannot be read, the edit asks first, as a
-// write does.
+// write does, and carries the suffix its notice ends with once it lands.
 func prepareEdit(s *session, edit editRequest) tea.Cmd {
 	return func() tea.Msg {
 		var status lock.Status
 		readErr := s.do(func(opened *store.Store, _ *index.Index) error {
-			absolute := filepath.Join(opened.WorktreeRoot, filepath.FromSlash(edit.path))
-			edit.argv = append(slices.Clone(edit.words), absolute)
+			edit.file = filepath.Join(opened.WorktreeRoot, filepath.FromSlash(edit.path))
+			edit.argv = append(slices.Clone(edit.words), edit.file)
 			var err error
 			status, err = lock.ForWorktree(opened).Read()
 			return err
 		})
-		return editPreparedMsg{edit: edit, question: lockQuestion(status, readErr)}
+		question := lockQuestion(status, readErr)
+		if question != "" {
+			edit.lockSuffix = lockSuffix(status, readErr)
+			// A file that cannot be read leaves before nil, so the edit counts as landed.
+			edit.before, _ = os.ReadFile(edit.file)
+		}
+		return editPreparedMsg{edit: edit, question: question}
 	}
 }
 
@@ -181,12 +193,27 @@ func (m model) applyEdited(msg editedMsg) (model, tea.Cmd) {
 	return m, tea.Batch(tea.ClearScreen, checkEdit(m.session, msg.edit))
 }
 
+// landedSuffix returns what ends the notice of the edit once the editor has exited: lockSuffix,
+// or "" when the file still holds what it held before the edit, since nothing was written.
+func (e editRequest) landedSuffix() string {
+	if e.lockSuffix == "" {
+		return ""
+	}
+	after, err := os.ReadFile(e.file)
+	if err == nil && e.before != nil && bytes.Equal(after, e.before) {
+		return ""
+	}
+	return e.lockSuffix
+}
+
 // checkEdit returns the command that runs the capcom check checks on the session's store after
-// edit, then refreshes the index, through the session.
+// edit, then refreshes the index, through the session. Its notice ends with the edit's
+// landedSuffix, read before the check, which may move the file.
 func checkEdit(s *session, edit editRequest) tea.Cmd {
 	return func() tea.Msg {
 		var msg checkedMsg
 		var problems []check.Problem
+		suffix := edit.landedSuffix()
 		checkErr := s.doFor(purposeCheck, func(opened *store.Store, issueIndex *index.Index) error {
 			var err error
 			problems, err = check.Run(opened)
@@ -194,10 +221,10 @@ func checkEdit(s *session, edit editRequest) tea.Cmd {
 			return err
 		})
 		if checkErr != nil {
-			msg.notice = checkFailurePrefix + oneLine(checkErr.Error())
+			msg.notice = checkFailurePrefix + oneLine(checkErr.Error()) + suffix
 			return msg
 		}
-		msg.notice = checkNotice(edit.path, problems)
+		msg.notice = checkNotice(edit.path, problems) + suffix
 		return msg
 	}
 }

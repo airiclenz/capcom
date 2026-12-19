@@ -330,9 +330,10 @@ locked by <purpose>, write anyway? (y/n)
 ```
 
 When the lock record cannot be read, the question names the failure instead. `y` goes ahead, `n`
-or Esc cancels. A write that lands after `y`, an `e` edit aside, says so in the status bar, as
+or Esc cancels. A write that lands after `y` says so in the status bar, as
 `claimed alpha; written under another session's lock (<purpose>)`, or
-`; written despite an unreadable lock record` when the record could not be read. The UI never
+`; written despite an unreadable lock record` when the record could not be read. An `e` edit ends
+its check report the same way, unless you close the editor without changing the file. The UI never
 acquires, touches or releases the lock: its writes are single-file edits, not the multi-file changes
 the lock exists for (ADR 0013). A UI write is never the holder's own, even when the UI was started
 from the holder's session: it asks all the same and leaves the lock record unchanged. The same

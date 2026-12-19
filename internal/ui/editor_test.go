@@ -253,6 +253,58 @@ func TestEdit_HeldLock_AsksBeforeEditing(t *testing.T) {
 	}
 }
 
+func TestEdit_ForeignLock_EndsTheNoticeWithTheSuffix(t *testing.T) {
+	const heldSuffix = "; written under another session's lock (refactor the parser)"
+	const unreadableSuffix = "; written despite an unreadable lock record"
+	unreadable := func(t *testing.T, ts *testStore) { writeTestLockRecord(t, ts, []byte("not json")) }
+	free := func(*testing.T, *testStore) {}
+	cases := []struct {
+		name    string
+		arrange func(t *testing.T, ts *testStore)
+		old     string
+		new     string
+		suffix  string
+	}{
+		{name: "held", arrange: acquireTestLock, old: "Alpha names", new: "Alpha now names", suffix: heldSuffix},
+		{name: "held, with a problem", arrange: acquireTestLock, old: "title: Alpha task\n", new: "", suffix: heldSuffix},
+		{name: "held, closed unsaved", arrange: acquireTestLock, old: "Alpha names", new: "Alpha names"},
+		{name: "unreadable", arrange: unreadable, old: "Alpha names", new: "Alpha now names", suffix: unreadableSuffix},
+		{name: "free", arrange: free, old: "Alpha names", new: "Alpha now names"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := newTestStore(t, readyFiles)
+			tc.arrange(t, ts)
+			editor := newFakeEditor(t, tc.old, tc.new)
+			m := startEditModel(t, ts, TabReady, editor)
+
+			m = press(t, m, runeKey('e'))
+			if m.prompt.isOpen {
+				m = press(t, m, runeKey('y'))
+			}
+
+			if editor.args(t) == nil {
+				t.Fatal("the editor never ran")
+			}
+			if want := wantCheckNotice(t, ts, alphaPath) + tc.suffix; m.writeNotice != want {
+				t.Errorf("notice = %q, want %q", m.writeNotice, want)
+			}
+		})
+	}
+}
+
+func TestEdit_ForeignLockAnsweredNo_AddsNoSuffix(t *testing.T) {
+	ts := newTestStore(t, readyFiles)
+	acquireTestLock(t, ts)
+	m := startEditModel(t, ts, TabReady, newFakeEditor(t, "Alpha names", "Alpha now names"))
+
+	m = press(t, press(t, m, runeKey('e')), runeKey('n'))
+
+	if strings.Contains(m.writeNotice, "written") {
+		t.Errorf("notice after n = %q, want no foreign-write suffix", m.writeNotice)
+	}
+}
+
 func TestEditorWords_SplitsOnSpaces(t *testing.T) {
 	cases := []struct {
 		name   string
