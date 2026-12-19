@@ -28,15 +28,20 @@ const (
 		"Note whose title and body are the set's; skipped (retired) for a retired Note; " +
 		"skipped (alias of <id>) when the id is an Alias of another Note. A retired root Note skips " +
 		"the whole set as retired.\n\n" +
-		"A Note with another text is skipped (outdated) when its text is still the text it was added " +
-		"with, so the set has changed since, and skipped (differs) otherwise: it was edited, or it is " +
-		"the repository's own.\n\n" +
+		"A Note with another text is skipped (differs) when it was edited or is the repository's own. " +
+		"When its text is still the text it was added with, it is skipped (outdated) if this capcom " +
+		"knows that text as one capcom shipped before, so the set has changed since, and skipped " +
+		"(newer) if it does not: a newer capcom added it.\n\n" +
+		"The text decides this, never the version in the seed-text Label. A release and a build of " +
+		"later source can carry the same version, and the release still skips as newer a text only " +
+		"the build ships.\n\n" +
 		"A root Note that exists without the seed:<root id> Label is the repository's own: the " +
 		"command fails and writes nothing. A write that fails stops the run; the Notes added before " +
 		"it stay, and running the command again adds the rest.\n\n" +
 		"--update also replaces the title and body of every outdated Note with the set's, and prints " +
 		"updated for it. It puts the new seed-text Label in place of the old one and keeps every other " +
-		"Label, Ref and Alias. It never changes a Note that differs or a retired one.\n\n" +
+		"Label, Ref and Alias. It never changes a Note that is newer, a Note that differs or a retired " +
+		"one.\n\n" +
 		"--dry-run prints the same lines and writes nothing, with --update too.\n\n" +
 		"--show <id> prints one Note of the set as this capcom ships it, its id, its title and its " +
 		"body, and writes nothing: the text to compare with the Note the store holds. An id the set " +
@@ -66,6 +71,7 @@ const (
 	seedUpdated         = "updated"
 	seedSkippedSame     = "skipped (same)"
 	seedSkippedOutdated = "skipped (outdated)"
+	seedSkippedNewer    = "skipped (newer)"
 	seedSkippedDiffers  = "skipped (differs)"
 	seedSkippedRetired  = "skipped (retired)"
 	// seedSkippedAliasFormat takes the id of the Note that holds the set Note's id as an Alias.
@@ -170,7 +176,7 @@ func (a *app) newKnowSeedCommand() *cobra.Command {
 	cmd.Flags().StringVar(&shownID, flagShow, "",
 		"print the embedded title and body of this Note of the base set, and write nothing")
 	cmd.Flags().BoolVar(&isUpdating, flagSeedUpdate, false,
-		"also replace the title and body of every Note whose text is still what it was added with")
+		"also replace the title and body of every outdated Note: one that still has an earlier text capcom shipped")
 	cmd.MarkFlagsMutuallyExclusive(flagShow, flagDryRun)
 	cmd.MarkFlagsMutuallyExclusive(flagShow, flagSeedUpdate)
 	a.completeFlag(cmd, flagShow, a.completeSeedNoteIDs)
@@ -422,8 +428,8 @@ func (a *app) unseededRootFailure(set seed.Set, path string) error {
 // seedOutcome is the outcome of note, a Note of set, below a root Note that is not retired. node
 // and existing are the tree's node that answers to its id and that node's file, when isFound. A
 // Note the tree lacks is added; an id that is an Alias of another Note, a retired Note and a Note
-// with the set's text or an edited one are skipped as such. A Note in the state seed.Outdated is
-// updated when isUpdating and skipped as outdated otherwise.
+// with the set's text, a text newer than the set's or an edited one are skipped as such. A Note in
+// the state seed.Outdated is updated when isUpdating and skipped as outdated otherwise.
 func seedOutcome(
 	set seed.Set,
 	note seed.Note,
@@ -448,6 +454,8 @@ func seedOutcome(
 			return seedUpdated
 		}
 		return seedSkippedOutdated
+	case seed.Newer:
+		return seedSkippedNewer
 	}
 	return seedSkippedDiffers
 }

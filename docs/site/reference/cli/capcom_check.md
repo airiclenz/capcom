@@ -25,7 +25,7 @@ When git stops a merge on a close on one branch and an edit on the other, check 
 
 capcom stages nothing: once check reports no conflict, run git add -A on the store directory and commit the merge.
 
-A Note that capcom know seed added, that is still as it was seeded and that this capcom ships a newer text for is no problem: check prints a warning: line for it, naming capcom know seed --update, and the exit code stays as it is without it.
+A Note that capcom know seed added, that is still as it was seeded and that this capcom ships a newer text for is no problem: check prints a warning: line for it, naming capcom know seed --update, and the exit code stays as it is without it. A Note seeded with a text this capcom does not know comes from a newer capcom and gets no warning.
 
 An open issue that is not standing and whose body has no Acceptance section, a heading of any level named Acceptance, is no problem either: check prints a warning: line for it, naming its file and capcom update <id> --body-append, and the exit code stays as it is. Closed and standing issues never get one.
 

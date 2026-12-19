@@ -14,14 +14,25 @@ const (
 	seedingVersion = "1.2.3"
 	// earlierText is the body the made-up set held for a Note before its text changed.
 	earlierText = "\nThe earlier text.\n"
+	// newerText is a body a later made-up set holds for a Note, which the made-up set does not know.
+	newerText = "\nThe newer text.\n"
 )
 
-// loadMadeUpSet returns the made-up set and a Note below its root.
+// loadMadeUpSet returns the made-up set and a Note below its root. The set knows the current text of
+// every Note and the one with the body earlierText.
 func loadMadeUpSet(t *testing.T) (Set, Note) {
 	t.Helper()
-	set, err := LoadFS(madeUpFiles())
+	current, err := LoadFS(madeUpFiles())
 	if err != nil {
 		t.Fatalf("LoadFS: %v", err)
+	}
+	knownTexts := KnownTexts{}
+	for _, note := range current.Notes() {
+		knownTexts[note.ID] = []string{Hash(note.Title, earlierText), Hash(note.Title, note.Body)}
+	}
+	set, err := LoadFSWithKnownTexts(madeUpFiles(), knownTexts)
+	if err != nil {
+		t.Fatalf("LoadFSWithKnownTexts: %v", err)
 	}
 	notes := set.Notes()
 	return set, notes[len(notes)-1]
@@ -36,6 +47,12 @@ func seededNote(set Set, note Note) knowledge.Note {
 // earlierText for note.
 func earlierSeededNote(set Set, note Note) knowledge.Note {
 	note.Body = earlierText
+	return seededNote(set, note)
+}
+
+// newerSeededNote returns the store's Note that a later capcom seeded with newerText for note.
+func newerSeededNote(set Set, note Note) knowledge.Note {
+	note.Body = newerText
 	return seededNote(set, note)
 }
 
@@ -190,12 +207,14 @@ func TestSet_IsSeeded_ReportsTheSeedLabelOfThisSet(t *testing.T) {
 	}
 }
 
-func TestSet_State_TellsSameOutdatedAndDiffersApart(t *testing.T) {
+func TestSet_State_TellsSameOutdatedNewerAndDiffersApart(t *testing.T) {
 	t.Parallel()
 	set, note := loadMadeUpSet(t)
 	seeded := seededNote(set, note)
 	earlier := earlierSeededNote(set, note)
 	earlierHash := Hash(earlier.Title, earlier.Body)
+	newer := newerSeededNote(set, note)
+	newerHash := Hash(newer.Title, newer.Body)
 
 	// withLabels returns existing carrying the given Labels instead of its own.
 	withLabels := func(existing knowledge.Note, labels ...string) knowledge.Note {
@@ -232,6 +251,13 @@ func TestSet_State_TellsSameOutdatedAndDiffersApart(t *testing.T) {
 		{"an earlier text seeded by another version", withLabels(earlier, "seed-text:0.9.0:"+earlierHash), Outdated},
 		{"an earlier text beside the user's Labels", withLabels(earlier, append([]string{"conventions"}, earlier.Labels...)...), Outdated},
 
+		{"a Note seeded with an unknown text by the same version", newer, Newer},
+		{"an unknown text seeded by a later version", withLabels(newer, "seed-text:9.0.0:"+newerHash), Newer},
+		{"an unknown text seeded by an earlier version", withLabels(newer, "seed-text:0.9.0:"+newerHash), Newer},
+		{"an unknown text with CRLF line endings", withBody(newer, strings.ReplaceAll(newerText, "\n", "\r\n")), Newer},
+
+		{"an unknown text, edited", withBody(newer, newerText+"A line the user added.\n"), Differs},
+		{"an unknown text whose Labels were removed", withLabels(newer), Differs},
 		{"a seeded Note with an edited body", withBody(seeded, note.Body+"A line the user added.\n"), Differs},
 		{"a seeded Note with an edited title", withTitle(seeded, note.Title+" edited"), Differs},
 		{"an earlier text, edited", withBody(earlier, earlierText+"A line the user added.\n"), Differs},

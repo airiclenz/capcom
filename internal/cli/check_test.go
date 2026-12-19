@@ -336,14 +336,15 @@ func TestCheck_Help_SaysWritesAreValidatedAndWhenToRunIt(t *testing.T) {
 	}
 }
 
-// outdatedSeedStore returns the root of a store seeded with the base set in which one Note is as
-// an earlier capcom seeded it, and the warning capcom check gives for that Note.
+// outdatedSeedStore returns the root of a store seeded with the made-up base set in which one Note
+// is as an earlier capcom seeded it, and the warning capcom check gives for that Note when it runs
+// with that set (runSeedCLI).
 func outdatedSeedStore(t *testing.T) (root string, warning string) {
 	t.Helper()
 	root = newSeedStore(t)
-	set := shippedSeed(t)
+	set := madeUpSeed(t)
 	outdated := seedChildren(t, set)[0]
-	mustRun(t, root, "know", "seed")
+	mustRunMadeUpSeed(t, root, "know", "seed")
 	outdateSeededNote(t, root, set, outdated)
 	warning = fmt.Sprintf(
 		".capcom/knowledge/%s: seeded Note %s is outdated: capcom know seed --update replaces it, "+
@@ -367,7 +368,7 @@ func TestCheck_SeededStore_PrintsOnlyTheVerdictAndExitsZero(t *testing.T) {
 func TestCheck_OutdatedSeededNote_WarnsOnStdoutAndExitsZero(t *testing.T) {
 	root, warning := outdatedSeedStore(t)
 
-	stdout, stderr, exitCode := runCLI(t, root, "check")
+	stdout, stderr, exitCode := runSeedCLI(t, root, loadMadeUpSeed, "check")
 
 	if want := "warning: " + warning + "\n"; exitCode != ExitOK || !isCleanCheck(stdout, want) || stderr != "" {
 		t.Fatalf("check = %d, stdout:\n%s\nstderr %q; want 0 and\n%sthen the verdict", exitCode, stdout, stderr, want)
@@ -377,7 +378,7 @@ func TestCheck_OutdatedSeededNote_WarnsOnStdoutAndExitsZero(t *testing.T) {
 func TestCheck_JSONWithOutdatedSeededNote_CarriesTheWarningAndNoProblem(t *testing.T) {
 	root, warning := outdatedSeedStore(t)
 
-	stdout, _, exitCode := runCLI(t, root, "check", "--json")
+	stdout, _, exitCode := runSeedCLI(t, root, loadMadeUpSeed, "check", "--json")
 
 	var envelope struct {
 		Kind     string            `json:"kind"`
@@ -398,17 +399,17 @@ func TestCheck_JSONWithOutdatedSeededNote_CarriesTheWarningAndNoProblem(t *testi
 
 func TestCheck_ProblemAndOutdatedSeededNote_KeepsTheProblemListAndExitOne(t *testing.T) {
 	root := newSeedStore(t)
-	mustRun(t, root, "know", "seed")
+	mustRunMadeUpSeed(t, root, "know", "seed")
 	writeNoteFile(t, root, "broken-note.md", "---\ntitle: [unclosed\n---\n")
-	problemLines, _, problemExit := runCLI(t, root, "check")
+	problemLines, _, problemExit := runSeedCLI(t, root, loadMadeUpSeed, "check")
 	if problemExit != ExitError || problemLines == "" {
 		t.Fatalf("check = %d, stdout %q; want 1 and the problem of the unparseable Note", problemExit, problemLines)
 	}
-	set := shippedSeed(t)
+	set := madeUpSeed(t)
 	outdated := seedChildren(t, set)[0]
 	outdateSeededNote(t, root, set, outdated)
 
-	stdout, stderr, exitCode := runCLI(t, root, "check")
+	stdout, stderr, exitCode := runSeedCLI(t, root, loadMadeUpSeed, "check")
 
 	wantWarning := "warning: .capcom/knowledge/" + seededChildFile(set, outdated) + ": seeded Note " + outdated.ID + " is outdated: "
 	if exitCode != ExitError || stderr != "" ||
@@ -531,7 +532,7 @@ func TestCheck_UnparsedFileAndNearMiss_ListsTheProblemsAndExitsOne(t *testing.T)
 func TestPrime_OutdatedSeededNote_CountsNoCheckProblem(t *testing.T) {
 	root, _ := outdatedSeedStore(t)
 
-	stdout, _, exitCode := runCLI(t, root, "prime")
+	stdout, _, exitCode := runSeedCLI(t, root, loadMadeUpSeed, "prime")
 
 	if exitCode != ExitOK || !strings.Contains(stdout, "check: no problems\n") {
 		t.Errorf("prime = %d, stdout:\n%s\nwant 0 and \"check: no problems\"", exitCode, stdout)

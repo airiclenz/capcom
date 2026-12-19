@@ -41,8 +41,11 @@ const (
 	// Same is a Note whose title and body are the set's.
 	Same State = "same"
 	// Outdated is a Note whose text is not the set's but is still, unedited, the text it was
-	// seeded with: the set has changed since.
+	// seeded with, and is a known text of the set: the set has changed since.
 	Outdated State = "outdated"
+	// Newer is a Note whose text is still, unedited, the text it was seeded with, but is not a known
+	// text of the set: a capcom with a later set seeded it.
+	Newer State = "newer"
 	// Differs is a Note whose text is neither the set's nor provably what it was seeded with: the
 	// repository's own Note, an edited one, or one that lost its seed-text Label.
 	Differs State = "differs"
@@ -104,9 +107,11 @@ func (s Set) IsSeeded(labels []string) bool {
 // that id. It compares title and body only, as Hash reads them: Labels, Refs and line endings
 // make no difference.
 //
-// The state is Same when the text is the set's, Outdated when it is not but a seed-text Label of
-// existing carries the Hash of existing's own text, and Differs otherwise. So a Note without a
-// readable seed-text Label is never Outdated, and neither is an id the set holds no Note for.
+// The state is Same when the text is the set's. When it is not but a seed-text Label of existing
+// carries the Hash of existing's own text, the state is Outdated if that text is known for the id
+// (IsKnownText) and Newer if it is not. Otherwise it is Differs. So a Note without a readable
+// seed-text Label is never Outdated or Newer, and neither is an id the set holds no Note for. The
+// version in the Label is not compared: a release and a later source build can carry the same one.
 func (s Set) State(id string, existing knowledge.Note) State {
 	note, isInSet := s.Note(id)
 	if !isInSet {
@@ -115,10 +120,14 @@ func (s Set) State(id string, existing knowledge.Note) State {
 	if comparableText(existing.Title, existing.Body) == comparableText(note.Title, note.Body) {
 		return Same
 	}
-	if slices.Contains(seededHashes(existing.Labels), Hash(existing.Title, existing.Body)) {
-		return Outdated
+	existingHash := Hash(existing.Title, existing.Body)
+	if !slices.Contains(seededHashes(existing.Labels), existingHash) {
+		return Differs
 	}
-	return Differs
+	if !s.IsKnownText(id, existingHash) {
+		return Newer
+	}
+	return Outdated
 }
 
 // IsKnownText reports whether hash is the Hash of a text known for the Note of the given id: for the

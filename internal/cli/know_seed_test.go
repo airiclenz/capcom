@@ -24,9 +24,38 @@ var madeUpSeedFS = fstest.MapFS{
 	"house/house-tests.md":   {Data: []byte("---\ntitle: Run the tests first\n---\n\nA red suite is fixed first.\n")},
 }
 
-// loadMadeUpSeed loads madeUpSeedFS as the base set.
+const (
+	// earlierSeedLine is the last body line of the text an earlier capcom seeded a Note with.
+	earlierSeedLine = "An earlier capcom shipped this line.\n"
+	// newerSeedLine is the last body line of the text a newer capcom seeded a Note with.
+	newerSeedLine = "A newer capcom ships this line.\n"
+)
+
+// loadMadeUpSeed loads madeUpSeedFS as the base set. The set knows the current text of every Note
+// and that text with earlierSeedLine at its end, and no other text.
 func loadMadeUpSeed() (seed.Set, error) {
-	return seed.LoadFS(madeUpSeedFS)
+	current, err := seed.LoadFS(madeUpSeedFS)
+	if err != nil {
+		return seed.Set{}, err
+	}
+	knownTexts := seed.KnownTexts{}
+	for _, note := range current.Notes() {
+		knownTexts[note.ID] = []string{
+			seed.Hash(note.Title, note.Body+earlierSeedLine),
+			seed.Hash(note.Title, note.Body),
+		}
+	}
+	return seed.LoadFSWithKnownTexts(madeUpSeedFS, knownTexts)
+}
+
+// madeUpSeed returns the set loadMadeUpSeed loads.
+func madeUpSeed(t *testing.T) seed.Set {
+	t.Helper()
+	set, err := loadMadeUpSeed()
+	if err != nil {
+		t.Fatalf("loadMadeUpSeed: %v", err)
+	}
+	return set
 }
 
 // runSeedCLI is runCLI with loadSeed as the loader of the base set in place of seed.Load.
@@ -44,6 +73,16 @@ func runSeedCLI(
 	application := &app{stdout: &stdoutBuffer, stderr: &stderrBuffer, loadSeed: loadSeed}
 	exitCode = application.run(args, strings.NewReader(""))
 	return stdoutBuffer.String(), stderrBuffer.String(), exitCode
+}
+
+// mustRunMadeUpSeed is mustRun with the made-up base set in place of the embedded one.
+func mustRunMadeUpSeed(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	stdout, stderr, exitCode := runSeedCLI(t, dir, loadMadeUpSeed, args...)
+	if exitCode != ExitOK {
+		t.Fatalf("capcom %s = %d\n%s%s", strings.Join(args, " "), exitCode, stdout, stderr)
+	}
+	return stdout
 }
 
 // newSeedStore returns the root of a git repository with an empty capcom store.
@@ -421,10 +460,7 @@ func TestKnowSeed_FailedWrite_StopsAfterTheOutcomesSoFar(t *testing.T) {
 
 func TestKnowSeed_LoaderOfTheApp_ReplacesTheEmbeddedSet(t *testing.T) {
 	root := newSeedStore(t)
-	set, err := loadMadeUpSeed()
-	if err != nil {
-		t.Fatalf("seed.LoadFS: %v", err)
-	}
+	set := madeUpSeed(t)
 
 	stdout, stderr, exitCode := runSeedCLI(t, root, loadMadeUpSeed, "know", "seed")
 
@@ -572,40 +608,53 @@ func TestKnowSeed_ShowCompletion_ListsTheIDsOfTheSetWithTitles(t *testing.T) {
 	}
 }
 
-// earlierSeedLine is a body line of the text an earlier capcom seeded a Note with.
-const earlierSeedLine = "An earlier capcom shipped this line.\n"
-
-// outdateSeededNote rewrites the file of child, a Note of set directly below its root that capcom
-// know seed added, into the file an earlier capcom would have seeded: its body gains
-// earlierSeedLine and its seed-text Label carries the hash of that text. It returns the new
-// content of the file.
+// outdateSeededNote makes the file of child, a Note of the made-up set directly below its root, the
+// file an earlier capcom would have seeded (reseedNote): its text is one the set knows. It returns
+// the new content of the file.
 func outdateSeededNote(t *testing.T, root string, set seed.Set, child seed.Note) string {
 	t.Helper()
+	return reseedNote(t, root, set, child, earlierSeedLine, capcom.Version())
+}
+
+// reseedNote rewrites the file of child, a Note of set directly below its root that capcom know seed
+// added, into the file capcom of the given version would have seeded with another text: its body
+// gains addedLine, and its seed-text Label carries that version and the hash of that text. It
+// returns the new content of the file.
+func reseedNote(
+	t *testing.T,
+	root string,
+	set seed.Set,
+	child seed.Note,
+	addedLine string,
+	version string,
+) string {
+	t.Helper()
 	name := seededChildFile(set, child)
-	earlier := readNoteFile(t, root, name) + earlierSeedLine
-	note, err := knowledge.Parse(name, []byte(earlier))
+	content := readNoteFile(t, root, name) + addedLine
+	note, err := knowledge.Parse(name, []byte(content))
 	if err != nil {
 		t.Fatalf("knowledge.Parse: %v", err)
 	}
-	seededHash := seed.Hash(child.Title, child.Body)
-	if strings.Count(earlier, seededHash) != 1 {
-		t.Fatalf("the seeded file names the hash %s %d times, want once:\n%s",
-			seededHash, strings.Count(earlier, seededHash), earlier)
+	seededLabel := set.Labels(child, capcom.Version())[1]
+	if strings.Count(content, seededLabel) != 1 {
+		t.Fatalf("the seeded file names the Label %s %d times, want once:\n%s",
+			seededLabel, strings.Count(content, seededLabel), content)
 	}
-	earlier = strings.Replace(earlier, seededHash, seed.Hash(note.Title, note.Body), 1)
-	writeNoteFile(t, root, name, earlier)
-	return earlier
+	reseeded := set.Labels(seed.Note{Title: note.Title, Body: note.Body}, version)[1]
+	content = strings.Replace(content, seededLabel, reseeded, 1)
+	writeNoteFile(t, root, name, content)
+	return content
 }
 
 func TestKnowSeed_OutdatedNote_IsSkippedAsOutdatedAndStaysAsItIs(t *testing.T) {
 	root := newSeedStore(t)
-	set := shippedSeed(t)
+	set := madeUpSeed(t)
 	child := seedChildren(t, set)[0]
-	mustRun(t, root, "know", "seed")
+	mustRunMadeUpSeed(t, root, "know", "seed")
 	outdateSeededNote(t, root, set, child)
 	before := knowledgeFiles(t, root)
 
-	stdout := mustRun(t, root, "know", "seed")
+	stdout := mustRunMadeUpSeed(t, root, "know", "seed")
 
 	assertSeedOutcomes(t, set, stdout, seedSkippedSame, map[string]string{child.ID: seedSkippedOutdated})
 	if !maps.Equal(before, knowledgeFiles(t, root)) {
@@ -613,9 +662,42 @@ func TestKnowSeed_OutdatedNote_IsSkippedAsOutdatedAndStaysAsItIs(t *testing.T) {
 	}
 }
 
+// The Labels of a Note that a newer capcom seeded may carry a later version or, between a release and
+// a source build, the same one. Neither run of know seed replaces it and check is silent.
+func TestKnowSeed_NoteANewerCapcomSeeded_IsSkippedAsNewerAndStaysAsItIs(t *testing.T) {
+	versions := map[string]string{
+		"under a later version":  "999.0.0",
+		"under the same version": capcom.Version(),
+	}
+	for name, version := range versions {
+		t.Run(name, func(t *testing.T) {
+			root := newSeedStore(t)
+			set := madeUpSeed(t)
+			child := seedChildren(t, set)[0]
+			mustRunMadeUpSeed(t, root, "know", "seed")
+			reseedNote(t, root, set, child, newerSeedLine, version)
+			before := knowledgeFiles(t, root)
+
+			plain := mustRunMadeUpSeed(t, root, "know", "seed")
+			updating := mustRunMadeUpSeed(t, root, "know", "seed", "--update")
+			checked := mustRunMadeUpSeed(t, root, "check")
+
+			want := map[string]string{child.ID: seedSkippedNewer}
+			assertSeedOutcomes(t, set, plain, seedSkippedSame, want)
+			assertSeedOutcomes(t, set, updating, seedSkippedSame, want)
+			if !maps.Equal(before, knowledgeFiles(t, root)) {
+				t.Errorf("know seed changed the file of a Note a newer capcom seeded")
+			}
+			if !isCleanCheck(checked, "") {
+				t.Errorf("check = %q, want the verdict alone", checked)
+			}
+		})
+	}
+}
+
 func TestKnowSeed_Update_RewritesAnOutdatedNoteAndKeepsTheUsersLabelAndRef(t *testing.T) {
 	root := newSeedStore(t)
-	set := shippedSeed(t)
+	set := madeUpSeed(t)
 	children := seedChildren(t, set)
 	child, other := children[0], children[1]
 	name := seededChildFile(set, child)
@@ -623,8 +705,8 @@ func TestKnowSeed_Update_RewritesAnOutdatedNoteAndKeepsTheUsersLabelAndRef(t *te
 	if err := os.WriteFile(filepath.Join(root, ownRef), []byte("The rules of this repository.\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	mustRun(t, root, "know", "seed")
-	mustRun(t, root, "know", "update", child.ID, "--add-label", ownLabel, "--add-ref", ownRef)
+	mustRunMadeUpSeed(t, root, "know", "seed")
+	mustRunMadeUpSeed(t, root, "know", "update", child.ID, "--add-label", ownLabel, "--add-ref", ownRef)
 	earlier := outdateSeededNote(t, root, set, child)
 	earlierNote, err := knowledge.Parse(name, []byte(earlier))
 	if err != nil {
@@ -632,7 +714,7 @@ func TestKnowSeed_Update_RewritesAnOutdatedNoteAndKeepsTheUsersLabelAndRef(t *te
 	}
 	untouched := readNoteFile(t, root, seededChildFile(set, other))
 
-	stdout := mustRun(t, root, "know", "seed", "--update")
+	stdout := mustRunMadeUpSeed(t, root, "know", "seed", "--update")
 
 	assertSeedOutcomes(t, set, stdout, seedSkippedSame, map[string]string{child.ID: seedUpdated})
 	updated, err := knowledge.Parse(name, []byte(readNoteFile(t, root, name)))
@@ -653,9 +735,9 @@ func TestKnowSeed_Update_RewritesAnOutdatedNoteAndKeepsTheUsersLabelAndRef(t *te
 	if got := readNoteFile(t, root, seededChildFile(set, other)); got != untouched {
 		t.Errorf("know seed --update rewrote a Note that was the same")
 	}
-	again := mustRun(t, root, "know", "seed", "--update")
+	again := mustRunMadeUpSeed(t, root, "know", "seed", "--update")
 	assertSeedOutcomes(t, set, again, seedSkippedSame, nil)
-	if checked, stderr, exitCode := runCLI(t, root, "check"); exitCode != ExitOK {
+	if checked, stderr, exitCode := runSeedCLI(t, root, loadMadeUpSeed, "check"); exitCode != ExitOK {
 		t.Errorf("check after know seed --update = %d\n%s%s", exitCode, checked, stderr)
 	}
 }
@@ -679,13 +761,13 @@ func TestKnowSeed_UpdateOfAnEditedNote_KeepsItsEditAndSkipsAsDiffers(t *testing.
 
 func TestKnowSeed_UpdateOfARetiredOutdatedNote_LeavesItAsItIs(t *testing.T) {
 	root := newSeedStore(t)
-	set := shippedSeed(t)
+	set := madeUpSeed(t)
 	child := seedChildren(t, set)[0]
-	mustRun(t, root, "know", "seed")
-	mustRun(t, root, "know", "update", child.ID, "--retire")
+	mustRunMadeUpSeed(t, root, "know", "seed")
+	mustRunMadeUpSeed(t, root, "know", "update", child.ID, "--retire")
 	retired := outdateSeededNote(t, root, set, child)
 
-	stdout := mustRun(t, root, "know", "seed", "--update")
+	stdout := mustRunMadeUpSeed(t, root, "know", "seed", "--update")
 
 	assertSeedOutcomes(t, set, stdout, seedSkippedSame, map[string]string{child.ID: seedSkippedRetired})
 	if got := readNoteFile(t, root, seededChildFile(set, child)); got != retired {
@@ -695,13 +777,13 @@ func TestKnowSeed_UpdateOfARetiredOutdatedNote_LeavesItAsItIs(t *testing.T) {
 
 func TestKnowSeed_UpdateDryRun_ReportsTheUpdateAndWritesNothing(t *testing.T) {
 	root := newSeedStore(t)
-	set := shippedSeed(t)
+	set := madeUpSeed(t)
 	child := seedChildren(t, set)[0]
-	mustRun(t, root, "know", "seed")
+	mustRunMadeUpSeed(t, root, "know", "seed")
 	outdateSeededNote(t, root, set, child)
 	before := knowledgeFiles(t, root)
 
-	stdout := mustRun(t, root, "know", "seed", "--update", "--dry-run")
+	stdout := mustRunMadeUpSeed(t, root, "know", "seed", "--update", "--dry-run")
 
 	assertSeedOutcomes(t, set, stdout, seedSkippedSame, map[string]string{child.ID: seedUpdated})
 	if !strings.HasSuffix(stdout, dryRunLine+"\n") {
@@ -714,20 +796,20 @@ func TestKnowSeed_UpdateDryRun_ReportsTheUpdateAndWritesNothing(t *testing.T) {
 
 func TestKnowSeed_UpdateInAStoreThatLacksNotes_AddsThemAsPlainSeedDoes(t *testing.T) {
 	root := newSeedStore(t)
-	set := shippedSeed(t)
+	set := madeUpSeed(t)
 	children := seedChildren(t, set)
 	outdated, removed := children[0], children[1]
-	mustRun(t, root, "know", "seed")
+	mustRunMadeUpSeed(t, root, "know", "seed")
 	outdateSeededNote(t, root, set, outdated)
-	mustRun(t, root, "know", "rm", removed.ID)
+	mustRunMadeUpSeed(t, root, "know", "rm", removed.ID)
 
-	stdout := mustRun(t, root, "know", "seed", "--update")
+	stdout := mustRunMadeUpSeed(t, root, "know", "seed", "--update")
 
 	assertSeedOutcomes(t, set, stdout, seedSkippedSame, map[string]string{
 		outdated.ID: seedUpdated,
 		removed.ID:  seedAdded,
 	})
-	again := mustRun(t, root, "know", "seed")
+	again := mustRunMadeUpSeed(t, root, "know", "seed")
 	assertSeedOutcomes(t, set, again, seedSkippedSame, nil)
 }
 

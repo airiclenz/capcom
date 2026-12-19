@@ -598,8 +598,9 @@ Two more Labels mark a Note that `capcom know seed` added from the base set capc
 [The base set](../concepts/knowledge.md#the-base-set-know-seed)): `seed:<root id>`, the id of the
 set's root Note, and `seed-text:<version>:<hash>`, the capcom version that wrote the Note and a
 12-digit hash of its title and body. `capcom know seed` reads them to tell a Note still as it was
-seeded from one that was edited, and `capcom check` warns of a seeded Note capcom now ships a newer
-text for. Every other Label is free-form and has no effect on what capcom does.
+seeded from one that was edited, and `capcom check` warns of a Note still as it was seeded, with an
+earlier text this capcom knows, that it now ships a newer text for. Every other Label is free-form
+and has no effect on what capcom does.
 
 Notes may be edited by hand, in any editor, or changed through capcom's write verbs (ADR 0010).
 `capcom check` and `capcom fmt --check` are the validators of a hand edit: `check` reports a file

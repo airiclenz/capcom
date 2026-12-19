@@ -231,7 +231,8 @@ baseline-dependencies  skipped (same)
 A seeded Note is the repository's own from then on: edit it, move it or retire it like any other
 Note. Plain `capcom know seed` never changes a Note that exists. An id of the set that the store
 already holds is skipped, and the line says why: `skipped (same)`, `skipped (differs)` for a Note
-that was edited or that was the repository's own before, `skipped (retired)`, or
+that was edited or that was the repository's own before, `skipped (outdated)` or `skipped (newer)`
+for a Note still as another capcom seeded it (see below), `skipped (retired)`, or
 `skipped (alias of <id>)`. Where a seeded Note contradicts the repository's own Notes, the
 repository's own rule wins.
 
@@ -245,10 +246,11 @@ labels: [seed:baseline, seed-text:<version>:<hash>]
 capcom version that added it and a hash of the title and body it was added with, which is how
 capcom tells a Note that is still as it was seeded from one that was edited since.
 
-A later capcom may ship a corrected text for a Note. A seeded Note that is still as it was seeded
-is then **outdated**: plain `capcom know seed` prints `skipped (outdated)` for it, and
-`capcom check` prints a warning that names its file. The warning is no problem, so the exit code
-of `capcom check` stays what it is without it:
+A later capcom may ship a corrected text for a Note. Each capcom knows every text shipped up to its
+own build. A seeded Note that is still as it was seeded, with an earlier text this capcom knows, is
+then **outdated**: plain `capcom know seed` prints `skipped (outdated)` for it, and `capcom check`
+prints a warning that names its file. The warning is no problem, so the exit code of
+`capcom check` stays what it is without it:
 
 ```console
 $ capcom check
@@ -260,6 +262,12 @@ set and writes nothing, to compare with the Note the store holds. `capcom know s
 replaces the title and body of every outdated Note with the shipped text, prints `updated` for it
 and keeps every other Label, Ref and Alias. It never changes an edited Note or a retired one, and
 like plain seed it adds the Notes the store lacks.
+
+A seeded Note that is still as it was seeded, but with a text this capcom does not know, was seeded
+by a newer capcom. `capcom know seed` prints `skipped (newer)` for it, with `--update` too, and
+`capcom check` gives no warning, so an older capcom never puts its older text back. The text
+decides this, not the version in the Label: a release and a build of later source can carry the
+same version, and the release still skips as newer a text only the build ships.
 
 Removing the `seed-text` Label takes a Note out of both: `--update` no longer replaces it and
 `capcom check` no longer warns about it. Remove the `seed:<root id>` Label with it to drop the

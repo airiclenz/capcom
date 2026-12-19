@@ -15,20 +15,16 @@ const outdatedSeedWarning = "%s: seeded Note %s is outdated: capcom know seed --
 	"capcom know seed --show %s prints the new text"
 
 // SeedWarnings returns one warning for every Note of the opened store s that is an outdated
-// seeded Note: its text is still the text capcom seeded it with, and the base set this binary
-// ships holds another text for its id (seed.Outdated). Each names the Note's file and the command
-// that replaces it; they are ordered by id. A Note that is retired or sits below a retired Note
-// gives none, and neither does one that does not parse or that the tree loader left out.
+// seeded Note: its text is still the text capcom seeded it with, set knows that text, and set
+// holds another one for its id (seed.Outdated). Each names the Note's file and the command that
+// replaces it; they are ordered by id. A Note with a text set does not know, seeded by a later
+// capcom (seed.Newer), gives none. Neither does a Note that is retired or sits below a retired
+// Note, nor one that does not parse or that the tree loader left out.
 //
 // A warning is no Problem: Run does not report it, and a store whose only finding is a warning
 // is valid. SeedWarnings reads the files as Run does and fails where Run fails, when a store file
 // or directory cannot be read.
-func SeedWarnings(s *store.Store) ([]string, error) {
-	set, err := seed.Load()
-	if err != nil {
-		return nil, err
-	}
-
+func SeedWarnings(s *store.Store, set seed.Set) ([]string, error) {
 	// The checker is used for its reads alone: the problems it records are Run's to report.
 	run := checker{store: s}
 	parsed := map[string]knowledge.Note{}

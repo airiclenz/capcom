@@ -1,5 +1,5 @@
 ---
-title: "ADR 0020 decision: the base set is markdown files embedded in the binary, the only source; a seeded Note is the repository's own, marked by two Labels and replaced only by --update while unedited"
+title: "ADR 0020 decision: the base set is markdown files embedded in the binary, the only source; a seeded Note is the repository's own, marked by two Labels and replaced only by --update while unedited and not newer"
 ---
 
 Some rules hold in any repository: keep secrets out of what git tracks, ask before a destructive
@@ -39,12 +39,20 @@ capcom version that wrote it and a hash of the title and body it was written wit
 capcom tells a Note that is still as it was seeded from one that was edited since. Labels are an
 existing key of a Note file, so there is no new frontmatter key and no new store format.
 
-**`--update` replaces a Note only while its text is still the seeded text.** A later capcom may
-ship a corrected text for a Note. A seeded Note whose title and body still match the hash in its
-Label is then outdated: `capcom check` prints a warning that names it, which is no problem and
-leaves the exit code as it is, and `capcom know seed --update` replaces its title and body with
-the shipped text. A Note that was edited, that was the repository's own before, or that is retired
-is never replaced. `capcom prime` says nothing about outdated Notes.
+**`--update` replaces a Note only while its text is still the seeded text, and a known one.** A
+later capcom may ship a corrected text for a Note. A seeded Note whose title and body still match
+the hash in its Label, and whose hash the binary lists for its id, is then outdated:
+`capcom check` prints a warning that names it, which is no problem and leaves the exit code as it
+is, and `capcom know seed --update` replaces its title and body with the shipped text. A
+Note that was edited, that was the repository's own before, or that is retired is never replaced.
+`capcom prime` says nothing about outdated Notes.
+
+**An unedited Note with an unknown text counts as newer.** Every text shipped up to a binary's build
+is on its list, so a seeded text it does not know comes from a newer capcom. `capcom know seed`
+reports such a Note as `skipped (newer)` and leaves it as it is, with `--update` too, and
+`capcom check` gives no warning for it. Otherwise two capcom versions used on one repository would
+replace each other's text in turn. The version in the Label is not compared, because a source build
+between releases carries the version of the last release: the text alone tells the two apart.
 
 **The repository's own rule wins.** Each sentence of the set is written to hold in any kind of
 repository, and the set holds no workflow opinions. Where a seeded Note still contradicts one of

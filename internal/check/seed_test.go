@@ -5,6 +5,7 @@ import (
 	"path"
 	"reflect"
 	"testing"
+	"testing/fstest"
 
 	"github.com/airiclenz/capcom/internal/check"
 	knowledgepkg "github.com/airiclenz/capcom/internal/knowledge"
@@ -17,14 +18,31 @@ const (
 	seedingVersion = "0.0.1"
 	// earlierSeedLine is a body line of the text an earlier capcom seeded a Note with.
 	earlierSeedLine = "An earlier capcom shipped this line.\n"
+	// newerSeedLine is a body line of the text a newer capcom seeded a Note with.
+	newerSeedLine = "A newer capcom ships this line.\n"
 )
 
-// baseSet returns the base set the binary embeds.
-func baseSet(t *testing.T) seed.Set {
+// madeUpSet returns a base set made up for the tests: a root Note and two Notes below it. It knows
+// the current text of every Note and its earlierText, and no other text.
+func madeUpSet(t *testing.T) seed.Set {
 	t.Helper()
-	set, err := seed.Load()
+	files := fstest.MapFS{
+		"house.md":               {Data: []byte("---\ntitle: House rules\n---\n\nRead the rules below.\n")},
+		"house/house-commits.md": {Data: []byte("---\ntitle: One change per commit\n---\n\nSplit unrelated changes.\n")},
+		"house/house-tests.md":   {Data: []byte("---\ntitle: Run the tests first\n---\n\nA red suite is fixed first.\n")},
+	}
+	current, err := seed.LoadFS(files)
 	if err != nil {
-		t.Fatalf("seed.Load: %v", err)
+		t.Fatalf("seed.LoadFS: %v", err)
+	}
+	knownTexts := seed.KnownTexts{}
+	for _, note := range current.Notes() {
+		earlier := earlierText(note)
+		knownTexts[note.ID] = []string{seed.Hash(earlier.Title, earlier.Body), seed.Hash(note.Title, note.Body)}
+	}
+	set, err := seed.LoadFSWithKnownTexts(files, knownTexts)
+	if err != nil {
+		t.Fatalf("seed.LoadFSWithKnownTexts: %v", err)
 	}
 	return set
 }
@@ -71,6 +89,12 @@ func earlierText(note seed.Note) seed.Note {
 	return note
 }
 
+// newerText is note with a text a newer capcom ships for it, which the made-up set does not know.
+func newerText(note seed.Note) seed.Note {
+	note.Body += newerSeedLine
+	return note
+}
+
 // seededStore returns the files of a store freshly seeded with set, by path relative to the
 // working tree root.
 func seededStore(t *testing.T, set seed.Set) map[string]knowledgepkg.Note {
@@ -97,15 +121,15 @@ func writeSeedStore(t *testing.T, files map[string]knowledgepkg.Note, extra map[
 	return root
 }
 
-// runSeedWarnings opens the store in root and returns its seed warnings, failing the test on
-// error.
-func runSeedWarnings(t *testing.T, root string) []string {
+// runSeedWarnings opens the store in root and returns its seed warnings against set, failing the
+// test on error.
+func runSeedWarnings(t *testing.T, root string, set seed.Set) []string {
 	t.Helper()
 	opened, err := store.Open(root)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	warnings, err := check.SeedWarnings(opened)
+	warnings, err := check.SeedWarnings(opened, set)
 	if err != nil {
 		t.Fatalf("SeedWarnings: %v", err)
 	}
@@ -123,7 +147,7 @@ func wantOutdatedWarning(t *testing.T, set seed.Set, id string) string {
 }
 
 func TestSeedWarnings_NoOutdatedNote_WarnsOfNothing(t *testing.T) {
-	set := baseSet(t)
+	set := madeUpSet(t)
 	child := childOf(t, set)
 	childPath := seedPath(t, set, child.ID)
 	rootPath := seedPath(t, set, set.Root().ID)
@@ -142,6 +166,8 @@ func TestSeedWarnings_NoOutdatedNote_WarnsOfNothing(t *testing.T) {
 	retiredRoot := belowRetired[rootPath]
 	retiredRoot.IsRetired = true
 	belowRetired[rootPath] = retiredRoot
+	newer := seededStore(t, set)
+	newer[childPath] = seededFile(set, newerText(child))
 
 	cases := map[string]map[string]knowledgepkg.Note{
 		"a store that was never seeded":        unseeded,
@@ -149,10 +175,11 @@ func TestSeedWarnings_NoOutdatedNote_WarnsOfNothing(t *testing.T) {
 		"an edited Note":                       edited,
 		"a retired outdated Note":              retired,
 		"an outdated Note below a retired one": belowRetired,
+		"a Note a newer capcom seeded":         newer,
 	}
 	for name, files := range cases {
 		t.Run(name, func(t *testing.T) {
-			if warnings := runSeedWarnings(t, writeSeedStore(t, files, nil)); len(warnings) != 0 {
+			if warnings := runSeedWarnings(t, writeSeedStore(t, files, nil), set); len(warnings) != 0 {
 				t.Errorf("SeedWarnings = %q, want none", warnings)
 			}
 		})
@@ -160,12 +187,12 @@ func TestSeedWarnings_NoOutdatedNote_WarnsOfNothing(t *testing.T) {
 }
 
 func TestSeedWarnings_OutdatedNote_WarnsOnceNamingItsFileAndTheUpdate(t *testing.T) {
-	set := baseSet(t)
+	set := madeUpSet(t)
 	child := childOf(t, set)
 	files := seededStore(t, set)
 	files[seedPath(t, set, child.ID)] = seededFile(set, earlierText(child))
 
-	warnings := runSeedWarnings(t, writeSeedStore(t, files, nil))
+	warnings := runSeedWarnings(t, writeSeedStore(t, files, nil), set)
 
 	if want := []string{wantOutdatedWarning(t, set, child.ID)}; !reflect.DeepEqual(warnings, want) {
 		t.Errorf("SeedWarnings = %q, want %q", warnings, want)
@@ -173,7 +200,7 @@ func TestSeedWarnings_OutdatedNote_WarnsOnceNamingItsFileAndTheUpdate(t *testing
 }
 
 func TestSeedWarnings_StoreWithAProblem_StillWarnsWithoutAnError(t *testing.T) {
-	set := baseSet(t)
+	set := madeUpSet(t)
 	child := childOf(t, set)
 	files := seededStore(t, set)
 	files[seedPath(t, set, child.ID)] = seededFile(set, earlierText(child))
@@ -181,7 +208,7 @@ func TestSeedWarnings_StoreWithAProblem_StillWarnsWithoutAnError(t *testing.T) {
 
 	root := writeSeedStore(t, files, unparseable)
 
-	warnings := runSeedWarnings(t, root)
+	warnings := runSeedWarnings(t, root, set)
 
 	if problems := runCheck(t, root); len(problems) == 0 {
 		t.Fatalf("Run reports no problem, want one for the unparseable Note")
@@ -192,7 +219,7 @@ func TestSeedWarnings_StoreWithAProblem_StillWarnsWithoutAnError(t *testing.T) {
 }
 
 func TestRun_OutdatedSeededNote_IsNoProblem(t *testing.T) {
-	set := baseSet(t)
+	set := madeUpSet(t)
 	child := childOf(t, set)
 	files := seededStore(t, set)
 	files[seedPath(t, set, child.ID)] = seededFile(set, earlierText(child))

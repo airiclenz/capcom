@@ -51,7 +51,7 @@ Recast at the regression check (2026-12-19).
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/seed`; `GOMEMLIMIT=2GiB go vet ./internal/cli ./internal/check`; `grep -qx 'baseline 5a0e74ef41a0' internal/seed/known-texts.txt`; `grep -qx 'baseline-untrusted-text 01cf850e5b29' internal/seed/known-texts.txt`
 **Commit:** `feat(seed): list the hash of every Note text capcom has shipped`
 
-## 2. seed: never replace a newer Note with older text
+## 2. seed: never replace a newer Note with older text — ✅ DONE (2026-12-19)
 
 Depends on item 1.
 
