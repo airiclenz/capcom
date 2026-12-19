@@ -64,6 +64,25 @@ func TestLoad_EmbeddedSet_EveryNoteHasTitleAndBody(t *testing.T) {
 	}
 }
 
+func TestLoad_EmbeddedSet_EveryTextIsKnown(t *testing.T) {
+	t.Parallel()
+
+	set, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	for _, note := range set.Notes() {
+		hash := Hash(note.Title, note.Body)
+		if !set.IsKnownText(note.ID, hash) {
+			t.Errorf(
+				"the text of Note %s is not in internal/seed/%s; add this line and keep the others:\n%s %s",
+				note.ID, knownTextsFile, note.ID, hash,
+			)
+		}
+	}
+}
+
 func TestLoadFS_MadeUpSet_ReturnsRootFirstThenIDsSorted(t *testing.T) {
 	t.Parallel()
 
@@ -128,6 +147,18 @@ func TestSet_Note_FindsByID(t *testing.T) {
 	}
 	if note, isFound := set.Note("rules-missing"); isFound {
 		t.Errorf("Note(rules-missing) = %+v, true, want no Note", note)
+	}
+}
+
+func TestLoadFSWithKnownTexts_BrokenSet_FailsAsLoadFSDoes(t *testing.T) {
+	t.Parallel()
+	files := madeUpFiles()
+	delete(files, rootPath)
+
+	_, err := LoadFSWithKnownTexts(files, KnownTexts{})
+
+	if err == nil || !strings.Contains(err.Error(), "no root Note") {
+		t.Errorf("LoadFSWithKnownTexts error = %v, want it to contain %q", err, "no root Note")
 	}
 }
 

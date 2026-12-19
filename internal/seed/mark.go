@@ -3,11 +3,13 @@ package seed
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/airiclenz/capcom/internal/edit"
 	"github.com/airiclenz/capcom/internal/knowledge"
+	"github.com/airiclenz/capcom/internal/tree"
 )
 
 const (
@@ -25,7 +27,12 @@ const (
 	hashDigits = "0123456789abcdef"
 	// lineBreak ends a line of a Note's text, and parts the title from the body under a Hash.
 	lineBreak = "\n"
+	// knownTextSeparator parts the id and the hash of a line that lists a known text.
+	knownTextSeparator = " "
 )
+
+// KnownTexts holds the Hash of every text known for a Note, under the Note's id.
+type KnownTexts map[string][]string
 
 // State is how the store's Note of an id stands against the Note of that id in a set.
 type State string
@@ -114,6 +121,13 @@ func (s Set) State(id string, existing knowledge.Note) State {
 	return Differs
 }
 
+// IsKnownText reports whether hash is the Hash of a text known for the Note of the given id: for the
+// set Load returns, a text capcom has shipped for that id, the current one included. The id need not
+// be one of the set, since a Note that left the set keeps its known texts.
+func (s Set) IsKnownText(id, hash string) bool {
+	return slices.Contains(s.knownTexts[id], hash)
+}
+
 // seedLabel returns the Label that marks a Note as seeded from this set.
 func (s Set) seedLabel() string {
 	return seedLabelPrefix + s.Root().ID
@@ -149,8 +163,34 @@ func seededHash(label string) (string, bool) {
 		return "", false
 	}
 	hash := fields[separatorAt+len(labelFieldSeparator):]
-	if len(hash) != hashLength || strings.Trim(hash, hashDigits) != "" {
+	if !isHash(hash) {
 		return "", false
 	}
 	return hash, true
+}
+
+// isHash reports whether text is written as Hash writes a hash.
+func isHash(text string) bool {
+	return len(text) == hashLength && strings.Trim(text, hashDigits) == ""
+}
+
+// parseKnownTexts reads content, a list of known texts with one `<id> <hash>` on each line. It fails
+// on the first line of any other form, an empty one included, naming filePath and the line.
+func parseKnownTexts(filePath, content string) (KnownTexts, error) {
+	knownTexts := make(KnownTexts)
+	lineNumber := 0
+	for line := range strings.Lines(edit.NormalizeNewlines(content)) {
+		lineNumber++
+		line = strings.TrimSuffix(line, lineBreak)
+		id, hash, _ := strings.Cut(line, knownTextSeparator)
+		if tree.ValidateID(id) != nil || !isHash(hash) {
+			return nil, &knowledge.Error{
+				Path:    filePath,
+				Line:    lineNumber,
+				Message: fmt.Sprintf("%q is not a Note id, a space and a hash of %d hex digits", line, hashLength),
+			}
+		}
+		knownTexts[id] = append(knownTexts[id], hash)
+	}
+	return knownTexts, nil
 }

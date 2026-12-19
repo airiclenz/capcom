@@ -1,6 +1,7 @@
 package seed
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -287,5 +288,106 @@ func TestSet_State_EmbeddedSet_EverySeededNoteIsSame(t *testing.T) {
 		if !set.IsSeeded(existing.Labels) {
 			t.Errorf("IsSeeded(%q) = false for the Note %s as seeded", existing.Labels, note.ID)
 		}
+	}
+}
+
+func TestSet_IsKnownText_AnswersForTheGivenHashes(t *testing.T) {
+	t.Parallel()
+	_, note := loadMadeUpSet(t)
+	const retiredID = "rules-gone"
+	earlierHash := Hash(note.Title, earlierText)
+	currentHash := Hash(note.Title, note.Body)
+	retiredHash := Hash("Gone", earlierText)
+	set, err := LoadFSWithKnownTexts(madeUpFiles(), KnownTexts{
+		note.ID:   {earlierHash, currentHash},
+		retiredID: {retiredHash},
+	})
+	if err != nil {
+		t.Fatalf("LoadFSWithKnownTexts: %v", err)
+	}
+
+	tests := []struct {
+		name string
+		id   string
+		hash string
+		want bool
+	}{
+		{"an earlier text", note.ID, earlierHash, true},
+		{"the current text", note.ID, currentHash, true},
+		{"a text of a Note that left the set", retiredID, retiredHash, true},
+		{"a text that was never listed", note.ID, Hash(note.Title, "\nA newer text.\n"), false},
+		{"a text listed for another Note", note.ID, retiredHash, false},
+		{"an id without a listed text", set.Root().ID, currentHash, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := set.IsKnownText(tt.id, tt.hash)
+
+			if got != tt.want {
+				t.Errorf("IsKnownText(%s, %s) = %t, want %t", tt.id, tt.hash, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseKnownTexts_WellFormedLines_ReadsEveryHash(t *testing.T) {
+	t.Parallel()
+	const content = "rules 0123456789ab\nrules-first ba9876543210\nrules aaaaaaaaaaaa\n"
+
+	for name, content := range map[string]string{
+		"LF line endings":         content,
+		"CRLF line endings":       strings.ReplaceAll(content, "\n", "\r\n"),
+		"no newline after a line": strings.TrimSuffix(content, "\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := parseKnownTexts("texts.txt", content)
+			if err != nil {
+				t.Fatalf("parseKnownTexts: %v", err)
+			}
+
+			if want := []string{"0123456789ab", "aaaaaaaaaaaa"}; !slices.Equal(got["rules"], want) {
+				t.Errorf("hashes of rules = %q, want %q", got["rules"], want)
+			}
+			if want := []string{"ba9876543210"}; !slices.Equal(got["rules-first"], want) {
+				t.Errorf("hashes of rules-first = %q, want %q", got["rules-first"], want)
+			}
+		})
+	}
+}
+
+func TestParseKnownTexts_MalformedLine_FailsNamingFileAndLine(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		line string
+	}{
+		{"an empty line", ""},
+		{"an id without a hash", "rules"},
+		{"a hash without an id", " 0123456789ab"},
+		{"an id that is not valid", "Rules! 0123456789ab"},
+		{"a shortened hash", "rules 0123456789"},
+		{"an upper-case hash", "rules 0123456789AB"},
+		{"two spaces", "rules  0123456789ab"},
+		{"text after the hash", "rules 0123456789ab more"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parseKnownTexts("texts.txt", "rules 0123456789ab\n"+tt.line+"\nrules aaaaaaaaaaaa\n")
+
+			var fileErr *knowledge.Error
+			if !errors.As(err, &fileErr) {
+				t.Fatalf("parseKnownTexts error = %v, want a *knowledge.Error", err)
+			}
+			if fileErr.Path != "texts.txt" || fileErr.Line != 2 {
+				t.Errorf("error names %s line %d, want texts.txt line 2", fileErr.Path, fileErr.Line)
+			}
+		})
 	}
 }

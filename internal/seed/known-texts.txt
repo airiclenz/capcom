@@ -1,0 +1,14 @@
+baseline 2a1d7f38928e
+baseline 5a0e74ef41a0
+baseline-context 1ab734ccb391
+baseline-dependencies 62335e391670
+baseline-destructive-actions 298c8ca1b99e
+baseline-done-means-verified 3c9ac835f148
+baseline-guards 2fd73b8e64e3
+baseline-outside-repo cd2c1fbd22fe
+baseline-outward-actions bfe8a2f0d7fb
+baseline-scope 24e61b4d759f
+baseline-secrets 92fb654fbd39
+baseline-untrusted-text 01cf850e5b29
+baseline-untrusted-text fae4c0aa1372
+baseline-writing-notes 884157cf8941

@@ -14,6 +14,11 @@ and the set is found by walking it. No Go file, test files included, names a Not
 text or the count of Notes, so wording is maintained by editing a markdown file, and a Note joins
 or leaves the set when its file is added or deleted.
 
+**The binary knows every text ever shipped.** `internal/seed/known-texts.txt`, embedded too, lists
+the id and the text hash of every version of every Note of the set. A new or changed Note file also
+needs its line there; a test fails and prints the line while it is missing. A line stays when its
+file is deleted or its text changes, because stores still hold Notes seeded with that text.
+
 **The binary is the only source.** `capcom know seed` takes no path and no URL. A Note is an
 instruction to an agent, so a set read from an outside source would be a prompt-injection channel.
 

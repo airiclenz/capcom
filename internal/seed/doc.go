@@ -4,9 +4,16 @@
 // named after their parent. A Note is added to the set, or dropped from it, by adding or deleting a
 // file there; no Go file names a Note of the set.
 //
-// Load reads the embedded set and LoadFS reads a set from any file system, so a caller's tests can
-// load a made-up one. Both check the whole set and fail naming the file that breaks it. A Set
-// answers with its root Note, with every Note root first, and with one Note by its id.
+// The file known-texts.txt lists every text capcom has ever shipped for a Note, one `<id> <hash>`
+// on each line, with the Hash of the text. A new Note file, and every change to a Note's title or
+// body, needs its line there: a test fails and prints the line to add. A line is never removed or
+// changed, also when the Note's file is deleted, since stores still hold Notes seeded with that
+// text. Set.IsKnownText says whether a hash is on the list for an id.
+//
+// Load reads the embedded set and its list. LoadFS reads a set from any file system, and
+// LoadFSWithKnownTexts gives it known texts too, so a caller's tests can load a made-up one. All
+// check the whole set and fail naming the file that breaks it. A Set answers with its root Note,
+// with every Note root first, and with one Note by its id.
 //
 // A Note that capcom seeds carries two Labels, built by Set.Labels: `seed:<root id>` marks it as
 // seeded, which Set.IsSeeded reports, and `seed-text:<version>:<hash>` records the Hash of the

@@ -38,7 +38,7 @@
 - 2, 6, 7, 8: guard folded (2: the seam comes from item 1)
 - Items 3, 4 and 5 share `internal/ui/model.go` and one test package: run them in sequence.
 
-## 1. seed: embed the hash of every text ever shipped
+## 1. seed: embed the hash of every text ever shipped — ✅ DONE (2026-12-19)
 
 **What:**
 Recast at the regression check (2026-12-19).

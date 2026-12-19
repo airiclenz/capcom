@@ -20,9 +20,16 @@ import (
 //go:embed all:notes
 var embeddedNotes embed.FS
 
+// embeddedKnownTexts is the content of knownTextsFile.
+//
+//go:embed known-texts.txt
+var embeddedKnownTexts string
+
 const (
 	// embeddedDir is the directory of embeddedNotes that holds the set.
 	embeddedDir = "notes"
+	// knownTextsFile lists the Hash of every text capcom has shipped for a Note of the set.
+	knownTextsFile = "known-texts.txt"
 	// noteExtension ends the name of every Note file.
 	noteExtension = ".md"
 	// rootDir is the directory of the root Note file, as io/fs names the top of a file system.
@@ -47,19 +54,41 @@ type Note struct {
 type Set struct {
 	// notes holds the root Note first, then the others sorted by id.
 	notes []Note
+	// knownTexts holds the texts IsKnownText answers for.
+	knownTexts KnownTexts
 }
 
-// Load returns the base set embedded in the binary. It fails as LoadFS does.
+// Load returns the base set embedded in the binary, with every text capcom has shipped for it as
+// its known texts. It fails as LoadFS does, and when a line of the list of known texts is
+// malformed, naming the list and the line.
 func Load() (Set, error) {
+	knownTexts, err := parseKnownTexts(knownTextsFile, embeddedKnownTexts)
+	if err != nil {
+		return Set{}, err
+	}
 	notesFS, err := fs.Sub(embeddedNotes, embeddedDir)
 	if err != nil {
 		return Set{}, fmt.Errorf("open the embedded Notes: %w", err)
 	}
-	return LoadFS(notesFS)
+	return LoadFSWithKnownTexts(notesFS, knownTexts)
+}
+
+// LoadFSWithKnownTexts returns the set LoadFS reads from fsys, with knownTexts as its known texts.
+// It fails as LoadFS does. knownTexts need not name a Note of the set, and the set's own texts are
+// known only when knownTexts lists them. The set keeps knownTexts, so the caller must not change it
+// afterwards.
+func LoadFSWithKnownTexts(fsys fs.FS, knownTexts KnownTexts) (Set, error) {
+	set, err := LoadFS(fsys)
+	if err != nil {
+		return Set{}, err
+	}
+	set.knownTexts = knownTexts
+	return set, nil
 }
 
 // LoadFS returns the set of Notes that fsys holds in a store's Knowledge layout: the root Note
-// file at the top, and the file of every other Note in the directory named after its parent.
+// file at the top, and the file of every other Note in the directory named after its parent. The
+// set has no known texts.
 //
 // LoadFS fails, naming the file, when a file is not a .md file, when its id is one
 // tree.ValidateID refuses, when it does not parse or validate as a Note, when it carries Labels,
