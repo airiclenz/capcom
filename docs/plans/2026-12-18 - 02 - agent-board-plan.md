@@ -125,7 +125,11 @@ Depends on item 1.
 - `go list -deps ./internal/board | grep -c 'capcom/internal/'` prints 1 (the package itself).
 **Commit:** `feat(board): add the board's state and rules`
 
-## 4. boardlink: routes and client over one wire format
+## 4. boardlink: routes and client over one wire format — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): POST /join calls Board.Join and then Board.Unread(name, 0) to count the unread messages its reply carries (ack 0 never moves a position); board has no single method that returns both.
+NOTES (2026-12-19): boardlink.ErrGone is its own sentinel ("board is gone"); when nothing answered the error also wraps websrv.ErrGone, so errors.Is holds for both. A 410 (any body) and code `closed` give ErrGone, never a RefusalError.
+NOTES (2026-12-19): wire details the plan left open: `timeout` is a Go duration string (time.Duration.String), required on /wait and not negative; an absent `ack` is 0; every Client method takes a ctx first.
 
 Depends on items 2 and 3.
 **What:**

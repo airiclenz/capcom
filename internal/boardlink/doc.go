@@ -1,0 +1,24 @@
+// Package boardlink is the wire between a capcom board and its participants: it serves a
+// board.Board as websrv routes and offers a Client for the same routes, so the server and the
+// CLI share one definition of the paths, parameters, replies and error codes.
+//
+// The wire format, all of it behind websrv's AuthBearer:
+//
+//   - POST /join?name=                   -> {"participants":[...],"unread":N}
+//   - POST /messages?name=&ack= (body: the message text, at most 64 KiB) -> {"seq":S,"unread":N}
+//   - GET  /messages?name=&ack=          -> {"messages":[{"seq","from","at","text"}],"unread":N}
+//   - GET  /wait?name=&ack=&timeout=     -> as GET /messages, after blocking while nothing is unread
+//   - POST /close                        -> {} (the board closes and the server stops)
+//
+// A messages reply carries the oldest unread messages up to 1 MiB encoded, at least one, and
+// its "unread" counts those it left out. A refusal is {"code","message"} with 400 invalid,
+// 409 full or participants, 413 too_large or 410 closed.
+//
+// A handler reads the query, calls the Board and encodes its answer: no board rule lives here.
+//
+// Files: doc.go (this map), routes.go (the wire types and the server side), client.go (the
+// client side).
+//
+// Layering: boardlink imports internal/board, internal/websrv and the standard library; never
+// internal/ui.
+package boardlink
