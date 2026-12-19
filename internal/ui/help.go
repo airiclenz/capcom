@@ -22,7 +22,7 @@ var helpLines = []string{
 	"  close    c        reopen   R",
 	"  log      L        editor   e",
 	"  help     ?        quit     q",
-	"  repaint  ctrl+l",
+	"  repaint  ctrl+l   post     p",
 	"",
 	"  The scroll keys move the detail pane from anywhere; in the narrow",
 	"  detail view the arrows and j k scroll it too.",
@@ -37,6 +37,8 @@ var (
 	readOnlyHelpNames = []string{"status", "claim", "close", "reopen", "log"}
 	// editorHelpNames is the entry of e, which a session with the editor off refuses.
 	editorHelpNames = []string{"editor"}
+	// boardHelpNames is the entry of p, which only the Board tab of a session with writes takes.
+	boardHelpNames = []string{"post"}
 )
 
 // helpColumnWidth is the width every name and key of a key row but its last is padded to, and
@@ -46,14 +48,18 @@ const (
 	helpIndent      = "  "
 )
 
-// helpRows returns the help screen this session shows: helpLines as it is, unless the session is
-// read-only or has the editor off. Then each key row naming an entry it refuses loses that entry,
-// the rest of the row laid out again as helpLines lays it out, and a row left with no entry is
-// dropped.
+// helpRows returns the help screen this session shows: helpLines as it is on the Board tab of a
+// session with writes and the editor on. Anywhere else each key row naming an entry the view
+// refuses loses that entry, the rest of the row laid out again as helpLines lays it out, and a row
+// left with no entry is dropped: p's off the Board tab and in a read-only session, the writes on
+// an issue in a read-only session, and e with the editor off.
 func (m model) helpRows() []string {
 	var hidden []string
 	if m.isReadOnly {
 		hidden = append(hidden, readOnlyHelpNames...)
+	}
+	if m.isReadOnly || m.tab != TabBoard {
+		hidden = append(hidden, boardHelpNames...)
 	}
 	if m.isEditorOff {
 		hidden = append(hidden, editorHelpNames...)

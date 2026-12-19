@@ -32,14 +32,30 @@ const (
 	boardFetchErrorPrefix = "board: "
 )
 
+// keyPost opens the prompt for a post to the board on the Board tab.
+const keyPost = "p"
+
+// The texts and the name of a post to the board: the name every post from the UI is sent under,
+// the prompt that asks for its text, the lead of a post the board refused and the notice that
+// refuses one in a read-only session, naming how to start one that posts.
+const (
+	boardPostName          = "user"
+	boardPostPrompt        = "post as user: "
+	boardPostFailurePrefix = "board post: "
+	boardReadOnlyText      = "read-only: restart capcom ui --web with --allow-writes to post to the board"
+)
+
 // boardFetchTimeout bounds one read of the board's history, so a board that stops answering
 // mid-reply frees the one read in flight for the next tick.
 const boardFetchTimeout = 10 * time.Second
 
-// boardSource reads a board's history: the messages above the sequence number after on the board
-// served at address, from every sender, joining nobody and moving no read position.
+// boardSource reads and posts to a board. History reads its history: the messages above the
+// sequence number after on the board served at address, from every sender, joining nobody and
+// moving no read position. Post posts text as a message from name to the board served at address,
+// moving no read position.
 type boardSource interface {
 	History(ctx context.Context, address string, after uint64) (boardlink.MessagesReply, error)
+	Post(ctx context.Context, address, name, text string) (boardlink.PostReply, error)
 }
 
 // clientSource is the boardSource the UI runs on: a boardlink.Client at the join record's
@@ -51,6 +67,14 @@ type clientSource struct{}
 func (clientSource) History(ctx context.Context, address string, after uint64) (boardlink.MessagesReply, error) {
 	client := boardlink.Client{Address: address}
 	return client.History(ctx, after)
+}
+
+// Post posts text from name to the board at address through a boardlink.Client of its own, so a
+// post run off the update loop shares no state with a read in flight. Its ack of 0 leaves name's
+// read position where it was.
+func (clientSource) Post(ctx context.Context, address, name, text string) (boardlink.PostReply, error) {
+	client := boardlink.Client{Address: address}
+	return client.Post(ctx, name, text, 0)
 }
 
 // boardTab is the Board tab's state: the last read of this worktree's join record and the first
@@ -90,6 +114,13 @@ type boardHistoryMsg struct {
 	err     error
 }
 
+// boardPostedMsg carries the end of a post to the board at address: the post's error, nil when
+// the board took it.
+type boardPostedMsg struct {
+	address string
+	err     error
+}
+
 // loadBoard returns a command that reads the join record at path and reports it as a boardMsg.
 // It reads the local file only and makes no network call.
 func loadBoard(path string) tea.Cmd {
@@ -108,6 +139,48 @@ func readHistory(ctx context.Context, source boardSource, address string, after 
 		reply, err := source.History(ctx, address, after)
 		return boardHistoryMsg{address: address, reply: reply, err: err}
 	}
+}
+
+// postBoard returns a command that posts text as boardPostName to the board at address through
+// source, bounded by ctx and boardFetchTimeout, and reports it as a boardPostedMsg.
+func postBoard(ctx context.Context, source boardSource, address, text string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, boardFetchTimeout)
+		defer cancel()
+		_, err := source.Post(ctx, address, boardPostName, text)
+		return boardPostedMsg{address: address, err: err}
+	}
+}
+
+// openBoardPrompt opens the prompt p asks for a post's text with, over the board the join record
+// names. A read-only session is refused with boardReadOnlyText and opens no prompt, and with no
+// board to post to p does nothing.
+func (m model) openBoardPrompt() model {
+	if m.isReadOnly {
+		m.writeNotice = boardReadOnlyText
+		return m
+	}
+	if m.board.address == "" {
+		return m
+	}
+	m.textPrompt = textPrompt{
+		isOpen:  true,
+		address: m.board.address,
+		line:    newLineInput(boardPostPrompt, "", m.width, m.theme.input),
+	}
+	return m
+}
+
+// applyBoardPosted takes the end of a post: a refusal or a failure shows its error in the status
+// bar, and a post the board took clears it and reads the board's new messages, the post among
+// them, unless a read is in flight already, when the next tick reads them.
+func (m model) applyBoardPosted(msg boardPostedMsg) (model, tea.Cmd) {
+	if msg.err != nil {
+		m.writeNotice = boardPostFailurePrefix + msg.err.Error()
+		return m, nil
+	}
+	m.writeNotice = ""
+	return m.fetchBoard()
 }
 
 // applyBoard takes a read of the join record, keeping the pane's first row within its lines, and
@@ -262,15 +335,17 @@ func (m model) boardWidth() int {
 }
 
 // boardKey applies a key on the Board tab, after handleKey has taken the keys that act from
-// anywhere: ? opens the help screen, Tab opens the next tab, the page keys scroll the pane a page
-// or half a page and the arrows and j k a row. Every other key, Enter, the writes on an issue, e,
-// the filter, the dependency view, the divider and layout keys and the sidebar's included, does
-// nothing there.
+// anywhere: ? opens the help screen, Tab opens the next tab, p opens the prompt for a post
+// (openBoardPrompt), the page keys scroll the pane a page or half a page and the arrows and j k a
+// row. Every other key, Enter, the writes on an issue, e, the filter, the dependency view, the
+// divider and layout keys and the sidebar's included, does nothing there.
 func (m model) boardKey(key string) (model, tea.Cmd) {
 	page := m.bodyHeight()
 	switch key {
 	case keyHelp:
 		m.isHelpOpen = true
+	case keyPost:
+		return m.openBoardPrompt(), nil
 	case keyNextTab:
 		return m.openTab(nextTab(m.tab))
 	case keyPageUp:

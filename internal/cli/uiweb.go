@@ -66,7 +66,7 @@ type webFlags struct {
 func (f *webFlags) register(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&f.isWeb, flagWeb, false, "serve the UI to a browser instead of this terminal")
 	cmd.Flags().DurationVar(&f.idle, flagIdle, defaultWebIdle, "with --web, stop after this long with no browser; at least 1m")
-	cmd.Flags().BoolVar(&f.isAllowWrites, flagAllowWrites, false, "with --web, let browser sessions write to issues")
+	cmd.Flags().BoolVar(&f.isAllowWrites, flagAllowWrites, false, "with --web, let browser sessions write to issues and post to the board")
 }
 
 // validate refuses --idle or --allow-writes without --web, and an --idle under minimumWebIdle,

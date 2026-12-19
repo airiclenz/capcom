@@ -187,12 +187,17 @@ func startModel(t *testing.T, options Options, width, height int) model {
 }
 
 // emptyBoard stands in for the board client in tests: every read of a history answers with no
-// messages, and no call leaves the process.
+// messages, every post is taken, and no call leaves the process.
 type emptyBoard struct{}
 
 // History answers with no messages.
 func (emptyBoard) History(context.Context, string, uint64) (boardlink.MessagesReply, error) {
 	return boardlink.MessagesReply{}, nil
+}
+
+// Post takes the post.
+func (emptyBoard) Post(context.Context, string, string, string) (boardlink.PostReply, error) {
+	return boardlink.PostReply{}, nil
 }
 
 // noTick stands in for scheduleTick in tests: it schedules nothing.

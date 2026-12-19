@@ -133,11 +133,29 @@ func TestReadOnly_Land_RefusesAndWritesNothing(t *testing.T) {
 	}
 }
 
+// repaintRow is the help row of ctrl+l and p, and repaintOnlyRow the same row once p, which only
+// the Board tab of a session with writes takes, has left it.
+const (
+	repaintRow     = "  repaint  ctrl+l   post     p"
+	repaintOnlyRow = "  repaint  ctrl+l"
+)
+
+// withoutPostEntry returns rows with p's entry left out of the repaint row.
+func withoutPostEntry(rows []string) []string {
+	rows = slices.Clone(rows)
+	rows[slices.Index(rows, repaintRow)] = repaintOnlyRow
+	return rows
+}
+
 func TestHelpRows_NoOptions_IsTheFullKeyMap(t *testing.T) {
 	m := newTestModel(t, newTestStore(t, nil), wideWidth, wideHeight)
 
+	if got, want := m.helpRows(), withoutPostEntry(helpLines); !slices.Equal(got, want) {
+		t.Errorf("helpRows() on Ready = %q, want helpLines without post", got)
+	}
+	m = press(t, m, runeKey('5'))
 	if got := m.helpRows(); !slices.Equal(got, helpLines) {
-		t.Errorf("helpRows() = %q, want helpLines", got)
+		t.Errorf("helpRows() on Board = %q, want helpLines", got)
 	}
 }
 
@@ -169,7 +187,7 @@ func TestHelpRows_ReadOnlyOrEditorOff_LeavesTheRefusedEntriesOut(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := startOptionsModel(t, newTestStore(t, nil), TabReady, tc.change)
-			want := slices.Concat(helpLines[:before], tc.wantRows, helpLines[after:])
+			want := withoutPostEntry(slices.Concat(helpLines[:before], tc.wantRows, helpLines[after:]))
 
 			m = press(t, m, runeKey('?'))
 

@@ -189,9 +189,9 @@ type model struct {
 	issue           issueDetail
 	deps            depView
 
-	// boardSource reads the board's history: clientSource, which tests replace so no call leaves
-	// the process. boardCtx bounds every read, and cancelBoard, which Run calls once the program
-	// has ended, cancels a read still in flight.
+	// boardSource reads the board's history and posts to it: clientSource, which tests replace so
+	// no call leaves the process. boardCtx bounds every read and post, and cancelBoard, which Run
+	// calls once the program has ended, cancels one still in flight.
 	boardSource boardSource
 	boardCtx    context.Context
 	cancelBoard context.CancelFunc
@@ -216,8 +216,8 @@ type model struct {
 	filterLine   lineInput
 
 	// prompt is the confirmation a write or an edit asks in the status bar, taking every key while
-	// it is open; textPrompt is the reason or Log line c, R and L ask for there, taking every key
-	// while it is open; picker is the status picker s opens over the detail pane, taking every key
+	// it is open; textPrompt is the reason or Log line c, R and L ask for there, or the post p asks
+	// for on the Board tab, taking every key while it is open; picker is the status picker s opens over the detail pane, taking every key
 	// while it is open; writeNotice is the status bar's report of the last write or edit, empty
 	// when there is none.
 	prompt      confirmPrompt
@@ -508,7 +508,7 @@ func (m model) initialRead(tab Tab) tabRead {
 
 // Update records a new terminal size, abandoning a drag of the divider whose layout it takes off
 // screen, the Tree lock's state, the Ready queue, the issues, the
-// Notes, the closed issues, the join record, a read of the board's history, the shown issue or
+// Notes, the closed issues, the join record, a read of the board's history, a post to the board, the shown issue or
 // Note, the dependency view's read, a matched filter, a poll of the index, a write's run, the status picker's statuses, an edit's steps, a save of the state file or
 // the worktree state file, a selection's debounced save, the clear of the copy notice, the
 // painter's width measure and the terminal's background colour, polls the index on a tick, and
@@ -552,6 +552,8 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		return m.applyBoard(msg)
 	case boardHistoryMsg:
 		return m.applyBoardHistory(msg)
+	case boardPostedMsg:
+		return m.applyBoardPosted(msg)
 	case detailMsg:
 		m = m.applyDetail(msg).paintDeps()
 	case detailWatchMsg:

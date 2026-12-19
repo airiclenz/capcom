@@ -18,8 +18,12 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/airiclenz/capcom/internal/board"
+	"github.com/airiclenz/capcom/internal/boardlink"
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/store"
+	"github.com/airiclenz/capcom/internal/ui"
+	"github.com/airiclenz/capcom/internal/websrv"
 )
 
 // sessionTimeout bounds every wait on a session: for a frame to be drawn, a file to change and
@@ -511,6 +515,126 @@ func TestSession_IssueBodyEscapes_NeverReachTheBrowser(t *testing.T) {
 	for _, marked := range []string{clearScreen, clipboardWrite} {
 		if strings.Contains(screen, marked) {
 			t.Errorf("a frame holds %q from the issue body", marked)
+		}
+	}
+}
+
+// startBoard serves a board on a loopback port, as capcom board open does, until the test ends,
+// and returns a client of it.
+func startBoard(t *testing.T) *boardlink.Client {
+	t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	announced := make(chan websrv.Instance, 1)
+	served := make(chan struct{})
+	config := websrv.Config{
+		RecordPath: filepath.Join(t.TempDir(), "board.json"),
+		Auth:       websrv.AuthBearer,
+		Idle:       time.Minute,
+		Routes:     boardlink.Routes(board.New(board.DefaultLimits, board.SystemClock), time.Minute, stop),
+		Announce:   func(instance websrv.Instance) { announced <- instance },
+	}
+	go func() {
+		defer close(served)
+		if _, err := websrv.Serve(ctx, config); err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	}()
+	t.Cleanup(func() {
+		stop()
+		<-served
+	})
+	select {
+	case instance := <-announced:
+		return &boardlink.Client{Address: instance.URL()}
+	case <-time.After(sessionTimeout):
+		t.Fatalf("the test board did not announce within %v", sessionTimeout)
+		return nil
+	}
+}
+
+// boardOptions returns the Options of a session over s that opens on the Board tab, with a join
+// record for alice on the board client serves, as capcom board join leaves one.
+func boardOptions(t *testing.T, s *store.Store, client *boardlink.Client) Options {
+	t.Helper()
+	if err := boardlink.NewSession(boardlink.JoinRecordPath(index.Dir(s))).Record(client.Address, "alice"); err != nil {
+		t.Fatalf("record the board: %v", err)
+	}
+	options := testOptions(s)
+	options.Tab = ui.TabBoard
+	options.IsTabGiven = true
+	return options
+}
+
+// boardHistory returns every message on the board client serves.
+func boardHistory(t *testing.T, client *boardlink.Client) []boardlink.Message {
+	t.Helper()
+	reply, err := client.History(context.Background(), 0)
+	if err != nil {
+		t.Fatalf("History: %v", err)
+	}
+	return reply.Messages
+}
+
+// hasStripped reports whether screen, its ANSI sequences stripped, holds text.
+func hasStripped(text string) func(screen string) bool {
+	return func(screen string) bool { return strings.Contains(ansi.Strip(screen), text) }
+}
+
+func TestSession_PostKey_PostsOnlyWithAllowWrites(t *testing.T) {
+	t.Run("read-only by default", func(t *testing.T) {
+		client := startBoard(t)
+		session := startSession(t, boardOptions(t, newTestStore(t, nil), client), firstSizeWait)
+		session.sendSize(t, 200, 30)
+		session.waitScreen(t, "the Board tab", hasStripped("name   alice"))
+
+		session.send(t, "p", false)
+		session.waitScreen(t, "the read-only notice", hasStripped("with --allow-writes to post to the board"))
+		session.send(t, "hello\r", false)
+		session.send(t, "q", false)
+		session.waitEnded(t)
+
+		if messages := boardHistory(t, client); len(messages) != 0 {
+			t.Errorf("board messages after p in a read-only session = %v, want none", messages)
+		}
+	})
+
+	t.Run("AllowWrites posts as user", func(t *testing.T) {
+		client := startBoard(t)
+		options := boardOptions(t, newTestStore(t, nil), client)
+		options.AllowWrites = true
+		session := startSession(t, options, firstSizeWait)
+		session.sendSize(t, 200, 30)
+		session.waitScreen(t, "the Board tab", hasStripped("name   alice"))
+
+		session.send(t, "p", false)
+		session.waitScreen(t, "the post prompt", hasStripped("post as user:"))
+		session.send(t, "hello web\r", false)
+		session.waitScreen(t, "the post on the Board tab", hasStripped("| hello web"))
+
+		messages := boardHistory(t, client)
+		if len(messages) != 1 || messages[0].From != "user" || messages[0].Text != "hello web" {
+			t.Errorf("board messages = %v, want one from user saying hello web", messages)
+		}
+	})
+}
+
+func TestSession_BoardMessageEscapes_NeverReachTheBrowser(t *testing.T) {
+	const clearScreen = "MARKA\x1b[2JMARKB"
+	const titleWrite = "MARKC\x1b]0;pwned\x07MARKD"
+	client := startBoard(t)
+	if _, err := client.Post(context.Background(), "peer", clearScreen+" and "+titleWrite, 0); err != nil {
+		t.Fatalf("Post: %v", err)
+	}
+	session := startSession(t, boardOptions(t, newTestStore(t, nil), client), firstSizeWait)
+
+	session.sendSize(t, 100, 30)
+	screen := session.waitScreen(t, "the board message", func(screen string) bool {
+		return strings.Contains(screen, "MARKA") && strings.Contains(screen, "MARKC")
+	})
+
+	for _, marked := range []string{clearScreen, titleWrite} {
+		if strings.Contains(screen, marked) {
+			t.Errorf("a frame holds %q from the board message", marked)
 		}
 	}
 }

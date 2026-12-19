@@ -29,7 +29,7 @@ With --web it serves the UI to a browser instead, in the foreground, and needs n
 
 Its record, the token included, is <git-dir>/capcom/ui-web.json (mode 0600), one live server per worktree: while one runs, capcom ui --web prints its URL and exits 0, and warns that its settings stand when given --idle or --allow-writes.
 
-A tab and an id open every new browser session there. At most 4 browser sessions run at once, each read-only unless --allow-writes is given; none runs $EDITOR or writes the host clipboard. CAPCOM_UI_TRACE applies to the terminal UI only.
+A tab and an id open every new browser session there. At most 4 browser sessions run at once, each read-only unless --allow-writes is given, which lets them write to issues and post to the board as user; none runs $EDITOR or writes the host clipboard. CAPCOM_UI_TRACE applies to the terminal UI only.
 
 It stops after --idle (30m by default, at least 1m) with no browser connected or loading, when the process that started it is gone, and on an interrupt, each time exiting 0 with one line on stderr saying why.
 
@@ -55,7 +55,7 @@ capcom ui [issues|ready|knowledge|closed|board] [id] [flags]
 ### Options
 
 ```
-      --allow-writes    with --web, let browser sessions write to issues
+      --allow-writes    with --web, let browser sessions write to issues and post to the board
   -h, --help            help for ui
       --idle duration   with --web, stop after this long with no browser; at least 1m (default 30m0s)
       --web             serve the UI to a browser instead of this terminal

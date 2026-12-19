@@ -18,9 +18,9 @@ const recordFileName = "ui-web.json"
 
 // Options configure the routes of capcom ui --web. Dir is a directory inside the worktree each
 // browser session opens its store from. Tab, ID and IsTabGiven are where every new session opens,
-// as ui.Options takes them. AllowWrites lets a session write to issues; false, every session is
-// read-only. NoColor draws without any colour, and Version is the release version the tab bar
-// names, both as ui.Options takes them.
+// as ui.Options takes them. AllowWrites lets a session write to issues and post to the board;
+// false, every session is read-only. NoColor draws without any colour, and Version is the release
+// version the tab bar names, both as ui.Options takes them.
 type Options struct {
 	Dir         string
 	Tab         ui.Tab

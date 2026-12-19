@@ -220,7 +220,16 @@ internal/boardlink/client.go — ErrGone, Client.do; internal/boardlink/session.
 - `GOMEMLIMIT=2GiB go test -count=1 ./cmd/capcom/` (net/http stays unlinked)
 **Commit:** `feat(ui): show and follow a board's messages on the Board tab`
 
-## 10. ui and ui-web: post to the board as user with p
+## 10. ui and ui-web: post to the board as user with p — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): the board prompt reuses textPrompt with a new address field (the board it was opened over, "" for a write on an issue) instead of a separate prompt type, so the status bar, paste routing, resize and the mouse guards cover it unchanged; submitBoardPost drops a post whose board the join record no longer names, as the issue prompt drops one whose issue changed
+NOTES (2026-12-19): beyond the item text: with no join record p does nothing; a post the board took clears the status-bar notice and starts a history read at once (the next tick reads it when one is in flight); a post is bounded by boardFetchTimeout and the model's board context; clientSource.Post sends ack 0, so the name user's read position is left as it was
+NOTES (2026-12-19): consequential edit — internal/ui/harness_test.go: made necessary by boardSource gaining Post (emptyBoard implements it)
+NOTES (2026-12-19): consequential edit — internal/ui/ui.go: made necessary by IsReadOnly now also refusing a board post (its Options doc)
+NOTES (2026-12-19): consequential edit — internal/ui/doc.go: made necessary by board.go now posting to the board (the file map's line for board.go)
+NOTES (2026-12-19): internal/ui/layout_test.go TestModel_View_HelpScreen_FitsTheSmallTerminal now opens the Board tab first: it asserts every helpLines row at 80x24, and the guard drops the post entry off every other tab; this is also the plan's "help at 80x24 still shows its last line on Board" test
+NOTES (2026-12-19): goldens board-empty-120x30 and board-messages-120x30 regenerated: only their status-bar hints changed, to `p post · ? help · q quit`
+NOTES (2026-12-19): docs/site/getting-started/terminal-ui.md is left for item 11 (docs: the Board tab)
 
 **What:**
 **Goal:** on the Board tab, `p` opens a one-line prompt `post as user: `; Enter posts the text as `user` off the update loop and the post appears on the next fetch; an empty text posts nothing; a refusal shows its message in the status bar; in a read-only session (ui-web without `--allow-writes`) `p` shows `read-only: restart capcom ui --web with --allow-writes to post to the board` and opens no prompt; help and key hints list `p` only on the Board tab and hide it when read-only.

@@ -93,12 +93,14 @@ func logWrite() textWrite {
 }
 
 // textPrompt is the line the status bar asks for before a write that needs text: the write, the
-// issue it was opened over, and the line being typed.
+// issue it was opened over, and the line being typed. A post to the board has no write and no
+// issue: address is the board it was opened over, "" for a write on an issue.
 type textPrompt struct {
-	isOpen bool
-	write  textWrite
-	id     string
-	line   lineInput
+	isOpen  bool
+	write   textWrite
+	id      string
+	address string
+	line    lineInput
 }
 
 // openTextPrompt opens the prompt of write over the issue the detail pane shows, refusing as
@@ -122,7 +124,8 @@ func (m model) openTextPrompt(write textWrite) model {
 // textPromptKey gives one key to the open text prompt, which takes every key: ctrl+c quits, Esc
 // closes it with nothing written, and Enter closes it and makes its write with the line on the
 // issue the detail pane shows, when that is still the issue it was opened over. A blank line is
-// refused with the write's notice before anything is read. Every other key edits the line.
+// refused with the write's notice before anything is read. A post's prompt submits through
+// submitBoardPost instead. Every other key edits the line.
 func (m model) textPromptKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	if msg.String() == keyInterrupt {
 		return m, tea.Quit
@@ -137,6 +140,9 @@ func (m model) textPromptKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		asked := m.textPrompt
 		m.textPrompt = textPrompt{}
 		text := asked.line.value()
+		if asked.address != "" {
+			return m.submitBoardPost(asked.address, text)
+		}
 		if strings.TrimSpace(text) == "" {
 			m.writeNotice = writeFailurePrefix + asked.write.blankNotice
 			return m, nil
@@ -147,4 +153,14 @@ func (m model) textPromptKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		return m.startWrite(asked.write.action(text))
 	}
 	return m, cmd
+}
+
+// submitBoardPost returns the command that posts text to the board at address, the board the
+// post's prompt was opened over, off the update loop. A blank text posts nothing, and neither does
+// a prompt whose board the join record no longer names.
+func (m model) submitBoardPost(address, text string) (model, tea.Cmd) {
+	if strings.TrimSpace(text) == "" || address != m.board.address {
+		return m, nil
+	}
+	return m, postBoard(m.boardCtx, m.boardSource, address, text)
 }

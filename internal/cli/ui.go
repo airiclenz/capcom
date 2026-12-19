@@ -48,7 +48,8 @@ const (
 		"per worktree: while one runs, capcom ui --web prints its URL and exits 0, and warns that its " +
 		"settings stand when given --" + flagIdle + " or --" + flagAllowWrites + ".\n\n" +
 		"A tab and an id open every new browser session there. At most 4 browser sessions run at " +
-		"once, each read-only unless --" + flagAllowWrites + " is given; none runs $EDITOR or writes " +
+		"once, each read-only unless --" + flagAllowWrites + " is given, which lets them write to issues " +
+		"and post to the board as user; none runs $EDITOR or writes " +
 		"the host clipboard. " + traceVariable + " applies to the terminal UI only.\n\n" +
 		"It stops after --" + flagIdle + " (30m by default, at least 1m) with no browser connected or " +
 		"loading, when the process that started it is gone, and on an interrupt, each time exiting 0 " +

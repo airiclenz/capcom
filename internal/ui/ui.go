@@ -96,7 +96,8 @@ func ParseTab(name string) (Tab, error) {
 //
 // Three more fence a session in, as a web session needs; all false, the session is a terminal
 // session as before. IsReadOnly refuses every write on an issue (claim, status, close, reopen,
-// log) with readOnlyText, and the help screen leaves those keys out. IsEditorOff refuses e with
+// log) with readOnlyText and a post to the board with boardReadOnlyText, and the help screen and
+// the key hints leave those keys out. IsEditorOff refuses e with
 // editorOffText, and the help screen leaves e out. IsHostClipboardOff makes a copy write neither
 // the host's native clipboard nor tmux's paste buffer; OSC 52 still goes out to the terminal.
 type Options struct {

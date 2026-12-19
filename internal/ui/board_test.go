@@ -196,12 +196,21 @@ func assertNoStateFile(t *testing.T, path string) {
 
 // stubBoard stands in for a board: each read of its history is counted with the after it asked
 // for, and answers with err when it is set, otherwise with the next of replies, then with no
-// messages once they have run out.
+// messages once they have run out. Each post is kept in posts, as its sender and text, and
+// answers with postErr.
 type stubBoard struct {
 	calls   int
 	afters  []uint64
 	replies []boardlink.MessagesReply
 	err     error
+	posts   []boardlink.Message
+	postErr error
+}
+
+// Post keeps the post and answers it with postErr.
+func (s *stubBoard) Post(_ context.Context, _, name, text string) (boardlink.PostReply, error) {
+	s.posts = append(s.posts, boardlink.Message{From: name, Text: text})
+	return boardlink.PostReply{}, s.postErr
 }
 
 // History counts the read and answers it.
@@ -227,6 +236,12 @@ type blockingBoard struct{}
 func (blockingBoard) History(ctx context.Context, _ string, _ uint64) (boardlink.MessagesReply, error) {
 	<-ctx.Done()
 	return boardlink.MessagesReply{}, ctx.Err()
+}
+
+// Post waits for ctx to end and returns its error.
+func (blockingBoard) Post(ctx context.Context, _, _, _ string) (boardlink.PostReply, error) {
+	<-ctx.Done()
+	return boardlink.PostReply{}, ctx.Err()
 }
 
 // boardMessage returns the board message seq from sender with text, sent at hour:minute today in
@@ -494,5 +509,139 @@ func startLoopbackBoard(t *testing.T) (websrv.Instance, <-chan websrv.Exit) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the test board did not announce within 10s")
 		return websrv.Instance{}, nil
+	}
+}
+
+// postModel returns a test model on the Board tab with a join record for alice and source as its
+// board, its first read of the history done, with change applied to its options first.
+func postModel(t *testing.T, source *stubBoard, width, height int, change func(*Options)) model {
+	t.Helper()
+	m := startOptionsModel(t, newTestStore(t, nil), TabReady, change)
+	m = press(t, m, tea.WindowSizeMsg{Width: width, Height: height})
+	recordBoard(t, m, "alice")
+	m.boardSource = source
+	return press(t, m, runeKey('5'))
+}
+
+// noChange leaves a test model's options as they are.
+func noChange(*Options) {}
+
+func TestBoardTab_P_PostsTheTextAsUserAndReadsTheBoard(t *testing.T) {
+	source := &stubBoard{}
+	m := postModel(t, source, wideWidth, wideHeight, noChange)
+	readsBefore := source.calls
+
+	m = press(t, m, runeKey('p'))
+	if !m.textPrompt.isOpen || !strings.HasPrefix(statusRow(m), boardPostPrompt) {
+		t.Fatalf("status bar after p = %q, want the prompt %q", statusRow(m), boardPostPrompt)
+	}
+	m = typeKeys(t, m, "hello board")
+	m = press(t, m, specialKey(tea.KeyEnter))
+
+	want := []boardlink.Message{{From: boardPostName, Text: "hello board"}}
+	if !slices.Equal(source.posts, want) {
+		t.Errorf("posts = %v, want %v", source.posts, want)
+	}
+	if m.textPrompt.isOpen {
+		t.Error("prompt still open after Enter")
+	}
+	if source.calls != readsBefore+1 {
+		t.Errorf("history reads after the post = %d, want %d", source.calls, readsBefore+1)
+	}
+}
+
+func TestBoardTab_BlankPost_PostsNothing(t *testing.T) {
+	source := &stubBoard{}
+	m := postModel(t, source, wideWidth, wideHeight, noChange)
+
+	m = press(t, m, runeKey('p'))
+	m = typeKeys(t, m, "   ")
+	m = press(t, m, specialKey(tea.KeyEnter))
+
+	if len(source.posts) != 0 {
+		t.Errorf("posts = %v, want none", source.posts)
+	}
+	if m.textPrompt.isOpen || m.writeNotice != "" {
+		t.Errorf("prompt open %v, notice %q; want it closed with no notice", m.textPrompt.isOpen, m.writeNotice)
+	}
+}
+
+func TestBoardTab_EscOnPost_PostsNothing(t *testing.T) {
+	source := &stubBoard{}
+	m := postModel(t, source, wideWidth, wideHeight, noChange)
+
+	m = press(t, m, runeKey('p'))
+	m = typeKeys(t, m, "hello")
+	m = press(t, m, specialKey(tea.KeyEscape))
+
+	if len(source.posts) != 0 || m.textPrompt.isOpen {
+		t.Errorf("posts = %v, prompt open %v; want none and closed", source.posts, m.textPrompt.isOpen)
+	}
+}
+
+func TestBoardTab_RefusedPost_ShowsTheRefusalInTheStatusBar(t *testing.T) {
+	refusal := &boardlink.RefusalError{HostPort: "127.0.0.1:4242", Code: "bad_request", Message: "text too long"}
+	source := &stubBoard{postErr: refusal}
+	m := postModel(t, source, 200, wideHeight, noChange)
+
+	m = press(t, m, runeKey('p'))
+	m = typeKeys(t, m, "hello")
+	m = press(t, m, specialKey(tea.KeyEnter))
+
+	want := boardPostFailurePrefix + refusal.Error()
+	if m.writeNotice != want {
+		t.Errorf("notice = %q, want %q", m.writeNotice, want)
+	}
+	if !strings.Contains(statusRow(m), want) {
+		t.Errorf("status bar = %q, want it to hold %q", statusRow(m), want)
+	}
+}
+
+func TestBoardTab_NoJoinRecord_POpensNoPrompt(t *testing.T) {
+	m := newTestModel(t, newTestStore(t, nil), wideWidth, wideHeight)
+	m = press(t, m, runeKey('5'))
+
+	m = press(t, m, runeKey('p'))
+
+	if m.textPrompt.isOpen {
+		t.Error("p opened the post prompt with no board to post to")
+	}
+}
+
+func TestBoardTab_ReadOnly_PRefusesWithTheNoticeAndPostsNothing(t *testing.T) {
+	source := &stubBoard{}
+	m := postModel(t, source, 200, wideHeight, readOnly)
+
+	m = press(t, m, runeKey('p'))
+	m = typeKeys(t, m, "hello")
+	m = press(t, m, specialKey(tea.KeyEnter))
+
+	if m.textPrompt.isOpen {
+		t.Error("p opened the post prompt in a read-only session")
+	}
+	if m.writeNotice != boardReadOnlyText {
+		t.Errorf("notice = %q, want %q", m.writeNotice, boardReadOnlyText)
+	}
+	if len(source.posts) != 0 {
+		t.Errorf("posts = %v, want none", source.posts)
+	}
+	if strings.Contains(statusRow(m), "p post") {
+		t.Errorf("status bar = %q, want no p hint in a read-only session", statusRow(m))
+	}
+	m = press(t, m, runeKey('?'))
+	if rows := strings.Join(m.helpRows(), "\n"); strings.Contains(rows, "post") {
+		t.Errorf("help =\n%s\nwant no post entry in a read-only session", rows)
+	}
+}
+
+func TestBoardTab_KeyHints_NameP_OnlyOnTheBoardTab(t *testing.T) {
+	m := postModel(t, &stubBoard{}, wideWidth, wideHeight, noChange)
+
+	if !strings.HasSuffix(statusRow(m), hintsBoard) {
+		t.Errorf("status bar on Board = %q, want it to end with %q", statusRow(m), hintsBoard)
+	}
+	m = press(t, m, runeKey('1'))
+	if strings.Contains(statusRow(m), "p post") {
+		t.Errorf("status bar on Issues = %q, want no p hint", statusRow(m))
 	}
 }
