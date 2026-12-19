@@ -100,6 +100,25 @@ func TestBoardJoin_PrintsNames_ResumesAndRefusesASeventeenthName(t *testing.T) {
 	}
 }
 
+func TestBoardJoin_MessageWaiting_PrintsUnreadAndTheNextReadReturnsIt(t *testing.T) {
+	address, alpha, beta := joinedRepos(t)
+	if _, stderr, exitCode := runCLI(t, beta, "board", "post", "while you were away"); exitCode != ExitOK {
+		t.Fatalf("post: exit %d\nstderr: %s", exitCode, stderr)
+	}
+
+	stdout, stderr, exitCode := runCLI(t, alpha, "board", "join", address, "--as", "alpha")
+
+	if want := "joined: alpha\nparticipants: alpha, beta\nunread: 1\n"; exitCode != ExitOK || stdout != want {
+		t.Fatalf("rejoin: exit %d, stdout %q, want 0 and %q\nstderr: %s", exitCode, stdout, want, stderr)
+	}
+	stdout, _, exitCode = runCLI(t, alpha, "board", "read")
+	if match := headerPattern.FindStringSubmatch(strings.SplitN(stdout, "\n", 2)[0]); exitCode != ExitOK || match == nil ||
+		match[1] != "1" || strings.Count(stdout, "#") != 1 {
+		t.Errorf("read after the rejoin: exit %d, stdout %q, want only #1", exitCode, stdout)
+	}
+	assertNoNewMessages(t, alpha, "read")
+}
+
 func TestBoardRead_PostFromOneRepo_IsReadInTheOtherWithTheHeader(t *testing.T) {
 	_, alpha, beta := joinedRepos(t)
 

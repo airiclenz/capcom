@@ -270,10 +270,11 @@ func TestBoard_EndToEnd_TwoRepositories(t *testing.T) {
 	assertMessages(t, runBoard(t, host, "read"), fromUser)
 	assertMessages(t, runBoard(t, peer, "read"), fromUser)
 
-	// Restart: joining again under the same name resumes, so read prints only the new message.
+	// Restart: joining again under the same name resumes, names the one message waiting, and read
+	// prints only that new message.
 	runBoard(t, host, "post", "after the restart")
-	if stdout := runBoard(t, peer, "join", address, "--as", "peer"); stdout != "joined: peer\nparticipants: lead, peer, user\n" {
-		t.Errorf("second join stdout = %q, want the name and all three participants", stdout)
+	if stdout := runBoard(t, peer, "join", address, "--as", "peer"); stdout != "joined: peer\nparticipants: lead, peer, user\nunread: 1\n" {
+		t.Errorf("second join stdout = %q, want the name, all three participants and unread: 1", stdout)
 	}
 	assertMessages(t, runBoard(t, peer, "read"), boardlink.Message{Seq: 5, From: "lead", Text: "after the restart"})
 

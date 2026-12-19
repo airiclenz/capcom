@@ -11,7 +11,7 @@ Join a board by its address and record it for this worktree
 
 ### Synopsis
 
-Join the board at <address>, the http://host:port/?t=<token> that capcom board open printed, and print the name joined under and the names on the board.
+Join the board at <address>, the http://host:port/?t=<token> that capcom board open printed, and print the name joined under, the names on the board and, when messages wait, unread: <n>, the number the next read returns.
 
 --as names this session, by default the base name of the worktree root: 1 to 64 bytes of [A-Za-z0-9._-]. A board holds at most 16 names. Joining again from this worktree resumes the name, also after leave; a name another session holds is refused (conflict), and --as picks another.
 

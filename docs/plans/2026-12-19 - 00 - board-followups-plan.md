@@ -104,7 +104,9 @@ internal/gitx/gitx.go — Discover (WorktreeRoot is EvalSymlinks-resolved, so th
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/`
 **Commit:** `fix(board): refuse a default name another session already joined under`
 
-## 4. cli: board join prints its unread count
+## 4. cli: board join prints its unread count — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): consequential edit — internal/cli/board_messages.go (boardJoinLong help text) and docs/site/reference/cli/capcom_board_join.md (regenerated with go run ./cmd/gendocs): made necessary by the new unread line, which the help text's "print the name joined under and the names on the board" no longer described.
 
 **What:**
 **Goal:** the text output of `capcom board join` prints `unread: <n>` as its last line whenever the join reply's unread count is above zero, and nothing extra at zero; `--json` is unchanged. Fixes the defect filed as `board-join-unread` (join hid the backlog, so the first `wait` looked like a reply).
