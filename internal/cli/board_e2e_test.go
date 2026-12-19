@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -309,6 +310,60 @@ func TestBoard_EndToEnd_TwoRepositories(t *testing.T) {
 	assertNoJoinRecord(t, peer)
 	if stdout, _, _ := runCLI(t, peer, "prime"); len(boardLines(stdout)) != 0 {
 		t.Errorf("peer prime board lines after close = %q, want none", boardLines(stdout))
+	}
+}
+
+// newStoreAt makes a git repository at root, its parent directories included, and runs capcom
+// init in it; root is under outsideGitDir, so two stores may share a base name.
+func newStoreAt(t *testing.T, root string) string {
+	t.Helper()
+	setHermeticGitEnv(t)
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if output, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, output)
+	}
+	if _, stderr, exitCode := runCLI(t, root, "init"); exitCode != ExitOK {
+		t.Fatalf("init exit = %d\nstderr: %s", exitCode, stderr)
+	}
+	return root
+}
+
+func TestBoard_EndToEnd_NameClash(t *testing.T) {
+	parent := outsideGitDir(t)
+	first := newStoreAt(t, filepath.Join(parent, "a", "proj"))
+	second := newStoreAt(t, filepath.Join(parent, "b", "proj"))
+	opened := startBoardOpen(t, first)
+	address := awaitLiveBoard(t, first, opened)
+
+	// The second repository defaults to the same name and is refused, with a hint naming --as.
+	_, stderr, exitCode := runCLI(t, second, "board", "join", address)
+	if exitCode != ExitError || !strings.Contains(stderr, "hint: join under another name") || !strings.Contains(stderr, "--as <name>") {
+		t.Errorf("clashing join: exit %d, want %d with the --as hint\nstderr: %s", exitCode, ExitError, stderr)
+	}
+	jsonOut, jsonErr, _ := runCLI(t, second, "board", "join", address, "--json")
+	if wantCode := `"code":"` + string(output.CodeConflict) + `"`; !strings.Contains(jsonOut+jsonErr, wantCode) {
+		t.Errorf("clashing join --json = %q %q, want %s", jsonOut, jsonErr, wantCode)
+	}
+	assertNoJoinRecord(t, second)
+	runBoard(t, second, "join", address, "--as", "other")
+
+	// Joining again from the first worktree resumes silently and keeps its read position.
+	runBoard(t, second, "post", "one")
+	assertMessages(t, runBoard(t, first, "read"), boardlink.Message{Seq: 1, From: "other", Text: "one"})
+	stdout, stderr, exitCode := runCLI(t, first, "board", "join", address)
+	if exitCode != ExitOK || stderr != "" || stdout != "joined: proj\nparticipants: proj, other\n" {
+		t.Errorf("rejoin: exit %d stdout %q stderr %q, want 0, the name and both participants, no stderr", exitCode, stdout, stderr)
+	}
+	runBoard(t, second, "post", "two")
+	assertMessages(t, runBoard(t, first, "read"), boardlink.Message{Seq: 2, From: "other", Text: "two"})
+
+	// After leave, a join from the same worktree resumes the name silently.
+	runBoard(t, first, "leave")
+	stdout, stderr, exitCode = runCLI(t, first, "board", "join", address)
+	if exitCode != ExitOK || stderr != "" || !strings.HasPrefix(stdout, "joined: proj\nparticipants: proj, other\n") {
+		t.Errorf("join after leave: exit %d stdout %q stderr %q, want 0, the name and both participants, no stderr", exitCode, stdout, stderr)
 	}
 }
 

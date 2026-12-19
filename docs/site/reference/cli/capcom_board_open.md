@@ -15,7 +15,7 @@ Serve a message board in the foreground and print its address, http://host:port/
 
 The board serves until close is run, --idle passes with no request, the process that started it ends, or Ctrl-C. It then exits 0 with one stderr line, board closed: <idle|anchor gone|closed>, and its messages are gone.
 
---as names this session on the board, by default the base name of the worktree root: 1 to 64 bytes of [A-Za-z0-9._-]. open joins that name and writes this worktree's join record, which it removes on exit.
+--as names this session on the board, by default the base name of the worktree root: 1 to 64 bytes of [A-Za-z0-9._-]. open joins that name and writes this worktree's join record, which it removes on exit. The name is held for this worktree: a join from another session under it is refused.
 
 It listens on 127.0.0.1 by default. --listen <host:port> binds another address over plain HTTP: the token and every message travel in clear.
 
@@ -37,7 +37,7 @@ capcom board open [flags]
 ### Options
 
 ```
-      --as string       this session's name on the board (default the base name of the worktree root)
+      --as string       this session's name on the board (default the base name of the worktree root); refused when another session holds it
   -h, --help            help for open
       --idle duration   stop after this long with no request; at least 1m (default 2h0m0s)
       --listen string   bind this host:port over plain HTTP instead of 127.0.0.1

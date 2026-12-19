@@ -26,6 +26,10 @@ const (
 	flagAs     = "as"
 )
 
+// boardAsUsage is the --as help of capcom board open and join, which both join under the name.
+const boardAsUsage = "this session's name on the board (default the base name of the worktree root); " +
+	"refused when another session holds it"
+
 // defaultBoardIdle is how long capcom board open serves with no request by default.
 const defaultBoardIdle = 2 * time.Hour
 
@@ -57,11 +61,13 @@ const (
 	boardExitClosed     = "closed"
 )
 
-// The hints of a board failure: a board that is gone or not joined is reached by joining one, and
-// a board at its caps by opening another.
+// The hints of a board failure: a board that is gone or not joined is reached by joining one, a
+// board at its caps by opening another, and a name another session holds by joining under
+// another name.
 const (
-	boardJoinHint = "capcom board join <address>"
-	boardOpenHint = "capcom board open"
+	boardJoinHint      = "capcom board join <address>"
+	boardOpenHint      = "capcom board open"
+	boardNameTakenHint = "join under another name: capcom board join <address> --as <name>"
 )
 
 // Help text of capcom board and its subcommands.
@@ -87,7 +93,8 @@ const (
 		"<idle|anchor gone|closed>, and its messages are gone.\n\n" +
 		"--as names this session on the board, by default the base name of the worktree root: 1 to " +
 		"64 bytes of [A-Za-z0-9._-]. open joins that name and writes this worktree's join record, " +
-		"which it removes on exit.\n\n" +
+		"which it removes on exit. The name is held for this worktree: a join from another session " +
+		"under it is refused.\n\n" +
 		"It listens on 127.0.0.1 by default. --listen <host:port> binds another address over plain " +
 		"HTTP: the token and every message travel in clear.\n\n" +
 		"A second open in the same worktree prints the live board's address and exits 0."
@@ -153,7 +160,7 @@ func (a *app) newBoardOpenCommand() *cobra.Command {
 	}
 	cmd.Flags().DurationVar(&flags.idle, flagIdle, defaultBoardIdle, "stop after this long with no request; at least 1m")
 	cmd.Flags().StringVar(&flags.listen, flagListen, "", "bind this host:port over plain HTTP instead of 127.0.0.1")
-	cmd.Flags().StringVar(&flags.name, flagAs, "", "this session's name on the board (default the base name of the worktree root)")
+	cmd.Flags().StringVar(&flags.name, flagAs, "", boardAsUsage)
 	return cmd
 }
 
@@ -190,7 +197,7 @@ func (a *app) runBoardOpen(cmd *cobra.Command, flags *boardOpenFlags) error {
 		name = filepath.Base(a.store.WorktreeRoot)
 	}
 	hosted := board.New(board.DefaultLimits, board.SystemClock)
-	if _, err := hosted.Join(name, ""); err != nil {
+	if _, err := hosted.Join(name, boardlink.SessionKey(a.store.WorktreeRoot)); err != nil {
 		return output.UsageErrorf("--%s: name %q is not 1 to 64 bytes of [A-Za-z0-9._-]", flagAs, name)
 	}
 
@@ -320,8 +327,9 @@ func (a *app) runBoardClose(cmd *cobra.Command) error {
 }
 
 // boardFailure types the failure of a board call: a board that is gone or unreachable, or no
-// join record, is not_found; a refusal at the board's caps is conflict; a refused token, name or
-// text is invalid. Any other error passes as it is, and reaches the output layer as invalid.
+// join record, is not_found; a refusal at the board's caps is conflict, and so is a join under a
+// name another session holds, whose hint names --as; a refused token, name or text is invalid.
+// Any other error passes as it is, and reaches the output layer as invalid.
 func boardFailure(err error) error {
 	var refusal *boardlink.RefusalError
 	switch {
@@ -332,6 +340,9 @@ func boardFailure(err error) error {
 	case errors.As(err, &refusal):
 		if refusal.Code == boardlink.CodeFull || refusal.Code == boardlink.CodeParticipants {
 			return &output.Error{Code: output.CodeConflict, Message: err.Error(), Hint: boardOpenHint}
+		}
+		if refusal.Code == boardlink.CodeNameTaken {
+			return &output.Error{Code: output.CodeConflict, Message: err.Error(), Hint: boardNameTakenHint}
 		}
 		return output.Errorf(output.CodeInvalid, "%s", err.Error())
 	}

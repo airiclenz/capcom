@@ -393,6 +393,7 @@ func TestBoardFailure_TypesEachBoardError(t *testing.T) {
 		{name: "token", err: boardlink.ErrToken, want: output.CodeInvalid},
 		{name: "full", err: &boardlink.RefusalError{Code: boardlink.CodeFull}, want: output.CodeConflict},
 		{name: "participants", err: &boardlink.RefusalError{Code: boardlink.CodeParticipants}, want: output.CodeConflict},
+		{name: "name taken", err: &boardlink.RefusalError{Code: boardlink.CodeNameTaken}, want: output.CodeConflict},
 		{name: "too large", err: &boardlink.RefusalError{Code: boardlink.CodeTooLarge}, want: output.CodeInvalid},
 		{name: "invalid", err: &boardlink.RefusalError{Code: boardlink.CodeInvalid}, want: output.CodeInvalid},
 	}

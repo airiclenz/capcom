@@ -56,7 +56,9 @@ const (
 	boardJoinLong = "Join the board at <address>, the http://host:port/?t=<token> that capcom board open " +
 		"printed, and print the name joined under and the names on the board.\n\n" +
 		"--as names this session, by default the base name of the worktree root: 1 to 64 bytes of " +
-		"[A-Za-z0-9._-]. A board holds at most 16 names; joining again under a name resumes it.\n\n" +
+		"[A-Za-z0-9._-]. A board holds at most 16 names. Joining again from this worktree resumes the " +
+		"name, also after leave; a name another session holds is refused (conflict), and --as picks " +
+		"another.\n\n" +
 		"join writes this worktree's join record, so post, read, wait, leave and close need no address. " +
 		"Joining another board replaces the record."
 	boardJoinExample = "  capcom board join 'http://127.0.0.1:7700/?t=<token>'              # join under the worktree's name\n" +
@@ -150,7 +152,7 @@ func (a *app) newBoardJoinCommand() *cobra.Command {
 			return a.runBoardJoin(cmd, args[0], name)
 		}),
 	}
-	cmd.Flags().StringVar(&name, flagAs, "", "this session's name on the board (default the base name of the worktree root)")
+	cmd.Flags().StringVar(&name, flagAs, "", boardAsUsage)
 	return cmd
 }
 
@@ -238,12 +240,13 @@ func (a *app) boardSession() *boardlink.Session {
 }
 
 // runBoardJoin joins the board at address under name, by default the base name of the worktree
-// root, and prints the name and the names on the board.
+// root, with this worktree's session key, and prints the name and the names on the board. A name
+// the board holds under another session's key fails conflict.
 func (a *app) runBoardJoin(cmd *cobra.Command, address, name string) error {
 	if name == "" {
 		name = filepath.Base(a.store.WorktreeRoot)
 	}
-	reply, err := a.boardSession().Join(cmd.Context(), address, name, "")
+	reply, err := a.boardSession().Join(cmd.Context(), address, name, boardlink.SessionKey(a.store.WorktreeRoot))
 	if err != nil {
 		return boardFailure(err)
 	}

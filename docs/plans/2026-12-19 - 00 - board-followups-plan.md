@@ -82,7 +82,12 @@ internal/boardlink/session_test.go — TestSessionJoin_OtherAddress_ReplacesTheR
 - `go build ./... && go vet ./internal/cli/`
 **Commit:** `feat(boardlink): send a session key on join and carry name-taken refusals`
 
-## 3. cli: join and open send the session key; a clash fails with a hint
+## 3. cli: join and open send the session key; a clash fails with a hint — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): the hint is `join under another name: capcom board join <address> --as <name>` (a boardNameTakenHint constant); the message is the board's refusal text, which names the name and says it "is held by another session", so the plan's example sentence is split across message and hint.
+NOTES (2026-12-19): the --as help of open and join is one shared constant, boardAsUsage, now ending "; refused when another session holds it".
+NOTES (2026-12-19): internal/cli/board_test.go (not in Files) gains a name-taken case in TestBoardFailure_TypesEachBoardError, the existing table test of boardFailure; internal/cli/board_messages_test.go (in Files) needed no change, item 2 already updated its caller.
+NOTES (2026-12-19): the e2e test TestBoard_EndToEnd_NameClash checks the read position on a plain rejoin only; after `board leave` it checks that the join resumes silently. Pre-existing: leave removes the join record and with it the read cursor not yet sent as an ack, so after leave and join the last read batch comes back unread once.
 
 **What:**
 **Goal:** `capcom board join` and `capcom board open` join with `boardlink.SessionKey(a.store.WorktreeRoot)`; a name-taken refusal exits with `output.CodeConflict` and a hint naming `--as` (e.g. `the name capcom is in use by another session; join under another name with --as <name>`); rejoining from the same worktree, also after `board leave`, resumes silently; the `--as` flag help and `boardJoinLong`/`boardOpenLong` say a name held by another session is refused.
