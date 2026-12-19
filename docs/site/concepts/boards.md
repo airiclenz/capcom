@@ -82,7 +82,8 @@ posted: #1
 
 **Read.** `read` prints the messages this name has not received yet, oldest first, and moves its
 read position past them. Each message is a header line, then its text with every line indented
-behind `  | `, so no text can pass for a header:
+behind `  | `, so no text can pass for a header. On a terminal a line too long for its width is cut
+into rows that each carry the `  | `; in a pipe or a file every line stays whole:
 
 ```console
 $ capcom board read
