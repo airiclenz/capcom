@@ -37,12 +37,13 @@ const (
 	lockHeldFormat = "locked by %s, write anyway? (y/n)"
 	// lockReadFormat asks before a write when this worktree's lock record could not be read.
 	lockReadFormat = "lock unreadable: %s, write anyway? (y/n)"
-	// heldLockSuffixFormat ends the notice of a write that landed after the user said to write
-	// despite another session's lock, naming that lock's purpose as the question did.
-	heldLockSuffixFormat = "; written under another session's lock (%s)"
-	// unreadableLockSuffix ends the notice of a write that landed after the user said to write
-	// despite a lock record that could not be read.
-	unreadableLockSuffix = "; written despite an unreadable lock record"
+	// heldLockReportFormat warns in the report of a write that landed after the user said to write
+	// despite another session's lock: the warning first, where a long row is not cut, then the
+	// report, then that lock's purpose as the question named it.
+	heldLockReportFormat = "under another session's lock: %s (%s)"
+	// unreadableLockReportFormat warns in the report of a write that landed after the user said to
+	// write despite a lock record that could not be read, the warning first.
+	unreadableLockReportFormat = "despite an unreadable lock record: %s"
 	// conflictFormat asks, after a write found its issue changed on disk, whether to run it again
 	// on the version just read.
 	conflictFormat = "changed on disk: %s — run %s again? (y/n)"
@@ -191,8 +192,8 @@ func logAction(text string) writeAction {
 
 // pendingWrite is one write on its way: the action, the issue's id, the ETag of the version on
 // screen it sends as if-match, that version itself and its parent's id, which a conflict compares
-// the file on disk with, whether the user already said to write despite the Tree lock, the suffix
-// that then ends the notice of the write once it lands, set from the lock read when the question
+// the file on disk with, whether the user already said to write despite the Tree lock, the warning
+// the report of the write then starts with once it lands, set from the lock read when the question
 // was asked so it names that lock's purpose, and whether the session that built it is read-only,
 // which land refuses.
 type pendingWrite struct {
@@ -202,7 +203,7 @@ type pendingWrite struct {
 	shown           issue.Issue
 	shownParentID   string
 	isLockConfirmed bool
-	lockSuffix      string
+	lockWarning     lockWarning
 	isReadOnly      bool
 }
 
@@ -245,13 +246,13 @@ func runWrite(s *session, write pendingWrite) tea.Cmd {
 // session is refused with errReadOnly before anything is read. Unless the user already said
 // to write anyway, it first reads this worktree's Tree lock: while another session holds it, live
 // or stale, or when its record cannot be read, it returns the question to ask, with the write
-// carrying the suffix its notice ends with once it lands, and writes nothing. Otherwise it makes
+// carrying the warning its report starts with once it lands, and writes nothing. Otherwise it makes
 // the write through ops and, when it landed or conflicted, refreshes the index; a conflict then
 // reads the issue again.
 //
 // A write under a held lock is never the holder's, even when the holder process is one the UI
 // descends from: internal/ui never calls CheckWrites, TouchHolder or Touch, so the lock record,
-// its heartbeat included, stays as it is, and the notice says the write was made under another
+// its heartbeat included, stays as it is, and the report says the write was made under another
 // session's lock. Terminal and web sessions take this one path alike.
 func (w pendingWrite) land(opened *store.Store, issueIndex *index.Index) writtenMsg {
 	msg := writtenMsg{write: w}
@@ -263,7 +264,7 @@ func (w pendingWrite) land(opened *store.Store, issueIndex *index.Index) written
 		status, readErr := lock.ForWorktree(opened).Read()
 		msg.question = lockQuestion(status, readErr)
 		if msg.question != "" {
-			msg.write.lockSuffix = lockSuffix(status, readErr)
+			msg.write.lockWarning = newLockWarning(status, readErr)
 			return msg
 		}
 	}
@@ -279,7 +280,7 @@ func (w pendingWrite) land(opened *store.Store, issueIndex *index.Index) written
 		msg.conflict = w.readAgain(opened, issueIndex, err)
 		return msg
 	}
-	msg.notice = notice + w.lockSuffix
+	msg.notice = w.lockWarning.around(notice)
 	return msg
 }
 
@@ -296,13 +297,34 @@ func lockQuestion(status lock.Status, err error) string {
 	return fmt.Sprintf(lockHeldFormat, oneLine(status.Record.Purpose))
 }
 
-// lockSuffix returns what ends the notice of a write that lands after the user said to write
-// despite the Tree lock read as status and err, the read lockQuestion asked its question from.
-func lockSuffix(status lock.Status, err error) string {
+// lockWarning is what the report of a write that lands says about the Tree lock the user said to
+// write despite: another session's, with its purpose, or one whose record could not be read. The
+// zero value warns of nothing.
+type lockWarning struct {
+	isNeeded     bool
+	isUnreadable bool
+	purpose      string
+}
+
+// newLockWarning returns the warning for a write the user said to make despite the Tree lock read
+// as status and err, the read lockQuestion asked its question from.
+func newLockWarning(status lock.Status, err error) lockWarning {
 	if err != nil {
-		return unreadableLockSuffix
+		return lockWarning{isNeeded: true, isUnreadable: true}
 	}
-	return fmt.Sprintf(heldLockSuffixFormat, oneLine(status.Record.Purpose))
+	return lockWarning{isNeeded: true, purpose: oneLine(status.Record.Purpose)}
+}
+
+// around returns report, that of a write that landed, with the warning at its start, or report as
+// it is when there is nothing to warn of.
+func (w lockWarning) around(report string) string {
+	switch {
+	case !w.isNeeded:
+		return report
+	case w.isUnreadable:
+		return fmt.Sprintf(unreadableLockReportFormat, report)
+	}
+	return fmt.Sprintf(heldLockReportFormat, report, w.purpose)
 }
 
 // readAgain reads the issue of a write that conflictErr refused, as the detail pane reads it,
@@ -367,7 +389,7 @@ func changedFields(shown issue.Issue, shownParentID string, onDisk issue.Issue, 
 // issue whose file does not parse with a notice.
 func (m model) startWrite(action writeAction) (model, tea.Cmd) {
 	write, notice, isReady := m.shownWrite(action)
-	m.writeNotice = notice
+	m = m.withReport(notice)
 	if !isReady {
 		return m, nil
 	}
@@ -417,10 +439,10 @@ func (m model) applyWritten(msg writtenMsg) (model, tea.Cmd) {
 	case msg.conflict != nil:
 		return m.applyConflict(msg)
 	case msg.err != nil:
-		m.writeNotice = writeFailurePrefix + oneLine(msg.err.Error())
+		m = m.withReport(writeFailurePrefix + oneLine(msg.err.Error()))
 		return m, nil
 	}
-	m.writeNotice = withRefreshFailure(msg.notice, msg.refreshErr)
+	m = m.withReport(withRefreshFailure(msg.notice, msg.refreshErr))
 	return m, m.reloadTabs()
 }
 
@@ -432,12 +454,12 @@ func (m model) applyConflict(msg writtenMsg) (model, tea.Cmd) {
 	conflict := msg.conflict
 	failure := writeFailurePrefix + oneLine(conflict.err.Error())
 	if conflict.readErr != nil {
-		m.writeNotice = fmt.Sprintf(reloadAfterFormat, failure, oneLine(conflict.readErr.Error()))
+		m = m.withReport(fmt.Sprintf(reloadAfterFormat, failure, oneLine(conflict.readErr.Error())))
 		return m, m.reloadTabs()
 	}
 	m = m.applyDetail(conflict.detail).paintDeps()
 	if conflict.detail.etag == "" {
-		m.writeNotice = withRefreshFailure(failure, msg.refreshErr)
+		m = m.withReport(withRefreshFailure(failure, msg.refreshErr))
 		return m, m.reloadTabs()
 	}
 
@@ -447,7 +469,7 @@ func (m model) applyConflict(msg writtenMsg) (model, tea.Cmd) {
 	write.shownParentID = conflict.detail.parentID
 	question := fmt.Sprintf(conflictFormat, strings.Join(conflict.fields, listSeparator), write.action.name)
 	m.prompt = newConfirmPrompt(question, runWrite(m.session, write))
-	m.writeNotice = withRefreshFailure("", msg.refreshErr)
+	m = m.withReport(withRefreshFailure("", msg.refreshErr))
 	return m, m.reloadTabs()
 }
 

@@ -67,7 +67,10 @@ Every sentence that defines outdated, or what `--update` replaces, gains the kno
 **Closes:** seed-update-downgrades
 **Commit:** `fix(seed): keep a seeded Note that holds a newer text`
 
-## 3. ui: put the foreign-lock warning where it can be read
+## 3. ui: put the foreign-lock warning where it can be read — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): `board.go`, `prompt.go`, `statuspick.go` and `board_test.go` are not in the item's Files: every place that set `writeNotice` now calls `withReport`, which also marks the report as new, and the refused-post test sits with the other board tests.
+NOTES (2026-12-19): every text in `writeNotice` leads until the next key press, refusals such as the read-only notice included, since they share the field; only writes and edits that landed carry the lock warning.
 
 **What:**
 Recast at the regression check (2026-12-19).

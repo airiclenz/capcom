@@ -377,3 +377,30 @@ func TestStatusBar_DetailNotice_DrawnBetweenTheRefreshNoticeAndTheSelectNotice(t
 		t.Errorf("status bar = %q, want %q, then %q, then %q", got, m.refreshNotice, m.detailNotice, m.notice)
 	}
 }
+
+func TestStatusBar_WriteReport_PlacedByWhetherAKeyFollowedIt(t *testing.T) {
+	cases := []struct {
+		name         string
+		report       string
+		isKeyPressed bool
+		want         string
+	}{
+		{name: "no report", want: " lock  free · copied 5 chars · poll failed · no such id · "},
+		{name: "new report", report: "closed alpha", want: "copied 5 chars · closed alpha ·  lock  free · poll failed · no such id · "},
+		{name: "after a key press", report: "closed alpha", isKeyPressed: true, want: " lock  free · copied 5 chars · poll failed · no such id · closed alpha · "},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			m := newTestModel(t, newTestStore(t, readyFiles), 200, 30)
+			m.flash, m.refreshNotice, m.notice = "copied 5 chars", "poll failed", "no such id"
+			m = m.withReport(testCase.report)
+			if testCase.isKeyPressed {
+				m = send(t, m, specialKey(tea.KeyF12))
+			}
+
+			if got := statusRow(m); !strings.HasPrefix(got, testCase.want+hintsPanes) {
+				t.Errorf("status bar = %q, want it to start with %q", got, testCase.want+hintsPanes)
+			}
+		})
+	}
+}

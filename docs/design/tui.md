@@ -97,8 +97,10 @@ capcom ui [issues|ready|knowledge|closed|board] [id]
   one line, `loading <id>…` in the muted row style, never a silent blank; on a selection move the
   old Issue or Note stays until the new read applies (see The detail read).
 - **Status bar**: the Tree lock (free, held by this worktree's other session with its purpose,
-  or stale), the filter in effect, transient messages, and key hints. It opens with ` lock `,
-  the word padded with a space each side, then one plain space and the state (` lock  free`,
+  or stale), the filter in effect, transient messages with the report of the last write, edit or
+  post at their end, and key hints. That report goes ahead of the lock until the next key press, so
+  its start can be read on a narrow terminal; the copy notice goes ahead of both. The lock's text opens with
+  ` lock `, the word padded with a space each side, then one plain space and the state (` lock  free`,
   ` lock  held by <holder>: <purpose> (heartbeat <age> ago)`, ` lock  stale: …`, ` lock  invalid`),
   no colon after the word. The padded word is a badge: filled with the `lock-held` colour while
   the lock is held or stale, with `lock-free` while it is free, its text black or white, whichever
@@ -229,13 +231,14 @@ changed in the meantime, the write is refused; the UI reloads the issue and asks
 then `body` and `log`, or `file` when nothing but the formatting changed. y re-runs the action on
 the new ETag, n cancels.
 
-**The Tree lock.** The status bar always shows it. When another session holds this worktree's
-lock, live or stale, each write first asks "locked by <purpose>, write anyway? (y/n)"; `$EDITOR`
+**The Tree lock.** The status bar always shows it, with one short exception (ADR 0013): until the
+next key press the report of a write goes ahead of it, and a narrow terminal may cut the lock.
+When another session holds this worktree's lock, live or stale, each write first asks "locked by <purpose>, write anyway? (y/n)"; `$EDITOR`
 asks the same, and a lock record that cannot be read asks with its error in place of the purpose.
-A write that lands after y ends its notice with "; written under another session's lock
-(<purpose>)", the purpose read when the question was asked, or "; written despite an unreadable
-lock record"; a conflict's re-run keeps that suffix, and terminal and web sessions share the one
-path. The UI never acquires, touches or releases the lock, nor calls `CheckWrites`: its writes are
+A write that lands after y reports "under another session's lock: <report> (<purpose>)", the
+purpose read when the question was asked, or "despite an unreadable lock record: <report>"; a
+conflict's re-run keeps that warning, and terminal and web sessions share the one path.
+The UI never acquires, touches or releases the lock, nor calls `CheckWrites`: its writes are
 single-file edits, not the multi-file changes the lock exists for (ADR 0013), and a UI write is never
 the holder's, even from a process that descends from the holder process.
 

@@ -8,7 +8,9 @@ multi-file change. A person in `capcom ui` is different: they are watching agent
 lock is the one signal that an agent is in the middle of something.
 
 **Always visible.** The status bar shows the lock of this worktree: free, held (by whom, with its
-purpose and heartbeat age), or stale.
+purpose and heartbeat age), or stale. One short exception: until the next key press, the report of
+a write goes ahead of the lock and may cut it on a narrow terminal, so that its warning of another
+session's lock can be read.
 
 **Confirm before writing while someone else holds it.** When another session holds the lock, live
 or stale, every write (status, claim, close, reopen, log, `$EDITOR`) first asks

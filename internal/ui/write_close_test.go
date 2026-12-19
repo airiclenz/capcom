@@ -94,7 +94,7 @@ func TestWriteClose_C_ClosesAsCloseDoes(t *testing.T) {
 			if got := readStoreFile(t, ts, tc.path); !bytes.Equal(withoutClosedTime(got), withoutClosedTime(want)) {
 				t.Errorf("%s after c:\n%s\nwant:\n%s", tc.id, got, want)
 			}
-			if got := statusRow(m); !strings.Contains(got, " · "+tc.wantNotice) {
+			if got := statusRow(m); !strings.HasPrefix(got, tc.wantNotice) {
 				t.Errorf("status bar = %q, want it to report %q", got, strings.TrimSuffix(tc.wantNotice, " · "))
 			}
 		})

@@ -163,7 +163,7 @@ func (m model) canPost() bool {
 // board to post to p does nothing.
 func (m model) openBoardPrompt() model {
 	if m.isReadOnly {
-		m.writeNotice = boardReadOnlyText
+		m = m.withReport(boardReadOnlyText)
 		return m
 	}
 	if m.board.address == "" {
@@ -182,10 +182,10 @@ func (m model) openBoardPrompt() model {
 // them, unless a read is in flight already, when the next tick reads them.
 func (m model) applyBoardPosted(msg boardPostedMsg) (model, tea.Cmd) {
 	if msg.err != nil {
-		m.writeNotice = boardPostFailurePrefix + msg.err.Error()
+		m = m.withReport(boardPostFailurePrefix + msg.err.Error())
 		return m, nil
 	}
-	m.writeNotice = ""
+	m = m.withReport("")
 	return m.fetchBoard()
 }
 

@@ -46,16 +46,17 @@ const (
 // editRequest is one edit e asks for: the file of the selected issue or Note, relative to the
 // working tree root with forward slashes as the index records it, and the words of the editor
 // command. prepareEdit sets the rest: file is the file's absolute path, and argv the command to
-// run, words with file appended. When the Tree lock asks before the edit, lockSuffix is what ends
-// the notice of the edit once it lands, from the lock read the question was asked from, and before
-// is the file's content then, which tells an edit that landed from an editor closed unsaved.
+// run, words with file appended. When the Tree lock asks before the edit, lockWarning is what
+// the report of the edit starts with once it lands, from the lock read the question was asked
+// from, and before is the file's content then, which tells an edit that landed from an editor
+// closed unsaved.
 type editRequest struct {
-	path       string
-	words      []string
-	file       string
-	argv       []string
-	lockSuffix string
-	before     []byte
+	path        string
+	words       []string
+	file        string
+	argv        []string
+	lockWarning lockWarning
+	before      []byte
 }
 
 // editPreparedMsg carries an edit ready to run, and the question the Tree lock asks before it;
@@ -103,7 +104,7 @@ func execEditor(argv []string, done tea.ExecCallback) tea.Cmd {
 // neither names one.
 func (m model) startEdit() (model, tea.Cmd) {
 	if m.isEditorOff {
-		m.writeNotice = editorOffText
+		m = m.withReport(editorOffText)
 		return m, nil
 	}
 	path, isSelected := m.selectedPath()
@@ -112,10 +113,10 @@ func (m model) startEdit() (model, tea.Cmd) {
 	}
 	words := editorWords(os.Getenv)
 	if words == nil {
-		m.writeNotice = noEditorText
+		m = m.withReport(noEditorText)
 		return m, nil
 	}
-	m.writeNotice = ""
+	m = m.withReport("")
 	return m, prepareEdit(m.session, editRequest{path: path, words: words})
 }
 
@@ -142,7 +143,7 @@ func (m model) selectedPath() (string, bool) {
 // prepareEdit returns the command that resolves edit's file to its absolute path in the session's
 // working tree and reads this worktree's Tree lock, through the session: while another session
 // holds the lock, live or stale, or when its record cannot be read, the edit asks first, as a
-// write does, and carries the suffix its notice ends with once it lands.
+// write does, and carries the warning its report starts with once it lands.
 func prepareEdit(s *session, edit editRequest) tea.Cmd {
 	return func() tea.Msg {
 		var status lock.Status
@@ -155,7 +156,7 @@ func prepareEdit(s *session, edit editRequest) tea.Cmd {
 		})
 		question := lockQuestion(status, readErr)
 		if question != "" {
-			edit.lockSuffix = lockSuffix(status, readErr)
+			edit.lockWarning = newLockWarning(status, readErr)
 			// A file that cannot be read leaves before nil, so the edit counts as landed.
 			edit.before, _ = os.ReadFile(edit.file)
 		}
@@ -187,33 +188,34 @@ func (m model) runEditor(edit editRequest) tea.Cmd {
 // repainted, as ctrl+l does, since the editor drew over the terminal.
 func (m model) applyEdited(msg editedMsg) (model, tea.Cmd) {
 	if msg.err != nil {
-		m.writeNotice = editorFailurePrefix + oneLine(msg.err.Error())
+		m = m.withReport(editorFailurePrefix + oneLine(msg.err.Error()))
 		return m, tea.ClearScreen
 	}
 	return m, tea.Batch(tea.ClearScreen, checkEdit(m.session, msg.edit))
 }
 
-// landedSuffix returns what ends the notice of the edit once the editor has exited: lockSuffix,
-// or "" when the file still holds what it held before the edit, since nothing was written.
-func (e editRequest) landedSuffix() string {
-	if e.lockSuffix == "" {
-		return ""
+// landedWarning returns what the report of the edit warns of once the editor has exited:
+// lockWarning, or nothing when the file still holds what it held before the edit, since nothing
+// was written.
+func (e editRequest) landedWarning() lockWarning {
+	if !e.lockWarning.isNeeded {
+		return lockWarning{}
 	}
 	after, err := os.ReadFile(e.file)
 	if err == nil && e.before != nil && bytes.Equal(after, e.before) {
-		return ""
+		return lockWarning{}
 	}
-	return e.lockSuffix
+	return e.lockWarning
 }
 
 // checkEdit returns the command that runs the capcom check checks on the session's store after
-// edit, then refreshes the index, through the session. Its notice ends with the edit's
-// landedSuffix, read before the check, which may move the file.
+// edit, then refreshes the index, through the session. Its report starts with the edit's
+// landedWarning, read before the check, which may move the file.
 func checkEdit(s *session, edit editRequest) tea.Cmd {
 	return func() tea.Msg {
 		var msg checkedMsg
 		var problems []check.Problem
-		suffix := edit.landedSuffix()
+		warning := edit.landedWarning()
 		checkErr := s.doFor(purposeCheck, func(opened *store.Store, issueIndex *index.Index) error {
 			var err error
 			problems, err = check.Run(opened)
@@ -221,10 +223,10 @@ func checkEdit(s *session, edit editRequest) tea.Cmd {
 			return err
 		})
 		if checkErr != nil {
-			msg.notice = checkFailurePrefix + oneLine(checkErr.Error()) + suffix
+			msg.notice = warning.around(checkFailurePrefix + oneLine(checkErr.Error()))
 			return msg
 		}
-		msg.notice = checkNotice(edit.path, problems) + suffix
+		msg.notice = warning.around(checkNotice(edit.path, problems))
 		return msg
 	}
 }
@@ -246,6 +248,6 @@ func checkNotice(path string, problems []check.Problem) string {
 // applyChecked takes in the check after an edit: it reports it, with any failed index refresh,
 // and reads every tab again, so the edit shows.
 func (m model) applyChecked(msg checkedMsg) (model, tea.Cmd) {
-	m.writeNotice = withRefreshFailure(msg.notice, msg.refreshErr)
+	m = m.withReport(withRefreshFailure(msg.notice, msg.refreshErr))
 	return m, m.reloadTabs()
 }

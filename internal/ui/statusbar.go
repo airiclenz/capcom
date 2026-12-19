@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -119,8 +120,9 @@ func oneLine(text string) string {
 // file notice, the notices of a config.yaml that could not be reloaded and of a poll that failed
 // or stopped, the report of a detail read that waits too long, the notice of an id that could
 // not be selected and the report of the last write when there are any, the key hints, muted, and the layout button when it is drawn, at the row's
-// right edge with blanks between it and the hints. A row too long for the terminal is cut before
-// the hints and the button, so they stay visible while there is room for them. Every notice shows a
+// right edge with blanks between it and the hints. A new report of a
+// write goes ahead of the Tree lock until the next key press, with the copy notice ahead of it
+// (withReport). A row too long for the terminal is cut before the hints and the button, so they stay visible while there is room for them. Every notice shows a
 // control byte as visible \xHH text.
 func (m model) statusBar() string {
 	if m.prompt.isOpen {
@@ -129,15 +131,7 @@ func (m model) statusBar() string {
 	if m.textPrompt.isOpen {
 		return fit(m.textPrompt.line.view(), m.width)
 	}
-	text := m.paintedLock()
-	if filter := m.filterStatus(); filter != "" {
-		text += statusSeparator + filter
-	}
-	for _, notice := range []string{m.flash, m.configNotice, m.stateNotice, m.worktreeStateNotice, m.storeNotice, m.refreshNotice, m.detailNotice, m.notice, m.writeNotice} {
-		if notice != "" {
-			text += statusSeparator + termsafe.Escape(notice)
-		}
-	}
+	text := m.statusSegments()
 	hints := statusSeparator + m.keyHints()
 	button := m.layoutButton()
 	room := m.width - ansi.StringWidth(hints) - ansi.StringWidth(button)
@@ -155,6 +149,44 @@ func (m model) statusBar() string {
 	}
 	padding := strings.Repeat(" ", room-ansi.StringWidth(cut))
 	return cut + painted + padding + paintedButton
+}
+
+// statusSegments returns what the status bar draws ahead of the key hints, in statusBar's order.
+func (m model) statusSegments() string {
+	standing := []string{m.configNotice, m.stateNotice, m.worktreeStateNotice, m.storeNotice, m.refreshNotice, m.detailNotice, m.notice}
+	var leading, trailing []string
+	if m.isReportLeading {
+		leading, trailing = []string{m.flash, m.writeNotice}, standing
+	} else {
+		trailing = slices.Concat([]string{m.flash}, standing, []string{m.writeNotice})
+	}
+
+	segments := appendNotices(nil, leading)
+	segments = append(segments, m.paintedLock())
+	if filter := m.filterStatus(); filter != "" {
+		segments = append(segments, filter)
+	}
+	return strings.Join(appendNotices(segments, trailing), statusSeparator)
+}
+
+// appendNotices appends the notices that are not empty to segments, each control byte in them as
+// visible \xHH text.
+func appendNotices(segments, notices []string) []string {
+	for _, notice := range notices {
+		if notice != "" {
+			segments = append(segments, termsafe.Escape(notice))
+		}
+	}
+	return segments
+}
+
+// withReport makes report the status bar's report of the last write, edit or post, "" for none, and
+// puts it ahead of the Tree lock until the next key press, so its start can be read on a
+// narrow row.
+func (m model) withReport(report string) model {
+	m.writeNotice = report
+	m.isReportLeading = report != ""
+	return m
 }
 
 // layoutButton returns the status bar's layout button, unstyled: the divider of the layout a

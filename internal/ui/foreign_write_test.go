@@ -2,9 +2,12 @@ package ui
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/airiclenz/capcom/internal/lock"
 	"github.com/airiclenz/capcom/internal/proc"
@@ -12,6 +15,34 @@ import (
 
 // foreignLogLine is the Log line the tests of a foreign write append with L.
 const foreignLogLine = "tried the retry path"
+
+// foreignLockWarning and unreadableLockWarning are what the report of a write that landed starts
+// with, under another session's lock and despite a lock record that could not be read.
+const (
+	foreignLockWarning    = "under another session's lock"
+	unreadableLockWarning = "despite an unreadable lock record"
+)
+
+// longIDPath is the file of an issue whose id is 40 characters long, and longIDFile its content.
+const longIDPath = "issues/authentication-configuration-timeout-fix.md"
+
+var longIDFile = issueFile("title: Long id\nstatus: open\npriority: 1\n", "Long body.\n")
+
+// commonWidths are the terminal widths at which a write's report must be readable.
+var commonWidths = []int{80, 120}
+
+// assertReportLeads fails the test unless m's status bar opens with want ahead of the Tree lock
+// and still ends with the key hints, the layout button after them aside.
+func assertReportLeads(t *testing.T, m model, want string) {
+	t.Helper()
+	got := statusRow(m)
+	if !strings.HasPrefix(got, want) {
+		t.Errorf("status bar = %q, want it to start with %q", got, want)
+	}
+	if !strings.Contains(got, hintsPanes) {
+		t.Errorf("status bar = %q, want the hints %q whole", got, hintsPanes)
+	}
+}
 
 // foreignSessions are the two kinds of session a foreign write is tested in: a terminal session,
 // and a web session that writes, fenced in from the editor and the host clipboard.
@@ -85,7 +116,7 @@ func TestForeignWrite_HolderIsAnAncestor_AsksKeepsTheRecordAndWarns(t *testing.T
 			if got := readTestLockRecord(t, ts); !bytes.Equal(got, record) {
 				t.Errorf("lock record after the write:\n%s\nwant it byte-identical:\n%s", got, record)
 			}
-			want := "alpha: log entry added; written under another session's lock (refactor the parser)"
+			want := "under another session's lock: alpha: log entry added (refactor the parser)"
 			if m.writeNotice != want {
 				t.Errorf("notice = %q, want %q", m.writeNotice, want)
 			}
@@ -104,12 +135,12 @@ func TestForeignWrite_AnswerNo_WritesNothing(t *testing.T) {
 	if got := readStoreFile(t, ts, alphaPath); !bytes.Equal(got, before) {
 		t.Errorf("alpha after n:\n%s\nwant it unchanged", got)
 	}
-	if strings.Contains(m.writeNotice, "written") {
+	if strings.Contains(m.writeNotice, foreignLockWarning) {
 		t.Errorf("notice after n = %q, want no foreign-write warning", m.writeNotice)
 	}
 }
 
-func TestForeignWrite_FreeLock_AsksNothingAndAddsNoSuffix(t *testing.T) {
+func TestForeignWrite_FreeLock_AsksNothingAndAddsNoWarning(t *testing.T) {
 	for _, session := range foreignSessions {
 		t.Run(session.name, func(t *testing.T) {
 			ts := newTestStore(t, readyFiles)
@@ -143,23 +174,23 @@ func TestForeignWrite_UnreadableRecord_WarnsOfIt(t *testing.T) {
 	if got := string(readStoreFile(t, ts, alphaPath)); !strings.Contains(got, foreignLogLine) {
 		t.Errorf("alpha after y:\n%s\nwant the Log entry %q", got, foreignLogLine)
 	}
-	want := "alpha: log entry added; written despite an unreadable lock record"
+	want := "despite an unreadable lock record: alpha: log entry added"
 	if m.writeNotice != want {
 		t.Errorf("notice = %q, want %q", m.writeNotice, want)
 	}
 }
 
-func TestForeignWrite_ConflictRerun_KeepsTheSuffix(t *testing.T) {
+func TestForeignWrite_ConflictRerun_KeepsTheWarning(t *testing.T) {
 	locks := []struct {
 		name    string
 		arrange func(t *testing.T, ts *testStore)
-		suffix  string
+		want    string
 	}{
 		{name: "held", arrange: acquireTestLock,
-			suffix: "; written under another session's lock (refactor the parser)"},
+			want: "under another session's lock: claimed alpha (refactor the parser)"},
 		{name: "unreadable", arrange: func(t *testing.T, ts *testStore) {
 			writeTestLockRecord(t, ts, []byte("not json"))
-		}, suffix: "; written despite an unreadable lock record"},
+		}, want: "despite an unreadable lock record: claimed alpha"},
 	}
 	for _, held := range locks {
 		t.Run(held.name, func(t *testing.T) {
@@ -177,10 +208,57 @@ func TestForeignWrite_ConflictRerun_KeepsTheSuffix(t *testing.T) {
 			if got := string(readStoreFile(t, ts, alphaPath)); !strings.Contains(got, "status: active") {
 				t.Errorf("alpha after the re-run:\n%s\nwant status active", got)
 			}
-			if want := "claimed alpha" + held.suffix; m.writeNotice != want {
-				t.Errorf("notice = %q, want %q", m.writeNotice, want)
+			if m.writeNotice != held.want {
+				t.Errorf("notice = %q, want %q", m.writeNotice, held.want)
 			}
 		})
+	}
+}
+
+func TestForeignWrite_WarningReadsAtCommonWidths(t *testing.T) {
+	locks := []struct {
+		name    string
+		arrange func(t *testing.T, ts *testStore)
+		want    string
+	}{
+		{name: "held", arrange: acquireTestLock, want: foreignLockWarning},
+		{name: "unreadable", arrange: func(t *testing.T, ts *testStore) {
+			writeTestLockRecord(t, ts, []byte("not json"))
+		}, want: unreadableLockWarning},
+	}
+	for _, held := range locks {
+		for _, width := range commonWidths {
+			t.Run(fmt.Sprintf("%s at %d", held.name, width), func(t *testing.T) {
+				ts := newTestStore(t, map[string]string{longIDPath: longIDFile})
+				held.arrange(t, ts)
+				m := newTestModel(t, ts, width, 30)
+
+				m = press(t, press(t, m, runeKey('a')), runeKey('y'))
+
+				if got := string(readStoreFile(t, ts, longIDPath)); !strings.Contains(got, "status: active") {
+					t.Fatalf("issue after a and y:\n%s\nwant status active", got)
+				}
+				assertReportLeads(t, m, held.want)
+			})
+		}
+	}
+}
+
+func TestForeignWrite_Report_LeadsUntilTheNextKeyPress(t *testing.T) {
+	const wide = 400
+	const report = "under another session's lock: claimed alpha (refactor the parser)"
+	ts := newTestStore(t, readyFiles)
+	acquireTestLock(t, ts)
+	m := newTestModel(t, ts, wide, 30)
+	m = press(t, press(t, m, runeKey('a')), runeKey('y'))
+
+	m = tick(t, tick(t, m))
+	assertReportLeads(t, m, report+statusSeparator+" lock  held by bob")
+
+	m = press(t, m, specialKey(tea.KeyDown))
+	got := statusRow(m)
+	if !strings.HasPrefix(got, " lock  held by bob") || !strings.Contains(got, report+statusSeparator+hintsPanes) {
+		t.Errorf("status bar after a key press = %q, want the lock first and %q last before the hints", got, report)
 	}
 }
 

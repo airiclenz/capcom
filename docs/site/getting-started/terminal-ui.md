@@ -87,8 +87,9 @@ browser instead and needs no terminal; see [In a browser](#in-a-browser). The fl
   on screen until the new one is read, then shows the new one in its place.
 - **Status bar**: the Tree lock of this worktree (`lock  free`, `lock  held by <holder>: <purpose>`
   or `lock  stale: <purpose>`, with the heartbeat's age), the filter in effect, notices and the
-  report of the last write, then the key hints. A read of the selection that takes longer than 2
-  seconds is reported there, as `reading <id>: waiting <N>s on <holder>`, brought up to date each
+  report of the last write, edit or post, then the key hints. A new report goes ahead of the Tree
+  lock until the next key press, so its start can be read on a narrow terminal. A read of the
+  selection that takes longer than 2 seconds is reported there, as `reading <id>: waiting <N>s on <holder>`, brought up to date each
   second; see [A slow read](#a-slow-read). The word `lock`, with a space either side, is a
   badge: filled with the `lock-held` colour while another session holds the lock, live or stale,
   and with `lock-free` while it is free. Under `NO_COLOR` a held lock's badge is drawn in reverse.
@@ -322,8 +323,9 @@ none.
 
 ### The Tree lock
 
-The status bar always shows this worktree's [Tree lock](../concepts/tree-locks.md). While another
-session holds it, live or Stale, every write and `e` first asks:
+The status bar always shows this worktree's [Tree lock](../concepts/tree-locks.md), except that a
+write's report goes ahead of it until your next key press and may push it off a narrow terminal.
+While another session holds it, live or Stale, every write and `e` first asks:
 
 ```text
 locked by <purpose>, write anyway? (y/n)
@@ -331,15 +333,15 @@ locked by <purpose>, write anyway? (y/n)
 
 When the lock record cannot be read, the question names the failure instead. `y` goes ahead, `n`
 or Esc cancels. A write that lands after `y` says so in the status bar, as
-`claimed alpha; written under another session's lock (<purpose>)`, or
-`; written despite an unreadable lock record` when the record could not be read. An `e` edit ends
-its check report the same way, unless you close the editor without changing the file. The UI never
-acquires, touches or releases the lock: its writes are single-file edits, not the multi-file changes
+`under another session's lock: claimed alpha (<purpose>)`, or
+`despite an unreadable lock record: claimed alpha` when the record could not be read. An `e` edit
+starts its check report the same way, unless you close the editor without changing the file. The UI
+never acquires, touches or releases the lock: its writes are single-file edits, not the multi-file changes
 the lock exists for (ADR 0013). A UI write is never the holder's own, even when the UI was started
 from the holder's session: it asks all the same and leaves the lock record unchanged. The same
 holds in a browser session, whose writes are never the lock holder's even when the session that
-holds the lock started `capcom ui --web`: the question comes first and the warning follows the
-write.
+holds the lock started `capcom ui --web`: the question comes first and the warning comes with
+the write's report.
 
 ### Conflicts
 

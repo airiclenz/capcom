@@ -108,7 +108,7 @@ type textPrompt struct {
 // notice for an issue whose file does not parse.
 func (m model) openTextPrompt(write textWrite) model {
 	shown, notice, isReady := m.shownWrite(writeAction{})
-	m.writeNotice = notice
+	m = m.withReport(notice)
 	if !isReady {
 		return m
 	}
@@ -144,7 +144,7 @@ func (m model) textPromptKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 			return m.submitBoardPost(asked.address, text)
 		}
 		if strings.TrimSpace(text) == "" {
-			m.writeNotice = writeFailurePrefix + asked.write.blankNotice
+			m = m.withReport(writeFailurePrefix + asked.write.blankNotice)
 			return m, nil
 		}
 		if asked.id != m.issue.id {

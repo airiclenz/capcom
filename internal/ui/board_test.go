@@ -597,6 +597,23 @@ func TestBoardTab_RefusedPost_ShowsTheRefusalInTheStatusBar(t *testing.T) {
 	}
 }
 
+func TestBoardTab_RefusedPost_ReadsAtCommonWidthsUnderAForeignLock(t *testing.T) {
+	refusal := &boardlink.RefusalError{HostPort: "127.0.0.1:4242", Code: "full", Message: "board full: the board holds 1000 messages"}
+	for _, width := range commonWidths {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			arrange := func(options *Options) { acquireTestLock(t, &testStore{store: options.Store}) }
+			m := postModel(t, &stubBoard{postErr: refusal}, width, 30, arrange)
+
+			m = press(t, m, runeKey('p'))
+			m = typeKeys(t, m, "hello")
+			m = press(t, m, specialKey(tea.KeyEnter))
+
+			room := width - ansi.StringWidth(statusSeparator+hintsBoard)
+			assertReportLeads(t, m, fit(boardPostFailurePrefix+refusal.Error(), room))
+		})
+	}
+}
+
 func TestBoardTab_NoJoinRecord_POpensNoPrompt(t *testing.T) {
 	m := newTestModel(t, newTestStore(t, nil), wideWidth, wideHeight)
 	m = press(t, m, runeKey('5'))

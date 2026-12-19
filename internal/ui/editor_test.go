@@ -253,9 +253,10 @@ func TestEdit_HeldLock_AsksBeforeEditing(t *testing.T) {
 	}
 }
 
-func TestEdit_ForeignLock_EndsTheNoticeWithTheSuffix(t *testing.T) {
-	const heldSuffix = "; written under another session's lock (refactor the parser)"
-	const unreadableSuffix = "; written despite an unreadable lock record"
+func TestEdit_ForeignLock_StartsTheReportWithTheWarning(t *testing.T) {
+	const plainFormat = "%s"
+	const heldFormat = "under another session's lock: %s (refactor the parser)"
+	const unreadableFormat = "despite an unreadable lock record: %s"
 	unreadable := func(t *testing.T, ts *testStore) { writeTestLockRecord(t, ts, []byte("not json")) }
 	free := func(*testing.T, *testStore) {}
 	cases := []struct {
@@ -263,13 +264,13 @@ func TestEdit_ForeignLock_EndsTheNoticeWithTheSuffix(t *testing.T) {
 		arrange func(t *testing.T, ts *testStore)
 		old     string
 		new     string
-		suffix  string
+		format  string
 	}{
-		{name: "held", arrange: acquireTestLock, old: "Alpha names", new: "Alpha now names", suffix: heldSuffix},
-		{name: "held, with a problem", arrange: acquireTestLock, old: "title: Alpha task\n", new: "", suffix: heldSuffix},
-		{name: "held, closed unsaved", arrange: acquireTestLock, old: "Alpha names", new: "Alpha names"},
-		{name: "unreadable", arrange: unreadable, old: "Alpha names", new: "Alpha now names", suffix: unreadableSuffix},
-		{name: "free", arrange: free, old: "Alpha names", new: "Alpha now names"},
+		{name: "held", arrange: acquireTestLock, old: "Alpha names", new: "Alpha now names", format: heldFormat},
+		{name: "held, with a problem", arrange: acquireTestLock, old: "title: Alpha task\n", new: "", format: heldFormat},
+		{name: "held, closed unsaved", arrange: acquireTestLock, old: "Alpha names", new: "Alpha names", format: plainFormat},
+		{name: "unreadable", arrange: unreadable, old: "Alpha names", new: "Alpha now names", format: unreadableFormat},
+		{name: "free", arrange: free, old: "Alpha names", new: "Alpha now names", format: plainFormat},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -286,22 +287,37 @@ func TestEdit_ForeignLock_EndsTheNoticeWithTheSuffix(t *testing.T) {
 			if editor.args(t) == nil {
 				t.Fatal("the editor never ran")
 			}
-			if want := wantCheckNotice(t, ts, alphaPath) + tc.suffix; m.writeNotice != want {
+			if want := fmt.Sprintf(tc.format, wantCheckNotice(t, ts, alphaPath)); m.writeNotice != want {
 				t.Errorf("notice = %q, want %q", m.writeNotice, want)
 			}
 		})
 	}
 }
 
-func TestEdit_ForeignLockAnsweredNo_AddsNoSuffix(t *testing.T) {
+func TestEdit_ForeignLock_WarningReadsAtCommonWidths(t *testing.T) {
+	for _, width := range commonWidths {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			ts := newTestStore(t, map[string]string{longIDPath: longIDFile})
+			acquireTestLock(t, ts)
+			m := startEditModel(t, ts, TabReady, newFakeEditor(t, "Long body", "Edited body"))
+			m = press(t, m, tea.WindowSizeMsg{Width: width, Height: 30})
+
+			m = press(t, press(t, m, runeKey('e')), runeKey('y'))
+
+			assertReportLeads(t, m, foreignLockWarning)
+		})
+	}
+}
+
+func TestEdit_ForeignLockAnsweredNo_AddsNoWarning(t *testing.T) {
 	ts := newTestStore(t, readyFiles)
 	acquireTestLock(t, ts)
 	m := startEditModel(t, ts, TabReady, newFakeEditor(t, "Alpha names", "Alpha now names"))
 
 	m = press(t, press(t, m, runeKey('e')), runeKey('n'))
 
-	if strings.Contains(m.writeNotice, "written") {
-		t.Errorf("notice after n = %q, want no foreign-write suffix", m.writeNotice)
+	if strings.Contains(m.writeNotice, foreignLockWarning) {
+		t.Errorf("notice after n = %q, want no foreign-write warning", m.writeNotice)
 	}
 }
 

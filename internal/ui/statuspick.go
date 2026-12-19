@@ -73,7 +73,7 @@ func openStatuses(cfg config.Config) []string {
 // selected issue has been read, and a notice for an issue whose file does not parse.
 func (m model) openStatusPicker() (model, tea.Cmd) {
 	write, notice, isReady := m.shownWrite(writeAction{})
-	m.writeNotice = notice
+	m = m.withReport(notice)
 	if !isReady {
 		return m, nil
 	}
@@ -88,7 +88,7 @@ func (m model) applyStatuses(msg statusesMsg) model {
 		return m
 	}
 	if msg.err != nil {
-		m.writeNotice = statusesFailurePrefix + oneLine(msg.err.Error())
+		m = m.withReport(statusesFailurePrefix + oneLine(msg.err.Error()))
 		return m
 	}
 	m.picker = statusPicker{isOpen: true, id: msg.id, statuses: msg.statuses}

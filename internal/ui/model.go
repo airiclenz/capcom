@@ -218,12 +218,14 @@ type model struct {
 	// prompt is the confirmation a write or an edit asks in the status bar, taking every key while
 	// it is open; textPrompt is the reason or Log line c, R and L ask for there, or the post p asks
 	// for on the Board tab, taking every key while it is open; picker is the status picker s opens over the detail pane, taking every key
-	// while it is open; writeNotice is the status bar's report of the last write or edit, empty
-	// when there is none.
-	prompt      confirmPrompt
-	textPrompt  textPrompt
-	picker      statusPicker
-	writeNotice string
+	// while it is open; writeNotice is the status bar's report of the last write, edit or post, empty
+	// when there is none, and isReportLeading reports that no key was pressed since it came, so the
+	// status bar draws it ahead of the Tree lock. withReport sets both.
+	prompt          confirmPrompt
+	textPrompt      textPrompt
+	picker          statusPicker
+	writeNotice     string
+	isReportLeading bool
 }
 
 // newModel returns the model of a UI over options' store and index. It loads the worktree state
@@ -515,8 +517,8 @@ func (m model) initialRead(tab Tab) tabRead {
 // reads the board's new messages there while the Board tab is shown, and handles the keys: an open
 // confirmation prompt takes every key, then an open text prompt, then an open status picker, then the open filter line,
 // ahead of the dependency view's, which the Board tab has none of, then the model's own; every key first clears the detail
-// selection. While the dependency view is open it keeps the detail
-// pane over whatever else repaints it. Clicks and wheel notches go to the mouse handlers, which
+// selection and returns the report of the last write to its place at the end of the status bar. While
+// the dependency view is open it keeps the detail pane over whatever else repaints it. Clicks and wheel notches go to the mouse handlers, which
 // ignore them while a prompt, the status picker, the filter line or the help screen is open, and
 // the pointer's motion and the button's release to the divider's drag, which a click on the
 // divider starts, or to the detail selection, which a click on the detail pane's text starts. Any
@@ -601,6 +603,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		return m.mouseRelease(msg)
 	case tea.KeyPressMsg:
 		m.sel = detailSel{}
+		m.isReportLeading = false
 		if m.prompt.isOpen {
 			return m.promptKey(msg)
 		}
