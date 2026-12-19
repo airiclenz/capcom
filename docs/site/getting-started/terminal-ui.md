@@ -441,8 +441,9 @@ The copy goes to the terminal's clipboard (OSC 52), to your system clipboard whe
 program is installed (`pbcopy` on macOS; `wl-copy`, `xclip`, `xsel`, `termux-clipboard-set` or
 `clip.exe` elsewhere; Windows needs none), and to tmux's paste buffer when you run inside tmux. A
 clipboard program found inside the repository's working tree is never run. In a browser session
-the copy goes to the browser's terminal through OSC 52 alone, never to the clipboard or the tmux
-buffer of the machine that serves it.
+the copy goes to the browser's clipboard alone, never to the clipboard or the tmux buffer of the
+machine that serves it; see [In a browser](#in-a-browser) for what to do when the browser refuses
+it.
 
 A click without a drag copies nothing: on a link it follows the link, as before. A key press, a
 click elsewhere, opening another Issue or Note, or a resize that rewraps the selected lines clears
@@ -493,8 +494,12 @@ to write wins.
   `user`.
 - **No editor.** `e` never runs `$VISUAL` or `$EDITOR`, which would open on the serving machine;
   it shows `the editor is not available in a web session`, and the help screen leaves it out.
-- **Copy through the browser only.** A drag in the detail pane copies through OSC 52 to the
-  browser's terminal, and never to the clipboard or the tmux buffer of the serving machine.
+- **Copy through the browser only.** A drag in the detail pane copies to the browser's clipboard,
+  and never to the clipboard or the tmux buffer of the serving machine. A browser may refuse the
+  copy, for one when the button was held for more than about five seconds, and the status bar
+  still shows `copied N chars`. Drag again, faster, or select in the page itself: hold Shift while
+  you drag (Option on a Mac), then press Ctrl+Insert (Cmd+C on a Mac). Ctrl+C goes to the UI and
+  quits it.
   `CAPCOM_UI_TRACE` applies to the terminal UI only.
 - **At most four sessions.** Each browser tab is one session, with its own copy of the UI. A fifth
   is turned away, and its page says so: close another tab and reload.

@@ -192,7 +192,7 @@ func TestPage_ContentSecurityPolicyPinned(t *testing.T) {
 	}
 }
 
-func TestPageScript_HoldsEndTextsAndResizeFrame(t *testing.T) {
+func TestPageScript_HoldsEndTextsResizeFrameAndClipboardHandler(t *testing.T) {
 	script := string(readEmbedded(t, pageScriptFile))
 
 	for _, want := range []string{
@@ -205,6 +205,12 @@ func TestPageScript_HoldsEndTextsAndResizeFrame(t *testing.T) {
 		`socket.binaryType = "arraybuffer";`,
 		`"/ws"`,
 		`window.addEventListener("resize", fitAndSendSize);`,
+		`const oscClipboard = 52;`,
+		`terminal.parser.registerOscHandler(oscClipboard, function (payload) {`,
+		`navigator.clipboard.writeText(text).catch(`,
+		`encoded === "?"`,
+		`macOptionClickForcesSelection: true,`,
+		`altClickMovesCursor: false,`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("app.js does not hold %s", want)
