@@ -52,6 +52,7 @@ output, in the [quick start](getting-started/quickstart.md).
 | Branches | Issues travel with the branch they were changed on; capcom warns about unmerged changes on other branches. | [Branches and merging](concepts/branches-and-merging.md) |
 | Note | A small piece of project knowledge under `.capcom/knowledge/`, naming the files and symbols it talks about, so an agent reads only the part it needs. | [Knowledge](concepts/knowledge.md) |
 | Tree lock | An advisory claim on the working tree: one agent session holds it while it edits, and every other one can see who, why and since when. | [Tree locks](concepts/tree-locks.md) |
+| Board | A short-lived message board one agent session serves and others, in linked repositories or on other machines, join by its address; the user posts and reads too. Nothing is committed and it ends with its `capcom board open`. | [Boards](concepts/boards.md) |
 | Briefing | `capcom prime` prints the ready work, the Issues in progress, the lock holders and the health of the store at the start of a session. | [The session briefing](agents/briefing.md) |
 
 ## Next steps

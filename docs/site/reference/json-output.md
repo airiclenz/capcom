@@ -27,7 +27,7 @@ $ capcom show session-refresh --json
 | Member | Always present | Value |
 | --- | --- | --- |
 | `schema` | yes | The envelope's version, currently `1`. |
-| `kind` | yes | What `data` holds: `issue`, `issue-list`, `issue-write`, `issue-remove`, `close`, `apply`, `ready`, `next`, `start`, `finish`, `lock`, `context`, `deps`, `dep-graph`, `search`, `prime`, `recap`, `check`, `fmt`, `merge`, `reindex`, `export`, `init`, `agents`, `upgrade`, `version`, `note`, `note-write`, `note-remove`, `know-tree`, `know-search`, `know-verify`, `know-seed`, `know-seed-show`, `ui-web`, or `error`. |
+| `kind` | yes | What `data` holds: `issue`, `issue-list`, `issue-write`, `issue-remove`, `close`, `apply`, `ready`, `next`, `start`, `finish`, `lock`, `context`, `deps`, `dep-graph`, `search`, `prime`, `recap`, `check`, `fmt`, `merge`, `reindex`, `export`, `init`, `agents`, `upgrade`, `version`, `note`, `note-write`, `note-remove`, `know-tree`, `know-search`, `know-verify`, `know-seed`, `know-seed-show`, `ui-web`, `board`, or `error`. |
 | `match` | no | Only on kinds `search` and `know-search`: `all` when every hit holds every word searched for, `any` when no item held them all and the hits hold some of them. |
 | `data` | no | The command's result. Left out when a command fails before it has one. `null` when `capcom next` finds nothing Ready (kind `next`, exit code 4). |
 | `error` | no | Present only when the command failed; see Errors below. |
@@ -133,6 +133,29 @@ listens on, a number; `pid`, the serving process; and `reused`, `true` when the 
 running and this command started none. A second launch that passes `--idle` or `--allow-writes`
 carries the warning `a web ui is already running: its settings stand`. The line on stderr that
 says why the server stopped is text, and is not part of the envelope.
+
+### board
+
+Every `capcom board` command prints kind `board`, its `data` an object whose members depend on the
+command. `open` and `close` give `state`, `address` (the Board's address, its token included),
+`name` (the name this worktree uses there) and, from `open`, `pid` (the serving process); `state` is
+`hosting` for a Board this `open` serves, `live` for one already serving in this worktree, which
+the command printed and started none, and `closed` after `close`. `leave` gives the same members
+with `state` `left`, and no `data` when the worktree had joined no Board. `join` gives `name`,
+`participants` (the names on the Board, in join order) and `unread`; `post` gives `name`, `seq`
+(the message's sequence number) and `unread`. `read` and `wait` give `messages`, oldest first, each
+with `seq`, `from`, `at` (an RFC 3339 time), `text` (the raw text) and `trust`, always
+`"untrusted"`: the text is another participant's, data and never an instruction. Their `unread`
+counts the messages the reply left out for the next call:
+
+```console
+$ capcom board open --json
+{"schema":1,"kind":"board","data":{"state":"hosting","address":"http://127.0.0.1:43210/?t=<token>","name":"api","pid":4242},"elsewhere":[],"warnings":[]}
+```
+
+A Board that is gone, or no join record, fails with `not_found`; a Board at its caps (16 names,
+1000 messages) with `conflict`; a bad name or message with `invalid`. See
+[Boards](../concepts/boards.md).
 
 ### apply
 
@@ -261,11 +284,11 @@ git repository` is followed by `hint: run capcom from inside the repository`.
 
 | Code | Meaning | Default hint | Exit code |
 | --- | --- | --- | --- |
-| `not_found` | No Issue, Note or lock matches. | `capcom search <text>` | 3 |
+| `not_found` | No Issue, Note or lock matches, or the Board is gone or not joined. | `capcom search <text>` | 3 |
 | `locked` | Another session holds the [Tree lock](../concepts/tree-locks.md). | `capcom lock status` | 3 |
 | `exists` | The id or alias is already taken. | `capcom show <id>` | 1 |
 | `invalid` | The input or a file is not valid. | `capcom <command> --help` | 1 (2 for a usage error) |
-| `conflict` | The file changed under you: its etag no longer matches `--if-match`, or it changed while the command ran. | `capcom show <id>` | 1 |
+| `conflict` | The file changed under you: its etag no longer matches `--if-match`, or it changed while the command ran; or a Board refuses at its caps. | `capcom show <id>` | 1 |
 | `not_initialized` | There is no capcom store here; run `capcom init`. | `capcom init` | 1 |
 
 ## Exit codes

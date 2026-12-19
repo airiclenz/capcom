@@ -1,6 +1,6 @@
 ---
 title: "File format"
-description: "The files capcom keeps under .capcom/: issue files, Note files, the tree, config.yaml, the lock record, the Managed block, the two files capcom ui keeps outside the repository: its per-user config.yaml and its state.yaml, and its per-worktree ui-state.yaml and ui-web.json under the git directory."
+description: "The files capcom keeps under .capcom/: issue files, Note files, the tree, config.yaml, the lock record, the Managed block, the two files capcom ui keeps outside the repository: its per-user config.yaml and its state.yaml, and its per-worktree ui-state.yaml and ui-web.json under the git directory, and the two board records board.json and board-join.json beside them."
 sidebar: { order: 2 }
 ---
 
@@ -12,7 +12,9 @@ deleting it, or the whole `<git-dir>/capcom` directory, orphans a lock held in t
 `ui-state.yaml` lives there too: in it `capcom ui` keeps the tab and the selections of one worktree
 (see The worktree state file), and deleting it only forgets them. So does `ui-web.json`, the
 record of the server `capcom ui --web` runs for one worktree, its token included (see The web UI
-record), there only while that server runs. Two files live outside the
+record), there only while that server runs. So do the two board records: `board.json`, the record
+of the Board `capcom board open` serves, and `board-join.json`, the Board this worktree joined, its
+token included (see The board records). Two files live outside the
 repository altogether, both in your user config directory: the per-user config of `capcom ui`,
 `config.yaml` (see The user config), and its state file, `state.yaml` (see The state file).
 
@@ -1005,6 +1007,68 @@ start stamp, or when it is not JSON naming a PID above 0, an address and a token
 before it could clean up leaves one. `capcom ui --web` and `capcom prime`, which names the URL of
 the live server, remove a stale record when they read it, unless it changed since. Deleting the
 file by hand while the server runs leaves the server running, but lets a second one start.
+
+## The board records
+
+A worktree keeps two records of a [Board](../concepts/boards.md) in `<git-dir>/capcom/`, beside the
+index `index.db`. They live under the git directory, so they are never committed, and each linked
+worktree of a clone has its own. Both are written by `capcom board`, not by you, with mode `0600`,
+readable by you alone, since each holds the Board's token in clear. The Board itself, its messages
+and its participants live only in the memory of its `capcom board open` process; these records only
+point to it.
+
+**`board.json`**, the hosted record, names the live Board this worktree serves. `capcom board open`
+writes it once its server listens and removes it when the server stops, however the Board ends.
+It is the same record, with the same fields and the same rules for a stale one, as
+[the web UI record](#the-web-ui-record) `ui-web.json`:
+
+```json
+{"pid":48213,"started":"1734512345","addr":"127.0.0.1:41733","token":"<token>"}
+```
+
+While it names a live server, a second `capcom board open` in the worktree prints that Board's
+address and starts none. `capcom prime` reads it for its `board: hosting <address>` line, and
+removes a stale one as `capcom ui --web` does.
+
+**`board-join.json`**, the join record, names the Board this worktree joined, so `post`, `read`,
+`wait`, `leave` and `close` need no address:
+
+```json
+{
+  "address": "http://127.0.0.1:41733/?t=<token>",
+  "name": "web",
+  "names": {
+    "web": {
+      "cursor": 3,
+      "unread": 0,
+      "seen": "2026-12-19T10:49:41.566114511+01:00"
+    }
+  }
+}
+```
+
+- **address**: the Board's address, exactly as `capcom board open` printed it, its token included.
+- **name**: the default name, the one the last `join` or `open` used; `post`, `read` and `wait` use
+  it unless `--as` names another.
+- **names**: one entry per name this worktree used on the Board:
+  - **cursor**: the highest sequence number the name received; `read` and `wait` send it as their
+    acknowledgement, so the Board moves the name's read position only past what arrived.
+  - **unread**: the count of messages unread for the name in the last reply.
+  - **seen**: when that reply arrived, an RFC 3339 time.
+
+`capcom board join` writes it: joining the Board it names again keeps every name's cursor, and
+joining another Board replaces it. `capcom board open` writes it for the host, with the host's
+name, as soon as the server listens, and removes it on exit while it still names that Board.
+`post`, `read` and `wait` update their name's entry after each reply, re-reading the file first,
+so calls from several processes of one worktree do not undo each other. `capcom board leave` and
+`capcom board close` remove it, and so does any call that finds the Board gone. `capcom prime`
+reads it for its `board: joined as <name>, <n> unread (seen <age> ago)` line, from `name`'s entry,
+and never connects to the Board.
+
+Each write replaces the whole file through a temp file renamed into place. A file that does not
+parse, or lacks `address` or `name`, is an error naming its path; `capcom board leave` removes it
+all the same. Deleting either file by hand forgets the Board but leaves it running: delete
+`board.json` while `open` serves and a second `open` can start beside it.
 
 ## The lock record
 

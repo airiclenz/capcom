@@ -25,7 +25,9 @@ Read the relevant source before changing what it covers:
 - `docs/site/reference/file-format.md`: the full reference for the files under `.capcom/`, for
   the two files `capcom ui` keeps outside the repository: its per-user config `config.yaml` and
   its state file `state.yaml`, and for its per-worktree `ui-state.yaml` (ADR 0015) and
-  `ui-web.json`, the record of `capcom ui --web`'s server, under the git directory.
+  `ui-web.json`, the record of `capcom ui --web`'s server, under the git directory, and for the
+  two board records beside them: `board.json`, the record of the board `capcom board open`
+  serves, and `board-join.json`, the board this worktree joined.
 - `docs/site/reference/cli/`: the CLI reference, one page per command, generated from the command
   tree's help text and flags. Never edit it by hand: after changing a command, a flag or its help
   text, run `go run ./cmd/gendocs` and commit the result. `TestReferenceUpToDate` in

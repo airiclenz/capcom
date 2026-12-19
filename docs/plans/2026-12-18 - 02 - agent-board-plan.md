@@ -305,7 +305,12 @@ internal/cli/know_seed_notes_test.go — TestKnowSeedNotes_CommandSpans_NameComm
 - `go run ./cmd/capcom check` names no outdated Note; `git diff --stat .capcom/knowledge/` shows that one file.
 **Commit:** `feat(seed): name messages from other agents in baseline-untrusted-text`
 
-## 10. Document boards and the board records
+## 10. Document boards and the board records — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): json-output.md also widens the Meaning cells of `not_found` and `conflict` in the error-code table to name the board's failures (gone or not joined; refused at its caps), which items 6 and 7 introduced; otherwise the table read false for boards.
+NOTES (2026-12-19): the output quoted on the Boards page was captured from a scratch build of this tree run in two throwaway repositories (addresses and tokens replaced by placeholders); the `--json` example in json-output.md follows internal/cli/testdata/json/board.golden.json with the token replaced.
+NOTES (2026-12-19): store-layout.md's refs gain internal/boardlink/record.go, the file defining both record names.
+NOTES (2026-12-19): the installed capcom 0.19.5 `capcom check` warns that baseline-untrusted-text is outdated (item 9 changed the seed after that release); a build of this tree reports no problems and no warning.
 
 Depends on items 7 and 8.
 **What:**
