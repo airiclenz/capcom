@@ -3,6 +3,7 @@ title: Docs lag behind the board and web UI in four places
 status: open
 type: task
 priority: 4
+plan: 2026-12-19 - 01 - ready-issues-plan
 created: 2026-12-19T18:46:21Z
 ---
 

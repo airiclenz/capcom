@@ -3,6 +3,7 @@ title: capcom board open --listen prints addresses another machine cannot use
 status: open
 type: bug
 priority: 3
+plan: 2026-12-19 - 01 - ready-issues-plan
 created: 2026-12-19T18:46:21Z
 ---
 

@@ -3,6 +3,7 @@ title: capcom ui does not remember a tab opened by argument
 status: open
 type: bug
 priority: 4
+plan: 2026-12-19 - 01 - ready-issues-plan
 created: 2026-12-19T18:46:21Z
 ---
 

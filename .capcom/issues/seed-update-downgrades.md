@@ -3,6 +3,7 @@ title: An older capcom's know seed --update replaces a newer seeded Note with ol
 status: open
 type: bug
 priority: 3
+plan: 2026-12-19 - 01 - ready-issues-plan
 created: 2026-12-19T16:54:31Z
 ---
 
