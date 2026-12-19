@@ -5,6 +5,7 @@ type: feature
 priority: 3
 labels: [ui]
 deps: [agent-board]
+plan: 2026-12-19 - 00 - board-followups-plan
 created: 2026-12-18T18:40:42Z
 ---
 

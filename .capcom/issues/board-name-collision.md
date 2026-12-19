@@ -4,6 +4,7 @@ status: open
 type: bug
 priority: 2
 labels: [board]
+plan: 2026-12-19 - 00 - board-followups-plan
 created: 2026-12-19T10:30:21Z
 ---
 
