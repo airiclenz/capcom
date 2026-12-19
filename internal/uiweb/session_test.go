@@ -356,18 +356,20 @@ func testOptions(s *store.Store) Options {
 	return Options{Dir: s.WorktreeRoot, Version: testVersion}
 }
 
-// waitFile waits until the file at name, relative to s's .capcom directory, exists, failing the
-// test after sessionTimeout.
-func waitFile(t *testing.T, s *store.Store, name string) {
+// waitFileHolds waits until the file name, relative to s's .capcom directory, holds want, failing
+// the test with what it last read after sessionTimeout. A close moves the issue's file before it
+// writes the new content there, so the file's presence alone does not say the close is done.
+func waitFileHolds(t *testing.T, s *store.Store, name string, want string) {
 	t.Helper()
 	path := filepath.Join(s.Root, filepath.FromSlash(name))
 	deadline := time.Now().Add(sessionTimeout)
 	for {
-		if _, err := os.Stat(path); err == nil {
+		content, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(content), want) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%s did not appear within %v", path, sessionTimeout)
+			t.Fatalf("%s does not hold %q within %v; read error %v, content:\n%s", path, want, sessionTimeout, err, content)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -488,14 +490,7 @@ func TestSession_CloseKey_WritesOnlyWithAllowWrites(t *testing.T) {
 		session.send(t, "c", false)
 		session.send(t, "fixed\r", false)
 
-		waitFile(t, s, closedAlphaPath)
-		content, err := os.ReadFile(filepath.Join(s.Root, filepath.FromSlash(closedAlphaPath)))
-		if err != nil {
-			t.Fatalf("read %s: %v", closedAlphaPath, err)
-		}
-		if !strings.Contains(string(content), "status: done") {
-			t.Errorf("%s after c:\n%s\nwant status done", closedAlphaPath, content)
-		}
+		waitFileHolds(t, s, closedAlphaPath, "status: done")
 	})
 }
 
