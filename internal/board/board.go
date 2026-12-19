@@ -25,6 +25,9 @@ var (
 	// ErrTooManyParticipants refuses a new name once Limits.MaxParticipants names are on the
 	// Board.
 	ErrTooManyParticipants = errors.New("too many participants")
+	// ErrNameTaken refuses a keyed Join under a name the Board holds under another non-empty
+	// session key: another session is using that name.
+	ErrNameTaken = errors.New("name taken")
 	// ErrClosed is every call's answer once Close has run.
 	ErrClosed = errors.New("board closed")
 )
@@ -92,6 +95,7 @@ type Board struct {
 	messages  []Message
 	names     []string          // participants in join order
 	positions map[string]uint64 // the last sequence each participant acked
+	keys      map[string]string // the session key of each name's first keyed Join
 	notify    chan struct{}     // closed and replaced on every post, closed for good by Close
 	closed    bool
 }
@@ -103,22 +107,32 @@ func New(limits Limits, clock Clock) *Board {
 		limits:    limits,
 		clock:     clock,
 		positions: make(map[string]uint64),
+		keys:      make(map[string]string),
 		notify:    make(chan struct{}),
 	}
 }
 
-// Join puts name on the Board and returns the names on it in join order. A new name takes a
-// slot at read position 0; a name already on the Board resumes with its position kept. It
-// returns ErrInvalid for a bad name, ErrTooManyParticipants for a new name past the cap and
-// ErrClosed after Close.
-func (b *Board) Join(name string) ([]string, error) {
+// Join puts name on the Board under the session key key and returns the names on it in join
+// order. A new name takes a slot at read position 0 and stores key. A name already on the
+// Board resumes with its position kept when its stored key is empty, key is empty, or the two
+// match; a name with no stored key, such as one an implicit join by Post, Unread or Wait put on
+// the Board, adopts a non-empty key. It returns ErrInvalid for a bad name,
+// ErrTooManyParticipants for a new name past the cap, ErrNameTaken when name is held under
+// another non-empty key and ErrClosed after Close.
+func (b *Board) Join(name, key string) ([]string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	if err := b.admitLocked(name); err != nil {
 		return nil, err
 	}
+	if held := b.keys[name]; held != "" && key != "" && held != key {
+		return nil, fmt.Errorf("%w: %q is held by another session", ErrNameTaken, name)
+	}
 	b.joinLocked(name)
+	if key != "" && b.keys[name] == "" {
+		b.keys[name] = key
+	}
 	return append([]string(nil), b.names...), nil
 }
 

@@ -185,7 +185,7 @@ func TestUnread_OwnPostsNeverUnread(t *testing.T) {
 
 func TestJoin_ResumedNameKeepsPosition(t *testing.T) {
 	b, _ := newBoard(t)
-	if _, err := b.Join("b"); err != nil {
+	if _, err := b.Join("b", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"one", "two", "three"} {
@@ -193,7 +193,7 @@ func TestJoin_ResumedNameKeepsPosition(t *testing.T) {
 	}
 	unreadSeqs(t, b, "b", 2)
 
-	names, err := b.Join("b")
+	names, err := b.Join("b", "")
 
 	if err != nil || !slices.Equal(names, []string{"b", "a"}) {
 		t.Fatalf("Join again = %v, %v; want [b a], nil", names, err)
@@ -215,7 +215,7 @@ func TestJoin_UnjoinedNameIsJoined(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			b, _ := newBoard(t)
-			if _, err := b.Join("a"); err != nil {
+			if _, err := b.Join("a", ""); err != nil {
 				t.Fatal(err)
 			}
 
@@ -223,11 +223,121 @@ func TestJoin_UnjoinedNameIsJoined(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			names, err := b.Join("x")
+			names, err := b.Join("x", "")
 			if err != nil || !slices.Equal(names, []string{"a", "c", "x"}) {
 				t.Fatalf("names = %v, %v; want [a c x], nil", names, err)
 			}
 		})
+	}
+}
+
+func TestJoin_SessionKey(t *testing.T) {
+	tests := []struct {
+		name string
+		// setup puts "b" on the Board; three messages from "a" follow, two of them acked by "b".
+		setup   func(t *testing.T, b *Board)
+		key     string
+		want    error
+		wantKey string
+	}{
+		{
+			name:    "same key resumes",
+			setup:   func(t *testing.T, b *Board) { join(t, b, "b", "k1") },
+			key:     "k1",
+			wantKey: "k1",
+		},
+		{
+			name:    "different key is refused",
+			setup:   func(t *testing.T, b *Board) { join(t, b, "b", "k1") },
+			key:     "k2",
+			want:    ErrNameTaken,
+			wantKey: "k1",
+		},
+		{
+			name:    "empty given key resumes",
+			setup:   func(t *testing.T, b *Board) { join(t, b, "b", "k1") },
+			key:     "",
+			wantKey: "k1",
+		},
+		{
+			name:    "empty stored key resumes and adopts",
+			setup:   func(t *testing.T, b *Board) { join(t, b, "b", "") },
+			key:     "k2",
+			wantKey: "k2",
+		},
+		{
+			name: "implicit post join then keyed join adopts",
+			setup: func(t *testing.T, b *Board) {
+				if _, _, err := b.Post("b", "mine", 0); err != nil {
+					t.Fatal(err)
+				}
+			},
+			key:     "k2",
+			wantKey: "k2",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, _ := newBoard(t)
+			tt.setup(t, b)
+			for _, text := range []string{"one", "two", "three"} {
+				post(t, b, "a", text)
+			}
+			unreadSeqs(t, b, "b", 2)
+			before, _ := b.Join("b", "")
+			unreadBefore := unreadSeqs(t, b, "b", 0)
+
+			names, err := b.Join("b", tt.key)
+
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("Join(b, %q) = %v, want %v", tt.key, err, tt.want)
+			}
+			if err == nil && !slices.Equal(names, before) {
+				t.Fatalf("names = %v, want %v", names, before)
+			}
+			if after, _ := b.Join("b", ""); !slices.Equal(after, before) {
+				t.Fatalf("names after = %v, want %v unchanged", after, before)
+			}
+			if got := unreadSeqs(t, b, "b", 0); len(got) == 0 || !slices.Equal(got, unreadBefore) {
+				t.Fatalf("b's unread = %v, want %v: the join moved b's position", got, unreadBefore)
+			}
+			if got := b.keys["b"]; got != tt.wantKey {
+				t.Fatalf("stored key = %q, want %q", got, tt.wantKey)
+			}
+		})
+	}
+}
+
+func TestJoin_NewNameStoresKey(t *testing.T) {
+	b, _ := newBoard(t)
+
+	names, err := b.Join("n", "k1")
+
+	if err != nil || !slices.Equal(names, []string{"n"}) {
+		t.Fatalf("Join(n, k1) = %v, %v; want [n], nil", names, err)
+	}
+	if _, err := b.Join("n", "k2"); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("Join(n, k2) = %v, want ErrNameTaken", err)
+	}
+	join(t, b, "n", "k1")
+}
+
+func TestJoin_NameTakenNamesTheName(t *testing.T) {
+	b, _ := newBoard(t)
+	join(t, b, "b", "k1")
+
+	_, err := b.Join("b", "k2")
+
+	if err == nil || !strings.Contains(err.Error(), `"b"`) || !strings.Contains(err.Error(), "another session") {
+		t.Fatalf("err = %v, want it to name \"b\" and another session", err)
+	}
+}
+
+// join joins name under key and fails the test on an error.
+func join(t *testing.T, b *Board, name, key string) {
+	t.Helper()
+	if _, err := b.Join(name, key); err != nil {
+		t.Fatalf("Join(%s, %q): %v", name, key, err)
 	}
 }
 
@@ -259,18 +369,18 @@ func TestBoard_CapsRefuseAndChangeNothing(t *testing.T) {
 			name: "join past the participant cap",
 			setup: func(t *testing.T, b *Board) {
 				post(t, b, "a", "one")
-				if _, err := b.Join("c"); err != nil {
+				if _, err := b.Join("c", ""); err != nil {
 					t.Fatal(err)
 				}
 			},
-			refuse: func(b *Board) error { _, err := b.Join("d"); return err },
+			refuse: func(b *Board) error { _, err := b.Join("d", ""); return err },
 			want:   ErrTooManyParticipants,
 		},
 		{
 			name: "post past the participant cap",
 			setup: func(t *testing.T, b *Board) {
 				post(t, b, "a", "one")
-				if _, err := b.Join("c"); err != nil {
+				if _, err := b.Join("c", ""); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -281,7 +391,7 @@ func TestBoard_CapsRefuseAndChangeNothing(t *testing.T) {
 			name: "unread past the participant cap",
 			setup: func(t *testing.T, b *Board) {
 				post(t, b, "a", "one")
-				if _, err := b.Join("c"); err != nil {
+				if _, err := b.Join("c", ""); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -292,18 +402,18 @@ func TestBoard_CapsRefuseAndChangeNothing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			b := New(limits, newFakeClock())
-			if _, err := b.Join("b"); err != nil {
+			if _, err := b.Join("b", ""); err != nil {
 				t.Fatal(err)
 			}
 			tt.setup(t, b)
-			namesBefore, _ := b.Join("b")
+			namesBefore, _ := b.Join("b", "")
 
 			err := tt.refuse(b)
 
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("err = %v, want %v", err, tt.want)
 			}
-			if names, _ := b.Join("b"); !slices.Equal(names, namesBefore) {
+			if names, _ := b.Join("b", ""); !slices.Equal(names, namesBefore) {
 				t.Fatalf("names = %v, want %v unchanged", names, namesBefore)
 			}
 			if got := unreadSeqs(t, b, "b", 0); len(got) == 0 || got[len(got)-1] != uint64(len(got)) {
@@ -319,7 +429,7 @@ func TestBoard_AtTheCapsAccepts(t *testing.T) {
 	post(t, b, "a", strings.Repeat("x", 8))
 	post(t, b, "b", "two")
 
-	if names, err := b.Join("b"); err != nil || len(names) != 2 {
+	if names, err := b.Join("b", ""); err != nil || len(names) != 2 {
 		t.Fatalf("Join = %v, %v; want two names", names, err)
 	}
 }
@@ -342,7 +452,7 @@ func TestBoard_InvalidNames(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			b, _ := newBoard(t)
 
-			_, err := b.Join(tt.in)
+			_, err := b.Join(tt.in, "")
 
 			if isValid := err == nil; isValid != tt.isValid {
 				t.Fatalf("Join(%q) = %v, want valid %v", tt.in, err, tt.isValid)
@@ -364,7 +474,7 @@ func TestPost_InvalidTexts(t *testing.T) {
 			if !errors.Is(err, ErrInvalid) {
 				t.Fatalf("Post(%q) = %v, want ErrInvalid", text, err)
 			}
-			if names, _ := b.Join("x"); !slices.Equal(names, []string{"x"}) {
+			if names, _ := b.Join("x", ""); !slices.Equal(names, []string{"x"}) {
 				t.Fatalf("names = %v: the refused post joined its poster", names)
 			}
 		})
@@ -445,7 +555,7 @@ func TestBoard_EveryCallAfterCloseIsClosed(t *testing.T) {
 	b.Close()
 	b.Close()
 
-	_, joinErr := b.Join("a")
+	_, joinErr := b.Join("a", "")
 	_, _, postErr := b.Post("a", "two", 0)
 	_, unreadErr := b.Unread("b", 0)
 	_, waitErr := b.Wait(context.Background(), "b", 0, time.Minute)

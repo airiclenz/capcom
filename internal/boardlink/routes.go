@@ -133,7 +133,7 @@ func Routes(b *board.Board, idle time.Duration, stop func()) []websrv.Route {
 // handleJoin joins the query's name and answers with the participants and its unread count.
 func handleJoin(b *board.Board, request *websrv.Request) websrv.Response {
 	name := request.Query.Get(paramName)
-	participants, err := b.Join(name)
+	participants, err := b.Join(name, "")
 	if err != nil {
 		return refusal(err)
 	}

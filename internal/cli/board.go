@@ -190,7 +190,7 @@ func (a *app) runBoardOpen(cmd *cobra.Command, flags *boardOpenFlags) error {
 		name = filepath.Base(a.store.WorktreeRoot)
 	}
 	hosted := board.New(board.DefaultLimits, board.SystemClock)
-	if _, err := hosted.Join(name); err != nil {
+	if _, err := hosted.Join(name, ""); err != nil {
 		return output.UsageErrorf("--%s: name %q is not 1 to 64 bytes of [A-Za-z0-9._-]", flagAs, name)
 	}
 

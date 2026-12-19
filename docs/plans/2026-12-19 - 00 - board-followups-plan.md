@@ -48,7 +48,7 @@
 - A Board-tab unread count while the tab is not shown (it would need a network call).
 - Any change to `capcom prime`.
 
-## 1. board: a keyed join refuses a name held by another session
+## 1. board: a keyed join refuses a name held by another session — ✅ DONE (2026-12-19)
 
 **What:**
 **Goal:** `board.(*Board).Join(name, key string)` resumes a known name when its stored key is empty, the given key is empty, or both match; refuses with a new `board.ErrNameTaken` when both are non-empty and differ; a new name stores its key; a name first created by an implicit join (post, read, wait) adopts the key of its first keyed join.
