@@ -200,12 +200,15 @@ func TestServe_AuthenticatedRequest_RestartsTheClock(t *testing.T) {
 		{"foreign Origin after the token", upgrade("Origin: http://evil.example"), statusForbidden},
 		{"unknown path", request(methodGet, "/missing", testHost, cookieField()), statusNotFound},
 		{"wrong method", request(methodPost, "/", testHost, cookieField()), statusMethodNotAllowed},
+		{"wrong method on a quiet path", request(methodPost, quietPath, testHost, cookieField()), statusMethodNotAllowed},
+		{"token in the query on a quiet path", request(methodGet, quietPath+"?t="+testToken, testHost), statusSeeOther},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := startServer(t, Config{Auth: AuthCookie, Idle: testIdle, MaxSessions: 1, Routes: []Route{
 				okRoute(methodGet, "/", "page"),
 				{Method: methodGet, Path: sessionPath, Session: echoSession},
+				quietRoute(okRoute(methodGet, quietPath, "history")),
 			}})
 			assertAdvance(t, s, testIdle-time.Second, 0)
 
@@ -223,6 +226,64 @@ func TestServe_AuthenticatedRequest_RestartsTheClock(t *testing.T) {
 			assertAdvance(t, s, time.Nanosecond, 1)
 			assertExit(t, s, Idle)
 		})
+	}
+}
+
+// quietPath is the path of the quiet route the idle tests serve.
+const quietPath = "/history"
+
+// quietRoute returns route with IsQuiet set.
+func quietRoute(route Route) Route {
+	route.IsQuiet = true
+	return route
+}
+
+func TestServe_OnlyQuietRequests_IdleAtExactlyConfigIdle(t *testing.T) {
+	s := startServer(t, Config{Auth: AuthCookie, Idle: testIdle, Routes: []Route{
+		quietRoute(okRoute(methodGet, quietPath, "history")),
+	}})
+
+	sendQuiet := func() {
+		t.Helper()
+		if got := s.send(request(methodGet, quietPath, testHost, cookieField())); got.status != 200 || got.body != "history" {
+			t.Fatalf("quiet request answered %d %q, want 200 %q", got.status, got.body, "history")
+		}
+	}
+	for range 3 {
+		sendQuiet()
+		assertAdvance(t, s, testIdle/4, 0)
+	}
+	sendQuiet()
+
+	if armed := s.clock.waitArmed(t, testIdle, 1); len(armed) != 1 {
+		t.Fatalf("idle deadlines = %v, want only the one armed at Announce", armed)
+	}
+	assertAdvance(t, s, testIdle/4-time.Nanosecond, 0)
+	assertRunning(t, s)
+	assertAdvance(t, s, time.Nanosecond, 1)
+	assertExit(t, s, Idle)
+}
+
+func TestServe_BlockedQuietHandler_LeavesTheClock(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	s := startServer(t, Config{Auth: AuthCookie, Idle: testIdle, Routes: []Route{
+		{Method: methodGet, Path: quietPath, IsQuiet: true, Handle: func(context.Context, *Request) Response {
+			close(entered)
+			<-release
+			return Response{Status: 200, ContentType: "text/plain", Body: []byte("done")}
+		}},
+	}})
+	replied := make(chan testResponse, 1)
+	go func() { replied <- s.send(request(methodGet, quietPath, testHost, cookieField())) }()
+	<-entered
+
+	assertAdvance(t, s, testIdle, 1)
+	close(release)
+
+	assertExit(t, s, Idle)
+	if got := <-replied; got.status != 200 {
+		t.Fatalf("reply status = %d, want 200: a quiet request is still answered on a stop", got.status)
 	}
 }
 

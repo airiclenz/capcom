@@ -10,8 +10,8 @@ import (
 const anchorPollInterval = 2 * time.Second
 
 // inFlight counts the authenticated requests and sessions in flight: a request from the token
-// guard to its flushed response, a session from the token guard to its handler's return. A nil
-// *inFlight counts nothing.
+// guard to its flushed response, a session from the token guard to its handler's return. A
+// route with IsQuiet is never counted. A nil *inFlight counts nothing.
 type inFlight struct {
 	mu    sync.Mutex
 	count int

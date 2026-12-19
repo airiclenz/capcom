@@ -40,7 +40,7 @@ const (
 	// record path; Exit.Instance is that server.
 	AlreadyLive
 	// Idle is a server that sat for Config.Idle with no authenticated request or session in
-	// flight.
+	// flight; those of a route with IsQuiet never count.
 	Idle
 	// AnchorGone is a server whose Config.Anchor is gone, or whose PID now carries another start
 	// stamp.
@@ -94,6 +94,11 @@ type Route struct {
 	// returns, and the server then closes conn with 1000. Its ctx is cancelled when the server
 	// stops, which also closes conn with 1001 so a Read returns io.EOF.
 	Session func(ctx context.Context, conn *Conn)
+	// IsQuiet keeps the route's requests, and a Session route's sessions, out of the idle rule:
+	// they are answered as any other but never hold off or restart the idle clock, so a server
+	// whose only traffic is quiet still ends with Idle after Config.Idle. A request the route
+	// guard answers with 404 or 405 is never quiet.
+	IsQuiet bool
 }
 
 // validate checks config and returns an error naming the first field that is invalid.

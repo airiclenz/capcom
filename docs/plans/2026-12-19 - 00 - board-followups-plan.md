@@ -138,7 +138,11 @@ internal/boardlink/session.go — Session.Join, receive; internal/cli/board_e2e_
 - `capcom know show adr-0026-amend-1219 && capcom check`
 **Commit:** `docs(board): describe the session key and the unread line on join`
 
-## 6. websrv: a route whose requests are not activity
+## 6. websrv: a route whose requests are not activity — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): consequential edit — internal/websrv/lifecycle.go: made necessary by IsQuiet (the inFlight doc comment states what is counted; it now names the quiet-route exception)
+NOTES (2026-12-19): IsQuiet also covers a Session route's sessions (an uncounted session has no finish, so countUntilHandlerReturns already leaves it alone); documented on Route.IsQuiet and in the design, not refused by validateRoutes
+NOTES (2026-12-19): guard.answer now resolves the route before g.work.begin() and passes route/allowed into answerAuthenticated, so a quiet request is never begun-then-ended (which would bump settled and re-arm the clock)
 
 **What:**
 **Goal:** `websrv.Route` has a field `IsQuiet bool`; an authenticated request on a quiet route is answered as any other but does not hold off or re-arm the server's idle clock, so a server whose only traffic is quiet requests still ends with `Idle` after `Config.Idle`.

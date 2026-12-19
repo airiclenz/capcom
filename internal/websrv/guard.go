@@ -60,8 +60,8 @@ type guard struct {
 	// sessions holds one token per websocket session running; its capacity is
 	// Config.MaxSessions.
 	sessions chan struct{}
-	// work counts the authenticated requests and sessions in flight, for the idle rule; nil
-	// counts nothing.
+	// work counts the authenticated requests and sessions in flight, for the idle rule, except
+	// those of a route with IsQuiet; nil counts nothing.
 	work *inFlight
 }
 
@@ -76,7 +76,8 @@ type reply struct {
 	// accept is the Sec-WebSocket-Accept value of the 101, set with session.
 	accept string
 	// finish ends the request's count in flight; set for a request that passed the token guard,
-	// and called once its response is flushed or its session's handler returned.
+	// unless its route has IsQuiet, and called once its response is flushed or its session's
+	// handler returned.
 	finish func()
 }
 
@@ -107,7 +108,8 @@ func newGuard(config Config, address string, token string) (guard, error) {
 // that passed them is returned as a session to start, and its handler is not called here. A
 // request that passed the token guard is counted in flight from there, and the reply's finish,
 // set whether or not it is answered, ends that count; a request refused at or before the token
-// guard is never counted.
+// guard is never counted, and neither is one for a route with IsQuiet, whose reply has no
+// finish.
 func (g guard) answer(ctx context.Context, reader *bufio.Reader) (reply, bool) {
 	head, err := parseHead(reader)
 	if err != nil {
@@ -126,16 +128,20 @@ func (g guard) answer(ctx context.Context, reader *bufio.Reader) (reply, bool) {
 	if !g.isAuthenticated(head) {
 		return plainReply(statusResponse(statusUnauthorized)), true
 	}
-	finish := g.work.begin()
-	answered, isAnswered := g.answerAuthenticated(ctx, reader, head)
+	route, allowed := g.route(head)
+	var finish func()
+	if route == nil || !route.IsQuiet {
+		finish = g.work.begin()
+	}
+	answered, isAnswered := g.answerAuthenticated(ctx, reader, head, route, allowed)
 	answered.finish = finish
 	return answered, isAnswered
 }
 
 // answerAuthenticated answers a request whose head passed the token guard, through the guards
 // after it: route, Origin on Session routes and body cap, then the handler or the upgrade.
-func (g guard) answerAuthenticated(ctx context.Context, reader *bufio.Reader, head requestHead) (reply, bool) {
-	route, allowed := g.route(head)
+// route and allowed are what g.route returned for head.
+func (g guard) answerAuthenticated(ctx context.Context, reader *bufio.Reader, head requestHead, route *Route, allowed []string) (reply, bool) {
 	if route == nil && len(allowed) == 0 {
 		return plainReply(statusResponse(statusNotFound)), true
 	}

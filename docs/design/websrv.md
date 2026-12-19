@@ -44,6 +44,7 @@ type Route struct {
     MaxBody      int                                    // POST only; over it: 413, handler not called
     Handle       func(context.Context, *Request) Response // exactly one of Handle / Session
     Session      func(context.Context, *Conn)            // GET + websocket upgrade
+    IsQuiet      bool                                    // its requests/sessions never touch the idle clock
 }
 type Request  struct{ Method, Path string; Query url.Values; Body []byte }
 type Response struct{ Status int; ContentType string; IsGzip bool; Body []byte }
@@ -96,6 +97,11 @@ func SwapDial(fn func(ctx context.Context, network, address string) (net.Conn, e
 - **One idle rule:** the clock runs only while no authenticated request or session is in flight;
   it starts at Announce and restarts from zero when the last one finishes. A blocked long-poll is
   in flight. Unauthenticated traffic never touches it. (ui-web: a page load counts too; ratified.)
+  **Quiet routes** are the one exception: a request or session on a route with `IsQuiet` is
+  answered as any other but is never counted, so it neither holds off nor restarts the clock, and
+  a server whose only traffic is quiet still ends `Idle` on time (for a read that must not keep
+  the server alive, such as a viewer following a board's history). A 404, a 405 and the `?t=` redirect are never
+  quiet.
 - **Sessions:** past MaxSessions the upgrade is accepted and then closed with code 1013 and a
   reason naming the cap, because a browser cannot read a refused handshake.
 - **Anchor:** polled with `proc.Lookup`; gone, or same PID with another start stamp, ends Serve.

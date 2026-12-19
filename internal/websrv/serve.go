@@ -68,7 +68,7 @@ type deps struct {
 // seconds, is gone or its PID carries another start stamp (AnchorGone). The idle clock starts at
 // Announce, stands still while a request that passed the token guard or a session is in flight
 // and starts afresh when the last one ends; a request refused at or before the token guard never
-// touches it. On any stop it accepts nothing more, cancels the handlers' ctx, closes each session
+// touches it, and neither does a request or session on a route with IsQuiet. On any stop it accepts nothing more, cancels the handlers' ctx, closes each session
 // with 1001, flushes the responses in flight and waits for the session handlers for up to 5
 // seconds, and removes the record while it is still its own; it then returns the Exit naming why.
 //
