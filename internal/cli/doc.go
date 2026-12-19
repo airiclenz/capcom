@@ -11,6 +11,7 @@
 //
 //   - `agents.go` — capcom agents: writes, refreshes or checks the capcom block of the block file
 //   - `apply.go` — capcom apply: runs an apply file of Issue writes staged in memory and commits them all or none
+//   - `board.go` — capcom board open and close: the board served through internal/websrv with internal/boardlink's routes, its join record, what it prints and boardFailure, which types a board call's failure
 //   - `check.go` — capcom check: validates every config, issue and Note file of the store
 //   - `close.go` — capcom close: closes issues, recording why
 //   - `complete.go` — shell completion: Issue and Note ids, ui tab names, statuses, categories, types
@@ -59,7 +60,7 @@
 //   - `start.go` — capcom start: claims a Ready Issue and this worktree's Tree lock, through internal/ops
 //   - `suggest.go` — the closest flag named for an unknown flag and the closest ids for an unknown id, beside the command suggestions root.go makes
 //   - `ui.go` — capcom ui: checks for a terminal and hands the opened store and index to internal/ui, or with --web to uiweb.go
-//   - `uiweb.go` — capcom ui --web: its flags, the server it runs through internal/websrv with internal/uiweb's routes, and what it prints
+//   - `uiweb.go` — capcom ui --web: its flags, the server it runs through internal/websrv with internal/uiweb's routes, what it prints, and tunnelLine, the ssh -L line capcom board open prints too
 //   - `update.go` — capcom update: changes an issue's fields or body
 //   - `upgrade.go` — capcom upgrade: raises config.yaml's store format, on request
 package cli

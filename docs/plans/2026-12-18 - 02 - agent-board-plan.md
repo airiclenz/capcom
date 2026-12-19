@@ -186,7 +186,13 @@ Depends on item 4.
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/boardlink/...`
 **Commit:** `feat(boardlink): keep the join record and run board calls through a session`
 
-## 6. capcom board open and close
+## 6. capcom board open and close — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): internal/cli/uiweb.go: the ssh -L wording is extracted into `tunnelLine(port)`, which `capcom ui --web` and `capcom board open` both call, as item 1's NOTES line directed; the path is not on the item's Files line.
+NOTES (2026-12-19): consequential edit — internal/cli/doc.go: made necessary by board.go (TestDocFileMap_MatchesDirectory) and the tunnelLine extraction in uiweb.go.
+NOTES (2026-12-19): open reuses item 1's `serveWeb` seam (the signature fits), and ui --web's `flagIdle` and `minimumWebIdle`; the host's join record is removed at exit in internal/cli (removeJoinRecordFor: boardlink.ReadRecord, then os.Remove while it still names this board's address), since boardlink exports no remove-if-for and its files are outside this item.
+NOTES (2026-12-19): details the plan left open: AlreadyLive prints no --listen warning and takes `name` from the join record only when it names the live board (else the field is omitted; `name` and `pid` are omitempty); a --listen that is not host:port and an invalid --as (given or default) are usage errors; close prints `board closed: <host:port>` and with --json a `board` envelope {state "closed", address, name}.
+NOTES (2026-12-19): boardFailure (for every board command): not joined or gone is not_found with hint `capcom board join <address>`; full or participants is conflict with hint `capcom board open`; a refused token is invalid (join hint); too_large and invalid refusals are invalid (too_large counted as bad text).
 
 Depends on item 5.
 **What:**

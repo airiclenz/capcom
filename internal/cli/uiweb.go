@@ -181,9 +181,15 @@ func (a *app) emitWebUI(cmd *cobra.Command, instance websrv.Instance, isReused b
 	return a.emit(cmd, output.Result{
 		Kind:     webUIKind,
 		Data:     webUIData{URL: instance.URL(), Port: portNumber, PID: instance.PID, Reused: isReused},
-		Text:     fmt.Sprintf(webURLLine, instance.URL()) + fmt.Sprintf(webTunnelLine, port, port),
+		Text:     fmt.Sprintf(webURLLine, instance.URL()) + tunnelLine(port),
 		Warnings: warnings,
 	})
+}
+
+// tunnelLine is the line that tells how to reach a server listening on port from another
+// machine, through ssh -L; capcom ui --web and capcom board open both print it.
+func tunnelLine(port string) string {
+	return fmt.Sprintf(webTunnelLine, port, port)
 }
 
 // durationText renders d as time.Duration does without its trailing zero units: `30m`, `2h`,

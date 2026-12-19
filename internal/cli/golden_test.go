@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/airiclenz/capcom"
+	"github.com/airiclenz/capcom/internal/websrv"
 )
 
 // The golden harness pins the --json envelope of each kind, and the --kv records of each command
@@ -288,4 +289,14 @@ func TestGoldenHarness_CompareGolden_ReportsOnlyRealChanges(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestGolden_Board pins capcom board open's envelope on the stubbed server's fixed record.
+func TestGolden_Board(t *testing.T) {
+	root := newGoldenStore(t)
+	withFakeServeBoard(t, joinRecordPath(root), websrv.Stopped)
+
+	stdout := mustRun(t, root, "board", "open", "--as", "host", "--json")
+
+	assertGoldenJSON(t, "board", root, stdout)
 }
