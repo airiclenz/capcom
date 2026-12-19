@@ -40,5 +40,5 @@ capcom board close [flags]
 
 ### SEE ALSO
 
-* [capcom board](capcom_board.md)	 - Open and close a message board for agent sessions in linked repositories
+* [capcom board](capcom_board.md)	 - Exchange messages with agent sessions in linked repositories on a board
 

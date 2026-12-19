@@ -220,7 +220,15 @@ internal/cli/output/output.go — jsonRenderer.Render; internal/cli/help_text_te
 - `go run ./cmd/gendocs && GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/...`
 **Commit:** `feat(cli): add capcom board open and close`
 
-## 7. capcom board join, leave, post, read and wait
+## 7. capcom board join, leave, post, read and wait — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): consequential edit — internal/cli/doc.go: made necessary by the new file internal/cli/board_messages.go (TestDocFileMap_MatchesDirectory enumerates every file)
+NOTES (2026-12-19): consequential edit — docs/site/reference/cli/capcom.md: made necessary by the board group's Short, reworded from "Open and close a message board ..." now that the group also joins, posts, reads and waits; gendocs output
+NOTES (2026-12-19): consequential edit — docs/site/reference/cli/capcom_board_close.md: made necessary by the same Short change (SEE ALSO line); gendocs output
+NOTES (2026-12-19): consequential edit — docs/site/reference/cli/capcom_board_open.md: made necessary by the same Short change (SEE ALSO line); gendocs output
+NOTES (2026-12-19): the item fixes no wording for join, post and leave output; chosen: `joined: <name>` + `participants: a, b`, `posted: #<seq>`, `board left: <host:port>`; --json data: join {name, participants, unread}, post {name, seq, unread}, leave {state:"left", address, name}
+NOTES (2026-12-19): added, beyond the item text: when a read/wait reply leaves unread messages out, the Notice `<n> more unread: run capcom board read again`; one trailing newline of a message's text is dropped before prefixing so it adds no empty `  | ` line
+NOTES (2026-12-19): the "join record was removed" suffix is applied to post/read/wait only (participantFailure); join's gone failure keeps boardFailure's message, since join removes no record unless it named that board
 
 Depends on item 6.
 **What:**
