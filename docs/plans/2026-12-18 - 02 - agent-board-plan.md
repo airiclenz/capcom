@@ -97,7 +97,10 @@ internal/nodefile/atomic.go — SwapLink, link
 - `go vet ./internal/websrv/ && ! go list -deps ./cmd/capcom | grep -qx net/http`
 **Commit:** `feat(websrv): add Call, the Bearer client for a printed address`
 
-## 3. internal/board: the board's state and rules
+## 3. internal/board: the board's state and rules — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): the injected clock is a `Clock` interface (`Now`, `NewTimer` returning a `Timer` with `C` and `Stop`) with `board.SystemClock` as the production adapter; `New(DefaultLimits, board.SystemClock)` is the call item 6 makes. `DefaultLimits` is a `Limits{MaxMessageBytes, MaxMessages, MaxParticipants}` value.
+NOTES (2026-12-19): signatures: `Join(name) ([]string, error)`, `Post(name, text, ack) (seq uint64, unread int, error)`, `Unread(name, ack) ([]Message, error)`, `Wait(ctx, name, ack, timeout) ([]Message, error)`, `Close()` (idempotent). Errors are the sentinels wrapped with detail (test with errors.Is). Not in the item text: a `Wait` timeout of zero or less never blocks (it acts as Unread); a post by the waiter's own name wakes a Wait but it waits on.
 
 Depends on item 1.
 **What:**
