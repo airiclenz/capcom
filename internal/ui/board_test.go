@@ -634,6 +634,22 @@ func TestBoardTab_ReadOnly_PRefusesWithTheNoticeAndPostsNothing(t *testing.T) {
 	}
 }
 
+func TestBoardTab_KeyHints_NameP_OnlyWithAJoinRecord(t *testing.T) {
+	m := newTestModel(t, newTestStore(t, nil), wideWidth, wideHeight)
+	m = press(t, m, runeKey('5'))
+	if got := statusRow(m); strings.Contains(got, "p post") || !strings.HasSuffix(got, hintsPanes) {
+		t.Errorf("status bar with no join record = %q, want it to end with %q", got, hintsPanes)
+	}
+
+	recordBoard(t, m, "alice")
+	m.boardSource = &stubBoard{}
+	m = press(t, press(t, m, runeKey('1')), runeKey('5'))
+
+	if got := statusRow(m); !strings.HasSuffix(got, hintsBoard) {
+		t.Errorf("status bar with a join record = %q, want it to end with %q", got, hintsBoard)
+	}
+}
+
 func TestBoardTab_KeyHints_NameP_OnlyOnTheBoardTab(t *testing.T) {
 	m := postModel(t, &stubBoard{}, wideWidth, wideHeight, noChange)
 

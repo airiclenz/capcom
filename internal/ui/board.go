@@ -152,6 +152,12 @@ func postBoard(ctx context.Context, source boardSource, address, text string) te
 	}
 }
 
+// canPost reports whether p opens the post prompt: on the Board tab of a session that may post,
+// while the join record names a board.
+func (m model) canPost() bool {
+	return m.tab == TabBoard && !m.isReadOnly && m.board.address != ""
+}
+
 // openBoardPrompt opens the prompt p asks for a post's text with, over the board the join record
 // names. A read-only session is refused with boardReadOnlyText and opens no prompt, and with no
 // board to post to p does nothing.

@@ -61,10 +61,9 @@ func TestModel_View_HelpScreen_MatchesGolden(t *testing.T) {
 }
 
 func TestModel_View_HelpScreen_FitsTheSmallTerminal(t *testing.T) {
-	m := newTestModel(t, newTestStore(t, nil), smallWidth, smallHeight)
-
-	// The Board tab shows every row of helpLines, p's entry included, which no other tab shows.
-	m = press(t, m, runeKey('5'))
+	// The Board tab with a board joined shows every row of helpLines, p's entry included, which no
+	// other view shows.
+	m := postModel(t, &stubBoard{}, smallWidth, smallHeight, noChange)
 	m = send(t, m, runeKey('?'))
 
 	if len(helpLines) > m.bodyHeight() {

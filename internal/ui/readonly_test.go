@@ -134,7 +134,7 @@ func TestReadOnly_Land_RefusesAndWritesNothing(t *testing.T) {
 }
 
 // repaintRow is the help row of ctrl+l and p, and repaintOnlyRow the same row once p, which only
-// the Board tab of a session with writes takes, has left it.
+// the Board tab with a board joined, in a session with writes, takes, has left it.
 const (
 	repaintRow     = "  repaint  ctrl+l   post     p"
 	repaintOnlyRow = "  repaint  ctrl+l"
@@ -154,8 +154,14 @@ func TestHelpRows_NoOptions_IsTheFullKeyMap(t *testing.T) {
 		t.Errorf("helpRows() on Ready = %q, want helpLines without post", got)
 	}
 	m = press(t, m, runeKey('5'))
+	if got, want := m.helpRows(), withoutPostEntry(helpLines); !slices.Equal(got, want) {
+		t.Errorf("helpRows() on Board with no join record = %q, want helpLines without post", got)
+	}
+	recordBoard(t, m, "alice")
+	m.boardSource = &stubBoard{}
+	m = press(t, press(t, m, runeKey('1')), runeKey('5'))
 	if got := m.helpRows(); !slices.Equal(got, helpLines) {
-		t.Errorf("helpRows() on Board = %q, want helpLines", got)
+		t.Errorf("helpRows() on Board with a join record = %q, want helpLines", got)
 	}
 }
 

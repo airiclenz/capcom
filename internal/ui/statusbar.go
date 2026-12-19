@@ -26,7 +26,7 @@ const (
 	hintsPanes      = "? help · q quit"
 	hintsDetail     = "esc back · ? help · q quit"
 	hintsHelp       = "esc close · q quit"
-	// hintsBoard are the Board tab's hints in a session that may post to the board.
+	// hintsBoard are the Board tab's hints while p can post to a board (canPost).
 	hintsBoard = "p post · ? help · q quit"
 	// layoutButtonToStacked is the layout button's label while the split layout is on screen, and
 	// layoutButtonToSplit its label while the stacked one is: the divider of the layout a toggle
@@ -182,8 +182,8 @@ func (m model) paintedLock() string {
 	return m.theme.lockBadge(m.lockBadge).Render(lockWord) + rest
 }
 
-// keyHints returns the hints for the keys that matter in the current view: p among them only on
-// the Board tab of a session that may post.
+// keyHints returns the hints for the keys that matter in the current view: p among them only
+// where it opens the post prompt (canPost).
 func (m model) keyHints() string {
 	switch {
 	case m.isHelpOpen:
@@ -194,7 +194,7 @@ func (m model) keyHints() string {
 		return hintsFilter
 	case m.isSinglePane() && m.isDetailOpen:
 		return hintsDetail
-	case m.tab == TabBoard && !m.isReadOnly:
+	case m.canPost():
 		return hintsBoard
 	default:
 		return hintsPanes

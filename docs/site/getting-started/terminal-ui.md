@@ -221,7 +221,8 @@ the post `capcom board post --as user` makes, so `user` joins the Board as a nam
 its first post. The post moves no read position, and it shows in the pane on the next read. A
 blank line posts nothing, and a post the Board refuses, such as one past its 1000 messages, shows
 `board post: <error>` in the status bar. A post writes nothing to the store, so the Tree lock is
-not asked about. With no Board joined `p` does nothing.
+not asked about. With no Board joined `p` does nothing, and neither the key hints nor the
+help screen name it.
 
 `?`, Tab, `1` to `5`, ctrl+l and `q` act there as on every tab. Every other key does nothing on the
 Board tab: Enter, Esc, the writes on an Issue, `e`, `/`, `d`, `<`, `>` and `v` among them. A click in the pane does nothing, and the layout button is not drawn.
@@ -259,7 +260,8 @@ repaint  ctrl+l   post     p
   picker or the filter line is open. The UI repaints the same way when the
   editor exits.
 - `p` posts to the Board on the Board tab; see [The Board tab](#the-board-tab). The help screen
-  names it there only, and leaves it out in a read-only browser session.
+  and the key hints name it there only while a Board is joined, and leave it out in a read-only
+  browser session.
 - Prompts (a reason, a Log entry, a post, a confirmation) take Enter to submit and Esc to cancel; a
   confirmation also takes `y` and `n`.
 
