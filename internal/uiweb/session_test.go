@@ -20,7 +20,6 @@ import (
 
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/store"
-	"github.com/airiclenz/capcom/internal/userconfig"
 )
 
 // sessionTimeout bounds every wait on a session: for a frame to be drawn, a file to change and
@@ -35,6 +34,9 @@ const testVersion = "1.2.3"
 
 // tabLabels are the labels of the four tabs on the tab bar.
 var tabLabels = []string{"Issues", "Ready", "Knowledge", "Closed"}
+
+// knowledgeTabLine matches the line of a saved worktree state file that names the Knowledge tab.
+var knowledgeTabLine = regexp.MustCompile(`(?m)^  tab: "knowledge"$`)
 
 // userConfigEnvironment lists every variable os.UserConfigDir reads on Linux, macOS and Windows.
 var userConfigEnvironment = []string{"XDG_CONFIG_HOME", "HOME", "AppData"}
@@ -541,15 +543,16 @@ func TestSession_TwoAtOnce_RunApart(t *testing.T) {
 	second.send(t, "\t", false)
 	second.waitScreen(t, "the second session's redraw after tab", func(screen string) bool { return len(screen) > len(before) })
 
+	// The state file is read as text: only internal/ui may import internal/userconfig (ADR 0011).
 	statePath := filepath.Join(index.Dir(s), "ui-state.yaml")
 	deadline := time.Now().Add(sessionTimeout)
 	for {
-		state, err := userconfig.LoadWorktreeState(statePath)
-		if err == nil && state.Tab == "knowledge" {
+		content, err := os.ReadFile(statePath)
+		if err == nil && knowledgeTabLine.Match(content) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%s holds tab %q (err %v) within %v of tab, want knowledge", statePath, state.Tab, err, sessionTimeout)
+			t.Fatalf("%s holds %q (err %v) within %v of tab, want the knowledge tab", statePath, content, err, sessionTimeout)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
