@@ -59,7 +59,8 @@ type dividerDrag struct {
 // resets the sidebar's width, or its height in the stacked layout, when the click completes a
 // double-click there, on a tab's label it opens that tab, on a sidebar row it selects that row, expanding or collapsing a
 // tree node when the click lands on its arrow, and in the detail pane it selects a row of the
-// dependency view or anchors the detail selection. On the status bar's layout button it toggles
+// dependency view or anchors the detail selection; in the Board tab's pane it does nothing. On
+// the status bar's layout button, which the Board tab does not draw, it toggles
 // the layout as the layout key does, even while the filter line or the status picker is open,
 // which both stay open. Every press that is not ignored first clears the detail selection. Every
 // other click, and every other click while isMouseIgnored, does nothing.
@@ -369,7 +370,8 @@ func (m model) revealNote(id string) (model, tea.Cmd) {
 // mouseWheel handles a wheel notch: over the sidebar it moves the selection a row, as the up and
 // down keys do, closing an open dependency view first; over the detail pane it moves the
 // dependency view's cursor a row while the view is open, and scrolls the pane detailWheelRows rows
-// otherwise. Anywhere else, and while isMouseIgnored, it does nothing.
+// otherwise; over the Board tab's pane it scrolls that pane detailWheelRows rows. Anywhere else,
+// and while isMouseIgnored, it does nothing.
 func (m model) mouseWheel(msg tea.MouseWheelMsg) (model, tea.Cmd) {
 	if m.isMouseIgnored() {
 		return m, nil
@@ -379,6 +381,8 @@ func (m model) mouseWheel(msg tea.MouseWheelMsg) (model, tea.Cmd) {
 		return m.closeDepsIfOpen().wheelSidebar(msg)
 	case paneDetail:
 		return m.wheelDetail(msg), nil
+	case paneBoard:
+		return m.wheelBoard(msg), nil
 	}
 	return m, nil
 }

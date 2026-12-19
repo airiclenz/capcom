@@ -118,8 +118,18 @@ func TestComplete_UITab_ListsTabNamesInTabBarOrder(t *testing.T) {
 
 	got := runComplete(t, root, "ui", "")
 
-	if want := []string{"issues", "ready", "knowledge", "closed", completeDirective}; !slices.Equal(got, want) {
+	if want := []string{"issues", "ready", "knowledge", "closed", "board", completeDirective}; !slices.Equal(got, want) {
 		t.Errorf("__complete ui \"\" = %q, want %q", got, want)
+	}
+}
+
+func TestComplete_UIBoardTab_OffersNoID(t *testing.T) {
+	root := newCompleteStore(t)
+
+	got := runComplete(t, root, "ui", "board", "")
+
+	if want := []string{completeDirective}; !slices.Equal(got, want) {
+		t.Errorf("__complete ui board \"\" = %q, want %q", got, want)
 	}
 }
 

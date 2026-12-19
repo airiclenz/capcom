@@ -176,7 +176,15 @@ internal/boardlink/session.go — Session.receive, Session.dropIfGone
 - `GOMEMLIMIT=2GiB go test -count=1 ./internal/clidoc/`
 **Commit:** `feat(board): read a board's history without joining or moving a cursor`
 
-## 8. ui: a Board tab, key 5, with its empty state
+## 8. ui: a Board tab, key 5, with its empty state — ✅ DONE (2026-12-19)
+
+NOTES (2026-12-19): the Board tab takes keys deny-by-default in a new boardKey (?, Tab, the tab digits and the scroll keys act; everything else is inert) instead of a closedInertKeys-style list; it covers every key the guard names (enter, a, c, R, L, s, e, /, d, <, >, v, esc, h l and the arrows left/right) plus any other sidebar key
+NOTES (2026-12-19): d is kept off the Board tab in model.update (depViewKey is skipped there) rather than in depview.go, so depview.go stays untouched
+NOTES (2026-12-19): uistate.go needed no change: worktreeSnapshot stores m.tab.String() and the Board tab keeps no selection
+NOTES (2026-12-19): the address is shown as host:port from websrv.ParseAddress (the form `board close` prints); an address that does not parse shows ParseAddress's error, which never names the token
+NOTES (2026-12-19): the join record is read by a tea.Cmd (loadBoard) on every switch to the Board tab and in Init when the UI opens on it; it is not re-read on the poll tick
+NOTES (2026-12-19): consequential edit — internal/uiweb/session_test.go: made necessary by the fifth tab label: at 80 columns the tab bar no longer fits the version label, so the row is no longer 80 wide and TestSession_EveryLineFeedReachesTheBrowserAfterACarriageReturn waited forever; it now resizes to 88x24 (still one pane at a time, label fits). Falls under the item's "update the tests a fifth tab turns red" (a floor)
+NOTES (2026-12-19): user-visible side effect of the fifth tab: below about 86 columns the tab bar drops its version label (by the existing rule that the tabs are never cut for it), visible in layout-80x24.golden
 
 **What:** Recast at the regression check (2026-12-19).
 **Goal:** `capcom ui` has a fifth tab `Board` (stored name `board`) after Closed, reached with `5` and by `tab`; with no join record under `<git-dir>/capcom/board-join.json` it shows `no board: capcom board open, or capcom board join <address>`; with one it shows the board's address without its token and the joined name; the tab is restored from `ui-state.yaml`; key and help lines list it. Reading the record makes no network call.

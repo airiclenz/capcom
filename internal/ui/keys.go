@@ -48,7 +48,7 @@ var closedInertKeys = []string{keyClaim, keyClose, keyStatus, keyLog}
 // tabs a claims the shown issue, s opens the status picker over it, c and R ask for a reason and
 // close or reopen it, and L asks for a line and appends it to its Log; on the Closed tab R does
 // the same and a, s, c and L do nothing; a read-only session refuses each of these writes with a
-// notice (shownWrite). On every tab e opens the selected issue or Note file in the editor, unless
+// notice (shownWrite). The Board tab takes only ?, Tab and the scroll keys (boardKey). On every tab e opens the selected issue or Note file in the editor, unless
 // the session has the editor off (startEdit), and < and > move the divider on screen: in the split
 // layout they narrow and widen the sidebar, in the stacked layout they shorten and lengthen it,
 // and either saves the new position to the state file. On a terminal that fits both the split and
@@ -71,6 +71,9 @@ func (m model) handleKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	}
 	if tab, isTabKey := tabForKey(key); isTabKey {
 		return m.openTab(tab)
+	}
+	if m.tab == TabBoard {
+		return m.boardKey(key)
 	}
 	if m.tab == TabClosed && slices.Contains(closedInertKeys, key) {
 		return m, nil
@@ -164,7 +167,7 @@ func (m model) scrollForKey(key string) model {
 	return m
 }
 
-// tabForKey returns the tab a digit key opens: 1 to 4 name the tabs in tabOrder.
+// tabForKey returns the tab a digit key opens: 1 to 5 name the tabs in tabOrder.
 func tabForKey(key string) (Tab, bool) {
 	for position, tab := range tabOrder {
 		if key == strconv.Itoa(position+1) {

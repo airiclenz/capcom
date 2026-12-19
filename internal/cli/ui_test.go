@@ -41,6 +41,7 @@ func TestUI_MalformedInvocation_ExitsUsage(t *testing.T) {
 		{name: "unknown tab", args: []string{"ui", "bogus"}, message: `unknown tab "bogus"`},
 		{name: "id without tab", args: []string{"ui", "valid-issue"}, message: `unknown tab "valid-issue"`},
 		{name: "too many", args: []string{"ui", "issues", "valid-issue", "extra"}, message: "at most 2"},
+		{name: "board with id", args: []string{"ui", "board", "x"}, message: "the board tab takes no id"},
 	}
 	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
 	for _, testCase := range cases {
@@ -71,6 +72,7 @@ func TestUITarget_ValidArguments_ReportsTabIDAndWhetherATabWasGiven(t *testing.T
 		{name: "knowledge with id", args: []string{"knowledge", "store-layout"}, wantTab: ui.TabKnowledge, wantID: "store-layout", wantIsTabGiven: true},
 		{name: "closed", args: []string{"closed"}, wantTab: ui.TabClosed, wantIsTabGiven: true},
 		{name: "closed with id", args: []string{"closed", "login-timeout-race"}, wantTab: ui.TabClosed, wantID: "login-timeout-race", wantIsTabGiven: true},
+		{name: "board", args: []string{"board"}, wantTab: ui.TabBoard, wantIsTabGiven: true},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {

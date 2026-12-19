@@ -594,10 +594,12 @@ func TestSession_EveryLineFeedReachesTheBrowserAfterACarriageReturn(t *testing.T
 		return hasTabLabels(screen) && strings.Contains(screen, "echo")
 	})
 	session.send(t, "j", false)
-	session.sendSize(t, 80, 24)
-	screen := session.waitScreen(t, "frame 80 columns wide", func(screen string) bool {
+	// 88 columns by 24 rows shows one pane at a time and still fits the tab bar's version label,
+	// which makes the tab bar row as wide as the frame.
+	session.sendSize(t, 88, 24)
+	screen := session.waitScreen(t, "frame 88 columns wide", func(screen string) bool {
 		row, isComplete := lastTabBarRow(screen[len(first):])
-		return isComplete && rowWidth(row) == 80
+		return isComplete && rowWidth(row) == 88
 	})
 
 	if location := bareLineFeed.FindStringIndex(screen); location != nil {

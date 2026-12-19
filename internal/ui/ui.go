@@ -24,10 +24,11 @@ const (
 	TabIssues
 	TabKnowledge
 	TabClosed
+	TabBoard
 )
 
 // tabOrder is the order of the tabs on the tab bar.
-var tabOrder = []Tab{TabIssues, TabReady, TabKnowledge, TabClosed}
+var tabOrder = []Tab{TabIssues, TabReady, TabKnowledge, TabClosed, TabBoard}
 
 // tabNames are the names capcom ui takes on its command line, and tabLabels the tab bar labels,
 // both indexed by Tab.
@@ -37,12 +38,14 @@ var (
 		TabIssues:    "issues",
 		TabKnowledge: "knowledge",
 		TabClosed:    "closed",
+		TabBoard:     "board",
 	}
 	tabLabels = [...]string{
 		TabReady:     "Ready",
 		TabIssues:    "Issues",
 		TabKnowledge: "Knowledge",
 		TabClosed:    "Closed",
+		TabBoard:     "Board",
 	}
 )
 
@@ -51,8 +54,8 @@ func (t Tab) String() string {
 	return tabNames[t]
 }
 
-// ParseTab returns the tab a command-line name names: issues, ready, knowledge or closed. Any
-// other name is an error that lists the valid ones.
+// ParseTab returns the tab a command-line name names: issues, ready, knowledge, closed or board.
+// Any other name is an error that lists the valid ones.
 func ParseTab(name string) (Tab, error) {
 	names := make([]string, 0, len(tabOrder))
 	for _, tab := range tabOrder {

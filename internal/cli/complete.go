@@ -27,7 +27,7 @@ const everyArgument = -1
 const valueSeparator = ","
 
 // uiTabs are the tabs capcom ui takes, in the order of its tab bar.
-var uiTabs = []ui.Tab{ui.TabIssues, ui.TabReady, ui.TabKnowledge, ui.TabClosed}
+var uiTabs = []ui.Tab{ui.TabIssues, ui.TabReady, ui.TabKnowledge, ui.TabClosed, ui.TabBoard}
 
 // isCompletionRequest reports whether args, the program name excluded, ask cobra's hidden
 // __complete or __completeNoDesc command for the shell's candidates.
@@ -158,7 +158,7 @@ func commaSeparated(complete cobra.CompletionFunc) cobra.CompletionFunc {
 }
 
 // completeUITarget completes the arguments of capcom ui: a tab name first, then an id of that tab's
-// kind, a Note's for the Knowledge tab and an Issue's for the others.
+// kind, a Note's for the Knowledge tab and an Issue's for the others but Board, which takes none.
 func completeUITarget(_ *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
 	switch len(args) {
 	case 0:
@@ -171,7 +171,7 @@ func completeUITarget(_ *cobra.Command, args []string, toComplete string) ([]cob
 		return completions, completionDirective
 	case 1:
 		tab, err := ui.ParseTab(args[0])
-		if err != nil {
+		if err != nil || tab == ui.TabBoard {
 			return nil, completionDirective
 		}
 		return withCompletionIndex(func(x *index.Index) ([]cobra.Completion, error) {

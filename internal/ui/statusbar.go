@@ -157,9 +157,10 @@ func (m model) statusBar() string {
 
 // layoutButton returns the status bar's layout button, unstyled: the divider of the layout a
 // toggle brings, on a terminal that fits both layouts while help is closed and no prompt or text
-// prompt is open, and "" anywhere else.
+// prompt is open, and "" anywhere else, the Board tab included, whose one pane has no layout.
 func (m model) layoutButton() string {
-	if !m.canChooseLayout() || m.isHelpOpen || m.prompt.isOpen || m.textPrompt.isOpen {
+	isHidden := m.isHelpOpen || m.prompt.isOpen || m.textPrompt.isOpen || m.tab == TabBoard
+	if !m.canChooseLayout() || isHidden {
 		return ""
 	}
 	if m.isStacked() {

@@ -25,11 +25,15 @@ const traceVariable = ui.TraceVariable
 
 // The help text of capcom ui.
 const (
-	uiLong = "Open the terminal UI over this store: the Ready, Issues, Knowledge and Closed tabs.\n\n" +
+	uiLong = "Open the terminal UI over this store: the Ready, Issues, Knowledge, Closed and Board " +
+		"tabs.\n\n" +
+		"The Board tab shows the board this worktree joined or hosts, from " +
+		"<git-dir>/capcom/board-join.json: its address without the token and the name it joined " +
+		"under, or how to open or join one when there is none.\n\n" +
 		"With no argument it reopens on the tab and the selection of each tab it last had in this " +
 		"worktree, kept in <git-dir>/capcom/ui-state.yaml, and on the Ready tab the first time.\n\n" +
 		"A tab name opens that tab, and an id after it selects that Issue or Note there; the " +
-		"arguments win over what was kept.\n\n" +
+		"arguments win over what was kept. The board tab takes no id.\n\n" +
 		"It needs a terminal: when stdin or stdout is not one, it fails.\n\n" +
 		"With " + traceVariable + " set to a path, it appends to that file one line per " +
 		"detail-pane read event (requested, applied, stale, rendered, slow-read notice), per wait " +
@@ -56,6 +60,7 @@ const (
 		"  capcom ui issues login-timeout-race # the Issues tab with that Issue selected\n" +
 		"  capcom ui knowledge store-layout    # the Knowledge tab with that Note selected\n" +
 		"  capcom ui closed login-timeout-race # the Closed tab with that closed Issue selected\n" +
+		"  capcom ui board                     # the Board tab\n" +
 		"  capcom ui --web                     # serve it to a browser, read-only\n" +
 		"  capcom ui --web issues --allow-writes # every browser session on the Issues tab, writes allowed"
 )
@@ -66,7 +71,7 @@ const (
 func (a *app) newUICommand() *cobra.Command {
 	var web webFlags
 	cmd := &cobra.Command{
-		Use:     "ui [issues|ready|knowledge|closed] [id]",
+		Use:     "ui [issues|ready|knowledge|closed|board] [id]",
 		Short:   "Open the terminal UI",
 		Long:    uiLong,
 		Example: uiExample,
@@ -120,7 +125,7 @@ func (a *app) newUICommand() *cobra.Command {
 
 // uiTarget reads the tab and the id to select from capcom ui's arguments, and whether a tab was
 // given: none yields Ready with no tab given, so the tab capcom ui stored for this worktree may
-// apply, and an id is taken only after a tab name.
+// apply, and an id is taken only after a tab name other than board, whose tab selects nothing.
 // Anything else is a usage error.
 func uiTarget(args []string) (ui.Tab, string, bool, error) {
 	if len(args) > uiMaxArgs {
@@ -135,6 +140,9 @@ func uiTarget(args []string) (ui.Tab, string, bool, error) {
 	}
 	var id string
 	if len(args) == uiMaxArgs {
+		if tab == ui.TabBoard {
+			return ui.TabReady, "", false, output.UsageErrorf("the board tab takes no id, received %q", args[1])
+		}
 		id = args[1]
 	}
 	return tab, id, true, nil

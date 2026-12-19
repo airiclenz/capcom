@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/airiclenz/capcom/internal/boardlink"
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/store"
 	"github.com/airiclenz/capcom/internal/ui/markdown"
@@ -174,14 +175,18 @@ type model struct {
 	sel detailSel
 
 	// ready is the Ready tab's queue and selection, issues the Issues tab's tree, knowledge the
-	// Knowledge tab's tree, closed the Closed tab's list and selection, issue the issue or Note the
-	// detail pane shows, and deps the dependency view that covers it while d has it open.
-	ready     readyTab
-	issues    issuesTab
-	knowledge knowledgeTab
-	closed    closedTab
-	issue     issueDetail
-	deps      depView
+	// Knowledge tab's tree, closed the Closed tab's list and selection, board the Board tab's join
+	// record and scroll, issue the issue or Note the detail pane shows, and deps the dependency
+	// view that covers it while d has it open. boardRecordPath is this worktree's join record,
+	// board-join.json in the index's directory.
+	ready           readyTab
+	issues          issuesTab
+	knowledge       knowledgeTab
+	closed          closedTab
+	board           boardTab
+	boardRecordPath string
+	issue           issueDetail
+	deps            depView
 	// detailSeq is the sequence number of the last detail read asked for, and detailPending the
 	// one read the detail pane waits on, at most one: only its answer applies.
 	detailSeq     int
@@ -254,6 +259,7 @@ func newModel(options Options) model {
 		stateNotice:         stateNotice,
 		worktreeStateNotice: worktreeStateNotice,
 		worktree:            worktreeTracking{saver: worktreeSaver},
+		boardRecordPath:     boardlink.JoinRecordPath(index.Dir(options.Store)),
 		isNoColor:           options.NoColor,
 		lockText:            lockReadingText,
 		tick:                scheduleTick,
@@ -450,7 +456,8 @@ func (m model) applyStateSaved(msg stateSavedMsg) model {
 
 // Init reads this worktree's Tree lock for the status bar, the Ready queue, the issues of the
 // Issues tree, the Notes of the Knowledge tree and the closed issues, and schedules the first poll of the index; each
-// tab selects the id initialIDFor returns for it. Under theme auto, with colours on, it
+// tab selects the id initialIDFor returns for it. Opened on the Board tab, it also reads the join
+// record. Under theme auto, with colours on, it
 // also asks the terminal for its background colour, which picks the preset once it answers.
 func (m model) Init() tea.Cmd {
 	cmds := []tea.Cmd{
@@ -460,6 +467,9 @@ func (m model) Init() tea.Cmd {
 		loadKnowledge(m.session, m.initialRead(TabKnowledge)),
 		loadClosed(m.session, m.initialRead(TabClosed)),
 		m.tick(),
+	}
+	if m.tab == TabBoard {
+		cmds = append(cmds, loadBoard(m.boardRecordPath))
 	}
 	if m.userConfig.UI.Theme == userconfig.ThemeAuto && !m.isNoColor {
 		cmds = append(cmds, tea.RequestBackgroundColor)
@@ -492,7 +502,7 @@ func (m model) initialRead(tab Tab) tabRead {
 // painter's width measure and the terminal's background colour, polls the index on a tick, and
 // handles the keys: an open confirmation prompt takes
 // every key, then an open text prompt, then an open status picker, then the open filter line,
-// ahead of the dependency view's, then the model's own; every key first clears the detail
+// ahead of the dependency view's, which the Board tab has none of, then the model's own; every key first clears the detail
 // selection. While the dependency view is open it keeps the detail
 // pane over whatever else repaints it. Clicks and wheel notches go to the mouse handlers, which
 // ignore them while a prompt, the status picker, the filter line or the help screen is open, and
@@ -526,6 +536,8 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		return m.applyKnowledge(msg)
 	case closedMsg:
 		return m.applyClosed(msg)
+	case boardMsg:
+		m = m.applyBoard(msg)
 	case detailMsg:
 		m = m.applyDetail(msg).paintDeps()
 	case detailWatchMsg:
@@ -585,6 +597,10 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		if m.isFilterOpen {
 			return m.filterLineKey(msg)
 		}
+		if m.tab == TabBoard {
+			// The Board tab shows no issue, so d opens no dependency view there.
+			return m.handleKey(msg)
+		}
 		next, cmd, isTaken := m.depViewKey(msg)
 		if isTaken {
 			return next, cmd
@@ -626,15 +642,18 @@ func (m model) showSelection() (model, tea.Cmd) {
 		return m.showKnowledgeSelection()
 	case TabClosed:
 		return m.showClosedSelection()
+	case TabBoard:
+		return m.showBoard()
 	}
 	return m, nil
 }
 
 // relayout repaints the panes at the layout's widths, after the terminal or the sidebar changed
-// size: the filter line, the sidebar's rows and the detail pane's, kept within its lines.
+// size: the filter line, the sidebar's rows and the detail pane's, kept within its lines, and the
+// Board tab's pane, kept within its lines too.
 func (m model) relayout() model {
 	m.filterLine.setWidth(m.sidebarPaneWidth())
-	return m.paintSidebar().renderDetail().scrollDetail(0).paintDeps()
+	return m.paintSidebar().renderDetail().scrollDetail(0).paintDeps().scrollBoard(0)
 }
 
 // paintSidebar fills the sidebar with the open tab's rows.

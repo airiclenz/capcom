@@ -163,10 +163,10 @@ func TestClosedTab_Keys_OpenIt(t *testing.T) {
 func TestClosedTab_TabKeyOnClosed_WrapsToIssues(t *testing.T) {
 	m := newClosedModel(t, newTestStore(t, closedFiles()), "")
 
-	m = press(t, m, specialKey(tea.KeyTab))
+	m = pressKeys(t, m, specialKey(tea.KeyTab), specialKey(tea.KeyTab))
 
 	if m.tab != TabIssues {
-		t.Errorf("tab after tab on closed = %v, want issues", m.tab)
+		t.Errorf("tab after tab, tab on closed = %v, want issues, past board", m.tab)
 	}
 }
 

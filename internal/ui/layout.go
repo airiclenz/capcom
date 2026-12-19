@@ -285,7 +285,8 @@ func (m model) ratioOf(columns int) float64 {
 	return float64(columns) / float64(m.width)
 }
 
-// body draws the bodyHeight rows under the tab bar's rule: the help screen when it is open, the two
+// body draws the bodyHeight rows under the tab bar's rule: the help screen when it is open, the
+// Board tab's one pane across the screen on that tab, the two
 // panes side by side in the split layout, the sidebar above the detail pane in the stacked one,
 // and in the one-pane layout of a narrow, short terminal the sidebar or, once Enter opened it or
 // while the status picker is open, the detail pane. Each pane ends in its scrollbar.
@@ -294,6 +295,8 @@ func (m model) body() []string {
 	switch {
 	case m.isHelpOpen:
 		return paneRows(m.helpRows(), 0, height, m.width)
+	case m.tab == TabBoard:
+		return m.boardBody(height)
 	case m.isSinglePane() && (m.isDetailOpen || m.picker.isOpen):
 		lines, offset := m.detailRows()
 		m.traceDrawn(lines, offset, height)
@@ -421,10 +424,10 @@ func paneRows(lines []string, offset, height, width int) []string {
 
 // rule draws a line across the screen in the border style: above the panes with topRuleJoint or
 // under them with ruleJoint as joint, the joint meeting the separator between the panes in the
-// split layout, drawn in the divider's style while it is dragged. Outside it the line has no
-// joint.
+// split layout, drawn in the divider's style while it is dragged. Outside it, and on the Board
+// tab, whose one pane has no separator, the line has no joint.
 func (m model) rule(joint string) string {
-	if !m.isSplit() {
+	if !m.isSplit() || m.tab == TabBoard {
 		return m.theme.border.Render(strings.Repeat(ruleGlyph, m.width))
 	}
 	jointColumn := m.dividerColumn()
@@ -586,12 +589,14 @@ func (m model) tabAt(col int) (Tab, bool) {
 type screenPane int
 
 // The parts of the screen the mouse acts on; every other cell, such as the separator between the
-// panes and its margins, the rules and the status bar, is paneNone.
+// panes and its margins, the rules and the status bar, is paneNone. paneBoard is the Board tab's
+// one pane.
 const (
 	paneNone screenPane = iota
 	paneTabBar
 	paneSidebar
 	paneDetail
+	paneBoard
 )
 
 // panePoint is a screen cell located in the pane that draws it: the pane, and the cell's column
@@ -606,7 +611,8 @@ type panePoint struct {
 // the top row, no pane on the rule under it, then in the split layout the sidebar left of the
 // separator's margin and the detail pane right of it, in the stacked one the sidebar above the
 // divider and the detail pane below it, and in the one-pane layout of a narrow, short terminal
-// whichever of the two fills the screen. With the help screen open no pane is on screen.
+// whichever of the two fills the screen; on the Board tab its one pane fills the body. With the
+// help screen open no pane is on screen.
 func (m model) pointAt(x, y int) panePoint {
 	if x < 0 || y < 0 || x >= m.width {
 		return panePoint{}
@@ -618,6 +624,8 @@ func (m model) pointAt(x, y int) panePoint {
 	switch {
 	case row < 0 || row >= m.bodyHeight() || m.isHelpOpen:
 		return panePoint{}
+	case m.tab == TabBoard:
+		return panePoint{pane: paneBoard, col: x, row: row}
 	case m.isSinglePane() && (m.isDetailOpen || m.picker.isOpen):
 		return panePoint{pane: paneDetail, col: x, row: row}
 	case m.isSinglePane():
@@ -648,8 +656,12 @@ func (m model) stackedPointAt(x, row int) panePoint {
 
 // isOnDivider reports the screen cell at column x and row y on the divider's hit area: in the
 // split layout the separator between the panes or the margin either side of it, on a row of the
-// panes; in the stacked layout the rule between the panes, across the screen.
+// panes; in the stacked layout the rule between the panes, across the screen. The Board tab's one
+// pane has no divider, so nothing there is on it.
 func (m model) isOnDivider(x, y int) bool {
+	if m.tab == TabBoard {
+		return false
+	}
 	if m.isStacked() {
 		row := y - m.stackedDividerRow()
 		return x >= 0 && x < m.width && row >= 0 && row < stackDividerRows

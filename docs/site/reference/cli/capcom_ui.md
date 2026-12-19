@@ -11,11 +11,13 @@ Open the terminal UI
 
 ### Synopsis
 
-Open the terminal UI over this store: the Ready, Issues, Knowledge and Closed tabs.
+Open the terminal UI over this store: the Ready, Issues, Knowledge, Closed and Board tabs.
+
+The Board tab shows the board this worktree joined or hosts, from <git-dir>/capcom/board-join.json: its address without the token and the name it joined under, or how to open or join one when there is none.
 
 With no argument it reopens on the tab and the selection of each tab it last had in this worktree, kept in <git-dir>/capcom/ui-state.yaml, and on the Ready tab the first time.
 
-A tab name opens that tab, and an id after it selects that Issue or Note there; the arguments win over what was kept.
+A tab name opens that tab, and an id after it selects that Issue or Note there; the arguments win over what was kept. The board tab takes no id.
 
 It needs a terminal: when stdin or stdout is not one, it fails.
 
@@ -34,7 +36,7 @@ It stops after --idle (30m by default, at least 1m) with no browser connected or
 --json applies only with --web: it prints one envelope once the server is up, kind ui-web, its data the url, port, pid and reused, true when the server was already running.
 
 ```
-capcom ui [issues|ready|knowledge|closed] [id] [flags]
+capcom ui [issues|ready|knowledge|closed|board] [id] [flags]
 ```
 
 ### Examples
@@ -45,6 +47,7 @@ capcom ui [issues|ready|knowledge|closed] [id] [flags]
   capcom ui issues login-timeout-race # the Issues tab with that Issue selected
   capcom ui knowledge store-layout    # the Knowledge tab with that Note selected
   capcom ui closed login-timeout-race # the Closed tab with that closed Issue selected
+  capcom ui board                     # the Board tab
   capcom ui --web                     # serve it to a browser, read-only
   capcom ui --web issues --allow-writes # every browser session on the Issues tab, writes allowed
 ```

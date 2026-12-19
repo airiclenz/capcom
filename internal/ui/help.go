@@ -12,7 +12,7 @@ var helpLines = []string{
 	"",
 	"  move     ↑↓←→  j k h l",
 	"  expand   → / l    collapse ← / h",
-	"  tabs     Tab  1 Issues  2 Ready  3 Knowledge  4 Closed",
+	"  tabs     Tab  1 Issues  2 Ready  3 Knowledge  4 Closed  5 Board",
 	"  open     Enter    back     Esc",
 	"  scroll   PgUp PgDn  ctrl+u ctrl+d",
 	"  resize   < >      drag the divider, double-click resets",
