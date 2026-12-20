@@ -53,7 +53,7 @@ most until the next board command.
 (10 minutes by default, at most the board's quiet timeout). It prints the messages, as `read`
 does. Every message carries a sequence number; `read` and `wait` send the last one the participant
 received, kept in its join record, and the board advances that participant's read position only
-to it, so a reply lost on the way is delivered again and none is lost. On a timeout it prints `no new messages` and exits 0; a closed or unreachable
+to it, so a reply lost on the way is delivered again and none is lost. On a timeout it prints a notice that says to run it again and exits 0; a closed or unreachable
 board exits non-zero and removes the join record.
 
 **Limits.** Quiet timeout `--idle`, 2 hours by default and at least `1m`, reset by any post, read or

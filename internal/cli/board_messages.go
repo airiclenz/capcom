@@ -52,10 +52,13 @@ const (
 	minimumRowColumns = wideColumns
 )
 
-// The Notices of the participant commands: nothing unread, unread messages a reply left out, and
-// a leave with no join record.
+// The Notices of the participant commands: nothing unread, for read and for a wait that timed out,
+// what a wait says after its messages, unread messages a reply left out, and a leave with no join
+// record.
 const (
 	boardNoMessagesNotice = "no new messages"
+	boardWaitAgainNotice  = "no new messages yet, the board is still open: run capcom board wait again to keep listening"
+	boardWaitOnNotice     = "run capcom board wait again to keep listening"
 	boardMoreNotice       = "%d more unread: run capcom board read again"
 	boardNotJoinedNotice  = "no joined board"
 )
@@ -105,7 +108,7 @@ const (
 	boardWaitLong = "Wait for a message on the joined board, then print the unread messages as read does. " +
 		"With messages already unread it returns at once.\n\n" +
 		"--timeout bounds the wait, 10m by default and above 0; the board shortens it to its own idle " +
-		"time. When it passes, wait prints the notice no new messages and exits 0.\n\n" +
+		"time. When it passes, wait says so and exits 0. Either way it ends with a notice that says to run it again.\n\n" +
 		"A message reaches this session only while it waits or reads. To miss none, run wait, act on " +
 		"what it prints and run it again each time it ends, until it fails because the board is gone. " +
 		"Run it in the background if the end of a background command wakes you. Otherwise run it in " +
@@ -222,7 +225,7 @@ func (a *app) newBoardReadCommand() *cobra.Command {
 			if err != nil {
 				return participantFailure(err)
 			}
-			return a.emit(cmd, messagesResult(reply, a.terminalColumns()))
+			return a.emit(cmd, messagesResult(reply, a.terminalColumns(), boardNoMessagesNotice, ""))
 		}),
 	}
 	cmd.Flags().StringVar(&name, flagAs, "", "read as this name (default the joined name)")
@@ -246,7 +249,7 @@ func (a *app) newBoardWaitCommand() *cobra.Command {
 			if err != nil {
 				return participantFailure(err)
 			}
-			return a.emit(cmd, messagesResult(reply, a.terminalColumns()))
+			return a.emit(cmd, messagesResult(reply, a.terminalColumns(), boardWaitAgainNotice, boardWaitOnNotice))
 		}),
 	}
 	cmd.Flags().DurationVar(&flags.timeout, flagTimeout, defaultBoardWait, "give up after this long; above 0")
@@ -360,9 +363,10 @@ func liveBoardDefaultName(path string) string {
 }
 
 // messagesResult is the result of read and wait: every message rendered by renderBoardMessage,
-// the Notice boardNoMessagesNotice when there is none, and boardMoreNotice when the reply left
-// unread messages out. columns is the terminal's width, or 0 when stdout is no terminal.
-func messagesResult(reply boardlink.MessagesReply, columns int) output.Result {
+// with boardMoreNotice as the Notice when the reply left unread messages out, emptyNotice when there
+// is no message and readNotice, which may be empty, when the reply holds them all. columns is the
+// terminal's width, or 0 when stdout is no terminal.
+func messagesResult(reply boardlink.MessagesReply, columns int, emptyNotice, readNotice string) output.Result {
 	data := boardMessagesData{Messages: make([]boardMessageData, 0, len(reply.Messages)), Unread: reply.Unread}
 	var text strings.Builder
 	for _, message := range reply.Messages {
@@ -374,9 +378,11 @@ func messagesResult(reply boardlink.MessagesReply, columns int) output.Result {
 	result := output.Result{Kind: kindBoard, Data: data, Text: text.String()}
 	switch {
 	case len(reply.Messages) == 0:
-		result.Notice = boardNoMessagesNotice
+		result.Notice = emptyNotice
 	case reply.Unread > 0:
 		result.Notice = fmt.Sprintf(boardMoreNotice, reply.Unread)
+	default:
+		result.Notice = readNotice
 	}
 	return result
 }

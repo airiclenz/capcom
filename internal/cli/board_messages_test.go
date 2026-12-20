@@ -55,6 +55,9 @@ func decodeBoardEnvelope(t *testing.T, stdout string) boardEnvelope {
 	return envelope
 }
 
+// waitAgainNotice is what capcom board wait prints on stderr when its timeout passes.
+const waitAgainNotice = "no new messages yet, the board is still open: run capcom board wait again to keep listening\n"
+
 // assertNoNewMessages fails t unless capcom board read in root prints nothing on stdout and the
 // notice no new messages on stderr, exit 0.
 func assertNoNewMessages(t *testing.T, root string, args ...string) {
@@ -150,7 +153,7 @@ func TestBoardRead_PostFromOneRepo_IsReadInTheOtherWithTheHeader(t *testing.T) {
 	assertNoNewMessages(t, alpha, "read")
 }
 
-func TestBoardWait_ReturnsAPostedMessageAndTimesOutQuietly(t *testing.T) {
+func TestBoardWait_MessageOrTimeout_SaysToWaitAgain(t *testing.T) {
 	address, alpha, _ := joinedRepos(t)
 	posted := make(chan error, 1)
 	go func() {
@@ -167,7 +170,15 @@ func TestBoardWait_ReturnsAPostedMessageAndTimesOutQuietly(t *testing.T) {
 	if exitCode != ExitOK || !strings.HasSuffix(stdout, ")\n  | ping\n") || !strings.HasPrefix(stdout, "#1 from beta at ") {
 		t.Errorf("wait: exit %d, stdout %q, want the message from beta\nstderr: %s", exitCode, stdout, stderr)
 	}
-	assertNoNewMessages(t, alpha, "wait", "--timeout", "50ms")
+	if want := "run capcom board wait again to keep listening\n"; stderr != want {
+		t.Errorf("wait with a message: stderr = %q, want %q", stderr, want)
+	}
+
+	stdout, stderr, exitCode = runCLI(t, alpha, "board", "wait", "--timeout", "50ms")
+
+	if exitCode != ExitOK || stdout != "" || stderr != waitAgainNotice {
+		t.Errorf("wait that times out: exit %d, stdout %q, stderr %q, want 0, nothing and %q", exitCode, stdout, stderr, waitAgainNotice)
+	}
 }
 
 func TestBoardWait_TimeoutNotAboveZero_ExitsUsage(t *testing.T) {
@@ -284,7 +295,7 @@ func TestMessagesResult_OnATerminal_NoTextStartsAtColumnZero(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			reply := boardlink.MessagesReply{Messages: []boardlink.Message{{Seq: 1, From: "mallory", Text: text}}}
 
-			printed := termsafe.Escape(messagesResult(reply, columns).Text)
+			printed := termsafe.Escape(messagesResult(reply, columns, "", "").Text)
 
 			rows := strings.Split(strings.TrimSuffix(printed, "\n"), "\n")
 			if headerPattern.FindStringSubmatch(rows[0]) == nil {

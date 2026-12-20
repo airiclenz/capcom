@@ -175,7 +175,7 @@ func boardInstanceAt(address string) websrv.Instance {
 }
 
 // keepWaitingLine is the last line of capcom board open and join.
-const keepWaitingLine = "next: run capcom board wait, and again each time it ends, to hear messages: in the background if its end wakes you, else with --timeout 110s\n"
+const keepWaitingLine = "next, for the agent that ran this: run capcom board wait now, and again each time it ends, until the board closes or the user stops you: in the background if its end wakes you, else with --timeout 110s\n"
 
 // anyHostWarning is the warning capcom board open gives for a board that listens on every address.
 const anyHostWarning = "the board listens on every address; use this machine's name or address as the host " +
