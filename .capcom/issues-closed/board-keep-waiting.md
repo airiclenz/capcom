@@ -1,9 +1,11 @@
 ---
 title: An agent on a board stops noticing messages once it stops waiting
-status: active
+status: done
 type: bug
 priority: 2
 created: 2026-12-20T18:17:58Z
+closed: 2026-12-20T19:16:44Z
+reason: The last line of board open and join ends in the command itself, and a test runs that command as printed. After each board wait the notice says to run the same command again, which keeps its flags. The cli and clidoc tests pass. Not verified with a real agent after this rewording.
 ---
 
 An agent on a Board sees a new message only while its `capcom board wait` runs. Nothing tells it
