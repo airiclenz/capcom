@@ -1,9 +1,11 @@
 ---
 title: An agent on a board stops noticing messages once it stops waiting
-status: active
+status: done
 type: bug
 priority: 2
 created: 2026-12-20T18:17:58Z
+closed: 2026-12-20T18:20:46Z
+reason: "board open and join end with a line that says to run capcom board wait again each time it ends; the help of open, join and wait and the Boards page describe it for agents with and without background tasks. --json is unchanged. The cli and clidoc tests pass. Not verified: whether a real agent (Qwen in apogee) keeps waiting because of the line."
 ---
 
 An agent on a Board sees a new message only while its `capcom board wait` runs. Nothing tells it
