@@ -405,8 +405,9 @@ func TestBoardOpen_RealServe_CancelledCtxExitsStoppedAndRemovesTheRecord(t *test
 	assertNoJoinRecord(t, root)
 }
 
-// startTestBoard serves a board with the real websrv.Serve on 127.0.0.1:0 in a goroutine, stopped
-// in cleanup, and returns its record and a channel that receives Serve's exit.
+// startTestBoard serves a board with the real websrv.Serve on 127.0.0.1:0 in a goroutine and returns
+// its record and a channel that receives Serve's exit. Cleanup stops the board and waits for Serve to
+// return: Serve still reads its record then, which fails on Windows while the temp dir is removed.
 func startTestBoard(t *testing.T) (websrv.Instance, <-chan websrv.Exit) {
 	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
@@ -419,14 +420,23 @@ func startTestBoard(t *testing.T) (websrv.Instance, <-chan websrv.Exit) {
 		Routes:     boardlink.Routes(board.New(board.DefaultLimits, board.SystemClock), time.Minute, stop),
 		Announce:   func(instance websrv.Instance) { announced <- instance },
 	}
+	served := make(chan struct{})
 	go func() {
+		defer close(served)
 		exit, err := websrv.Serve(ctx, config)
 		if err != nil {
 			t.Errorf("Serve: %v", err)
 		}
 		exits <- exit
 	}()
-	t.Cleanup(stop)
+	t.Cleanup(func() {
+		stop()
+		select {
+		case <-served:
+		case <-time.After(10 * time.Second):
+			t.Error("the test board did not stop within 10s")
+		}
+	})
 	select {
 	case instance := <-announced:
 		return instance, exits
