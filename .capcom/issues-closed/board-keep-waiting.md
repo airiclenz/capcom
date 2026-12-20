@@ -1,9 +1,11 @@
 ---
 title: An agent on a board stops noticing messages once it stops waiting
-status: active
+status: done
 type: bug
 priority: 2
 created: 2026-12-20T18:17:58Z
+closed: 2026-12-20T18:40:12Z
+reason: "The last line of board open and join now addresses the agent that ran it, and every board wait, timed out or not, ends with a notice that says to run it again. --json is unchanged. The cli and clidoc tests pass. Not verified: whether Qwen in apogee keeps waiting because of it; that needs a retest on the Mac."
 ---
 
 An agent on a Board sees a new message only while its `capcom board wait` runs. Nothing tells it
