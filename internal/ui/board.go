@@ -3,14 +3,18 @@ package ui
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/airiclenz/capcom/internal/boardlink"
 	"github.com/airiclenz/capcom/internal/termsafe"
+	"github.com/airiclenz/capcom/internal/ui/markdown"
 	"github.com/airiclenz/capcom/internal/websrv"
 )
 
@@ -23,14 +27,27 @@ const (
 	boardErrorPrefix  = "board record: "
 )
 
-// The texts of the board's messages: the lead of each line of a message's text, the layout of
-// the time its header names, the line of a board that is gone and the lead of a read that failed.
+// The texts of the board's messages: the lead of each row of a message's text, what a TAB in it
+// shows as, the layout of the time its header names, the line of a board that is gone and the lead of a read that failed.
 const (
 	boardTextPrefix       = "  | "
+	boardTabSpaces        = "    "
 	boardTimeLayout       = "15:04"
 	boardClosedText       = "board closed"
 	boardFetchErrorPrefix = "board: "
 )
+
+// boardMinTextWidth is the fewest columns a message's text wraps to, what a terminal 20 columns
+// wide leaves it. A narrower pane cuts the rows instead, so a size not known yet never wraps a
+// full board to a row per character.
+const boardMinTextWidth = 14
+
+// boardLeadLines counts the Board tab's lines above the first message: the address, the name and
+// a blank line.
+const boardLeadLines = 3
+
+// nonBreakingSpace is the space a row of a message never breaks at.
+const nonBreakingSpace = '\u00a0'
 
 // keyPost opens the prompt for a post to the board on the Board tab.
 const keyPost = "p"
@@ -80,7 +97,8 @@ func (clientSource) Post(ctx context.Context, address, name, text string) (board
 // boardTab is the Board tab's state: the last read of this worktree's join record and the first
 // row of the pane on screen. isRead reports that a read has applied; isFound that it found a
 // record, and err that it failed. address is the board the messages came from, messages the
-// board's messages shown, oldest first, and after the sequence number of the last of them.
+// board's messages shown, oldest first, rows those messages as the pane draws them, kept by
+// rewrapBoard, and after the sequence number of the last of them.
 // isFetching reports a read of the history in flight, at most one; isGone that the board is gone,
 // which stops the reads until the join record is read again; fetchErr is the error of the last
 // read, nil once one succeeds.
@@ -92,10 +110,24 @@ type boardTab struct {
 	offset     int
 	address    string
 	messages   []boardlink.Message
+	rows       boardRows
 	after      uint64
 	isFetching bool
 	isGone     bool
 	fetchErr   error
+}
+
+// boardRows is the board's messages wrapped to rows, kept between frames because a board holds up
+// to 1000 messages of 64 KiB. texts holds the rows and lines, for each row, the number of the
+// message line it shows, counting every header and every line of text from 0: that number is the
+// same at every width. wrapped counts the messages the rows hold; limit and measure are the columns
+// and the width measure their text is wrapped in.
+type boardRows struct {
+	texts   []string
+	lines   []int
+	wrapped int
+	limit   int
+	measure markdown.Measure
 }
 
 // boardMsg carries a read of the join record: the record, whether one was found, and the read's
@@ -201,6 +233,7 @@ func (m model) applyBoard(msg boardMsg) (model, tea.Cmd) {
 	if address := m.boardAddress(); address != m.board.address {
 		m.board.address = address
 		m.board.messages = nil
+		m.board.rows = boardRows{}
 		m.board.after = 0
 	}
 	m.board.isGone = false
@@ -236,7 +269,7 @@ func (m model) applyBoardHistory(msg boardHistoryMsg) (model, tea.Cmd) {
 	if msg.address != m.board.address {
 		return m.fetchBoard()
 	}
-	isAtBottom := m.board.offset >= m.lastBoardOffset()
+	isAtBottom := m.isBoardAtBottom()
 	isFirstBatch := len(m.board.messages) == 0
 	switch {
 	case errors.Is(msg.err, boardlink.ErrGone):
@@ -253,7 +286,7 @@ func (m model) applyBoardHistory(msg boardHistoryMsg) (model, tea.Cmd) {
 			m.board.after = message.Seq
 		}
 	}
-	m = m.followBoard(isAtBottom || (isFirstBatch && len(m.board.messages) > 0))
+	m = m.rewrapBoard(isAtBottom || (isFirstBatch && len(m.board.messages) > 0))
 	if msg.reply.Unread > 0 {
 		return m.fetchBoard()
 	}
@@ -270,6 +303,162 @@ func (m model) followBoard(isFollowing bool) model {
 	return m.scrollBoard(0)
 }
 
+// isBoardAtBottom reports whether the Board tab's pane shows its last line.
+func (m model) isBoardAtBottom() bool {
+	return m.board.offset >= m.lastBoardOffset()
+}
+
+// rewrapBoard brings the messages' rows up to the messages, the pane's width and the painter's
+// measure, and must run after each change of one of them. With isFollowing set the pane then shows
+// its last line; otherwise the message line on its top row stays there, as far as the pane's last
+// line allows. A caller that follows a pane at its bottom reads isBoardAtBottom before the change.
+func (m model) rewrapBoard(isFollowing bool) model {
+	shown := m.board.rows
+	limit := max(m.boardWidth()-len(boardTextPrefix), boardMinTextWidth)
+	m.board.rows = shown.wrap(m.board.messages, limit, m.markdownTheme.Measure)
+	if !isFollowing && !m.board.rows.isWrappedAs(shown) {
+		top := m.board.offset - boardLeadLines
+		switch {
+		case top >= len(shown.lines):
+			// The top row is below the messages, so it keeps its distance to their last row.
+			m.board.offset += len(m.board.rows.texts) - len(shown.texts)
+		case top >= 0:
+			m.board.offset = boardLeadLines + m.board.rows.firstRowOf(shown.lines[top])
+		}
+	}
+	return m.followBoard(isFollowing)
+}
+
+// isWrappedAs reports whether r and other are wrapped to the same columns in the same measure.
+func (r boardRows) isWrappedAs(other boardRows) bool {
+	return r.limit == other.limit && r.measure == other.measure
+}
+
+// wrap returns the rows of messages, their text wrapped to limit columns of measure behind
+// boardTextPrefix. It keeps the rows r holds and adds those of the messages after them, unless
+// limit or measure changed, when it wraps every message anew. messages must begin with the ones r
+// was built from.
+func (r boardRows) wrap(messages []boardlink.Message, limit int, measure markdown.Measure) boardRows {
+	if wanted := (boardRows{limit: limit, measure: measure}); !r.isWrappedAs(wanted) {
+		r = wanted
+	}
+	for _, message := range messages[r.wrapped:] {
+		r = r.withMessage(message)
+	}
+	r.wrapped = len(messages)
+	return r
+}
+
+// withMessage adds a message's rows: the header `#<seq> <from> <hh:mm>` in local time, always one
+// row, then each line of its text wrapped behind boardTextPrefix, with the sender and the text
+// escaped and a TAB in the text shown as boardTabSpaces.
+func (r boardRows) withMessage(message boardlink.Message) boardRows {
+	r = r.withLine("#" + strconv.FormatUint(message.Seq, 10) + " " + termsafe.Escape(message.From) + " " +
+		message.At.Local().Format(boardTimeLayout))
+	for _, line := range strings.Split(message.Text, "\n") {
+		line = strings.ReplaceAll(termsafe.Escape(line), "\t", boardTabSpaces)
+		rows := wrapWords(r.measure, line, r.limit)
+		for i := range rows {
+			rows[i] = boardTextPrefix + rows[i]
+		}
+		r = r.withLine(rows...)
+	}
+	return r
+}
+
+// withLine adds rows as the rows of the next message line.
+func (r boardRows) withLine(rows ...string) boardRows {
+	line := 0
+	if len(r.lines) > 0 {
+		line = r.lines[len(r.lines)-1] + 1
+	}
+	for _, row := range rows {
+		r.texts = append(r.texts, row)
+		r.lines = append(r.lines, line)
+	}
+	return r
+}
+
+// firstRowOf returns the first row of the message line numbered line.
+func (r boardRows) firstRowOf(line int) int {
+	row, _ := slices.BinarySearch(r.lines, line)
+	return row
+}
+
+// wrapWords returns line as rows of at most limit columns of measure, at least one row. It breaks
+// at white space, which it drops there, and breaks a word only when the word alone is wider than
+// limit. It does not use Measure.Wrap, which also breaks at every hyphen, so a flag such as --json
+// would part from its dashes, and which, like Measure.Hardwrap, can return a row wider than limit.
+func wrapWords(measure markdown.Measure, line string, limit int) []string {
+	if measure.Width(line) <= limit {
+		return []string{line}
+	}
+	var rows []string
+	row, rowWidth := "", 0
+	for rest := line; rest != ""; {
+		gap, gapWidth := cutRun(measure, rest, true)
+		word, wordWidth := cutRun(measure, rest[len(gap):], false)
+		rest = rest[len(gap)+len(word):]
+		if word == "" {
+			break
+		}
+		if rowWidth+gapWidth+wordWidth <= limit {
+			row += gap + word
+			rowWidth += gapWidth + wordWidth
+			continue
+		}
+		if row != "" {
+			rows = append(rows, row)
+		}
+		pieces := breakWord(measure, word, limit)
+		last := len(pieces) - 1
+		rows = append(rows, pieces[:last]...)
+		row, rowWidth = pieces[last], measure.Width(pieces[last])
+	}
+	return append(rows, row)
+}
+
+// cutRun returns the graphemes text starts with that are all white space, or with isGap unset all
+// something else, and their width in measure. It goes by grapheme, as the measure does, so a
+// space that carries a combining character counts as part of a word.
+func cutRun(measure markdown.Measure, text string, isGap bool) (string, int) {
+	end, width := 0, 0
+	for end < len(text) {
+		grapheme, columns := ansi.FirstGraphemeCluster(text[end:], measure.Method())
+		if isWhiteSpace(grapheme) != isGap {
+			break
+		}
+		end += len(grapheme)
+		width += columns
+	}
+	return text[:end], width
+}
+
+// isWhiteSpace reports whether a row of a message may break at grapheme: it is white space only,
+// and no non-breaking space.
+func isWhiteSpace(grapheme string) bool {
+	return !strings.ContainsFunc(grapheme, func(character rune) bool {
+		return !unicode.IsSpace(character) || character == nonBreakingSpace
+	})
+}
+
+// breakWord cuts word into pieces of at most limit columns of measure, between graphemes; a
+// grapheme wider than limit is a piece of its own. word must not be empty.
+func breakWord(measure markdown.Measure, word string, limit int) []string {
+	var pieces []string
+	start, end, width := 0, 0, 0
+	for end < len(word) {
+		grapheme, columns := ansi.FirstGraphemeCluster(word[end:], measure.Method())
+		if width+columns > limit && end > start {
+			pieces = append(pieces, word[start:end])
+			start, width = end, 0
+		}
+		end += len(grapheme)
+		width += columns
+	}
+	return append(pieces, word[start:])
+}
+
 // showBoard returns the command that reads the join record afresh, so the tab shows a board
 // joined or left since it was last read.
 func (m model) showBoard() (model, tea.Cmd) {
@@ -279,7 +468,7 @@ func (m model) showBoard() (model, tea.Cmd) {
 // boardLines returns the Board tab's lines: none before the join record's first read, the read's
 // error when it failed, the empty state when this worktree has no join record, and otherwise the
 // board's host and port, never its token, and the name the worktree joined under, then the
-// board's messages, newest at the bottom, and boardClosedText for a gone board or the error of a
+// board's message rows, newest at the bottom, and boardClosedText for a gone board or the error of a
 // read that failed. Every text from the record or the board is escaped, so a control byte shows
 // as visible \xHH text.
 func (m model) boardLines() []string {
@@ -304,27 +493,12 @@ func (m model) boardLines() []string {
 	if len(m.board.messages) > 0 {
 		lines = append(lines, "")
 	}
-	for _, message := range m.board.messages {
-		lines = append(lines, messageLines(message)...)
-	}
+	lines = append(lines, m.board.rows.texts...)
 	switch {
 	case m.board.isGone:
 		lines = append(lines, "", boardClosedText)
 	case m.board.fetchErr != nil:
 		lines = append(lines, "", boardFetchErrorPrefix+termsafe.Escape(m.board.fetchErr.Error()))
-	}
-	return lines
-}
-
-// messageLines returns a board message's lines: `#<seq> <from> <hh:mm>` in local time, then each
-// line of its text behind boardTextPrefix, the sender and the text escaped.
-func messageLines(message boardlink.Message) []string {
-	textLines := strings.Split(message.Text, "\n")
-	lines := make([]string, 0, len(textLines)+1)
-	lines = append(lines, "#"+strconv.FormatUint(message.Seq, 10)+" "+termsafe.Escape(message.From)+" "+
-		message.At.Local().Format(boardTimeLayout))
-	for _, line := range textLines {
-		lines = append(lines, boardTextPrefix+termsafe.Escape(line))
 	}
 	return lines
 }

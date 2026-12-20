@@ -535,10 +535,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		isBoardAtBottom := m.isBoardAtBottom()
 		m.width = msg.Width
 		m.height = msg.Height
 		m.textPrompt.line.setWidth(m.width)
-		m = m.abandonDragOffLayout().relayout()
+		// The board is wrapped first: relayout keeps its pane within the rows it finds.
+		m = m.rewrapBoard(isBoardAtBottom).abandonDragOffLayout().relayout()
 	case lockMsg:
 		m.lockText = msg.text
 		m.lockBadge = msg.badge
@@ -587,10 +589,11 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	case flashClearMsg:
 		m = m.applyFlashClear(msg)
 	case tea.ModeReportMsg:
+		isBoardAtBottom := m.isBoardAtBottom()
 		m.markdownTheme.Measure = m.markdownTheme.Measure.Observe(msg)
 		// A new measure can wrap the shown issue differently, so its cached rendering goes.
 		m.issue.renderedWidth = 0
-		m = m.renderDetail().paintDeps()
+		m = m.renderDetail().paintDeps().rewrapBoard(isBoardAtBottom)
 	case tea.BackgroundColorMsg:
 		m = m.applyBackground(msg)
 	case tea.MouseClickMsg:

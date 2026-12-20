@@ -398,6 +398,215 @@ func TestBoardTab_ManyMessages_FollowTheNewestUnlessScrolledUp(t *testing.T) {
 	}
 }
 
+// shownBoard returns a test model sized width by height on the Board tab, showing one message
+// from bob per text.
+func shownBoard(t *testing.T, width, height int, texts ...string) model {
+	t.Helper()
+	var messages []boardlink.Message
+	for i, text := range texts {
+		messages = append(messages, boardMessage(uint64(i+1), "bob", 9, 0, text))
+	}
+	source := &stubBoard{replies: []boardlink.MessagesReply{{Messages: messages}}}
+	return press(t, boardModel(t, source, width, height), runeKey('5'))
+}
+
+// boardPaneRows returns the rows of the Board tab's pane without their styling, scrollbar and
+// trailing spaces.
+func boardPaneRows(m model) []string {
+	var rows []string
+	for _, row := range m.boardBody(m.bodyHeight()) {
+		characters := []rune(ansi.Strip(row))
+		text := string(characters[:len(characters)-scrollbarColumns])
+		rows = append(rows, strings.TrimRight(text, " "))
+	}
+	return rows
+}
+
+func TestBoardTab_LongMessageLines_WrapAtThePaneWidth(t *testing.T) {
+	// A pane 20 columns wide leaves a message's text 14, beside its prefix and the scrollbar.
+	const narrowWidth = 20
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"a line that fits keeps its spaces", "  a  b", []string{"  a  b"}},
+		{"a line wider than the pane", "the quick brown fox jumps", []string{"the quick", "brown fox", "jumps"}},
+		{"a word wider than the pane", "see abcdefghijklmnopqrstuvwxyz now", []string{"see", "abcdefghijklmn", "opqrstuvwxyz", "now"}},
+		{"a flag keeps its dashes", "board open a --listen", []string{"board open a", "--listen"}},
+		{"a run of hyphens after a word", "cut " + strings.Repeat("-", 200), append(append([]string{"cut"},
+			slices.Repeat([]string{strings.Repeat("-", 14)}, 14)...), "----")},
+		{"a TAB", "tab\there", []string{"tab    here"}},
+		{"a TAB that makes the line too wide", "\tone two\tthree", []string{"    one two", "three"}},
+		{"wide characters", "日本語日本語日本語", []string{"日本語日本語日", "本語"}},
+		{"emoji the two measures disagree on", strings.Repeat("⚠️", 20), []string{strings.Repeat("⚠️", 14), strings.Repeat("⚠️", 6)}},
+		{"a padded forged header", "hi" + strings.Repeat(" ", 60) + "#9 eve 10:00", []string{"hi", "#9 eve 10:00"}},
+		{"an escape sequence", "a \x1b[31mred\x1b[0m", []string{"a", `\x1b[31mred\x1`, "b[0m"}},
+		{"spaces only", strings.Repeat(" ", 60), []string{""}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			m := shownBoard(t, narrowWidth, wideHeight, test.text)
+
+			var want []string
+			for _, row := range test.want {
+				want = append(want, strings.TrimRight(boardTextPrefix+row, " "))
+			}
+			rows := boardPaneRows(m)[boardLeadLines:]
+			if rows[0] != "#1 bob 09:00" {
+				t.Errorf("first row = %q, want the header", rows[0])
+			}
+			if got := rows[1 : len(want)+1]; !slices.Equal(got, want) || rows[len(want)+1] != "" {
+				t.Errorf("text rows = %q, want %q and no more", rows[1:], want)
+			}
+		})
+	}
+}
+
+func TestBoardTab_LongSender_KeepsTheHeaderOnOneRow(t *testing.T) {
+	message := boardMessage(1, strings.Repeat("n", 64), 9, 0, "hi")
+	source := &stubBoard{replies: []boardlink.MessagesReply{{Messages: []boardlink.Message{message}}}}
+
+	m := press(t, boardModel(t, source, 20, wideHeight), runeKey('5'))
+
+	want := []string{"#1 nnnnnnnnnnnnnn…", "  | hi"}
+	if got := boardPaneRows(m)[boardLeadLines:][:2]; !slices.Equal(got, want) {
+		t.Errorf("rows = %q, want %q", got, want)
+	}
+}
+
+// longBoardTexts returns the texts of count messages, each one line that wraps on a pane 60
+// columns wide and narrower, its words naming the message.
+func longBoardTexts(count int) []string {
+	var texts []string
+	for i := range count {
+		texts = append(texts, strings.TrimSpace(strings.Repeat(fmt.Sprintf("word%d ", i+1), 15)))
+	}
+	return texts
+}
+
+func TestBoardTab_ResizeAtTheBottom_StaysThere(t *testing.T) {
+	sizes := []tea.WindowSizeMsg{
+		{Width: 30, Height: 12},
+		{Width: wideWidth, Height: wideHeight},
+		{Width: 60, Height: 8},
+		{Width: 60, Height: wideHeight},
+	}
+	m := shownBoard(t, 60, 12, append(longBoardTexts(20), "the end")...)
+
+	for _, size := range sizes {
+		m = send(t, m, size)
+
+		rows := boardPaneRows(m)
+		if got := rows[len(rows)-1]; got != "  | the end" {
+			t.Errorf("last row at %dx%d = %q, want the newest message", size.Width, size.Height, got)
+		}
+	}
+}
+
+func TestBoardTab_ResizeWhileScrolledUp_KeepsTheTopMessageLine(t *testing.T) {
+	sizes := []tea.WindowSizeMsg{
+		{Width: 30, Height: 12},
+		{Width: wideWidth, Height: 12},
+		{Width: 24, Height: 16},
+		{Width: 60, Height: 10},
+	}
+	m := shownBoard(t, 60, 12, longBoardTexts(20)...)
+	for !strings.HasPrefix(boardPaneRows(m)[0], "  | word10 ") {
+		if m.board.offset == 0 {
+			t.Fatal("no row of message 10 reached the top")
+		}
+		m = press(t, m, runeKey('k'))
+	}
+
+	for _, size := range sizes {
+		m = send(t, m, size)
+
+		if got := boardPaneRows(m)[0]; !strings.HasPrefix(got, "  | word10 ") {
+			t.Errorf("top row at %dx%d = %q, want message 10's text", size.Width, size.Height, got)
+		}
+	}
+}
+
+func TestBoardTab_HeightChangeWhileScrolledUp_KeepsTheTopRow(t *testing.T) {
+	m := shownBoard(t, 30, 12, longBoardTexts(20)...)
+	for range 30 {
+		m = press(t, m, runeKey('k'))
+	}
+	offset := m.board.offset
+
+	m = send(t, m, tea.WindowSizeMsg{Width: 30, Height: 20})
+
+	if m.board.offset != offset {
+		t.Errorf("offset = %d, want %d", m.board.offset, offset)
+	}
+}
+
+func TestBoardTab_ModeReport_RewrapsAndKeepsTheView(t *testing.T) {
+	// The warning sign with a variation selector is one column until the terminal reports mode
+	// 2027, then two, so 25 of them and their spaces fit a row of a 60 column pane only before it.
+	texts := slices.Repeat([]string{strings.TrimSpace(strings.Repeat("⚠️ ", 25))}, 20)
+	texts[9] = "ten " + texts[9]
+	report := tea.ModeReportMsg{Mode: ansi.ModeUnicodeCore, Value: ansi.ModeSet}
+
+	t.Run("at the bottom", func(t *testing.T) {
+		m := shownBoard(t, 60, 12, append(texts, "the end")...)
+		before := len(m.boardLines())
+
+		m = send(t, m, report)
+
+		if after := len(m.boardLines()); after <= before {
+			t.Fatalf("lines after the report = %d, want more than %d", after, before)
+		}
+		rows := boardPaneRows(m)
+		if got := rows[len(rows)-1]; got != "  | the end" {
+			t.Errorf("last row = %q, want the newest message", got)
+		}
+	})
+
+	t.Run("scrolled up", func(t *testing.T) {
+		m := shownBoard(t, 60, 12, texts...)
+		for m.board.offset > 0 && !strings.HasPrefix(boardPaneRows(m)[0], "  | ten ") {
+			m = press(t, m, runeKey('k'))
+		}
+
+		m = send(t, m, report)
+
+		if got := boardPaneRows(m)[0]; !strings.HasPrefix(got, "  | ten ") {
+			t.Errorf("top row = %q, want message 10's text", got)
+		}
+	})
+}
+
+func TestBoardTab_KeycapsAfterAModeReport_AreAllShown(t *testing.T) {
+	// A keycap is a digit with two combining characters, two columns wide once mode 2027 is on.
+	m := shownBoard(t, 20, wideHeight, strings.Repeat("1️⃣", 10))
+
+	m = send(t, m, tea.ModeReportMsg{Mode: ansi.ModeUnicodeCore, Value: ansi.ModeSet})
+
+	want := []string{"  | " + strings.Repeat("1️⃣", 7), "  | " + strings.Repeat("1️⃣", 3)}
+	if got := boardPaneRows(m)[boardLeadLines+1:][:2]; !slices.Equal(got, want) {
+		t.Errorf("rows = %q, want %q", got, want)
+	}
+}
+
+func TestBoardTab_NothingChanged_ReusesTheWrappedRows(t *testing.T) {
+	m := shownBoard(t, 60, 12, longBoardTexts(20)...)
+	first := &m.board.rows.texts[0]
+
+	m = press(t, m, tickMsg{})
+	m = send(t, m, tea.WindowSizeMsg{Width: 60, Height: 20})
+	m = send(t, m, tea.ModeReportMsg{Mode: ansi.ModeSynchronizedOutput, Value: ansi.ModeSet})
+
+	if &m.board.rows.texts[0] != first {
+		t.Error("the rows were wrapped again, want the same ones")
+	}
+	m = send(t, m, tea.WindowSizeMsg{Width: 50, Height: 20})
+	if &m.board.rows.texts[0] == first {
+		t.Error("the rows are the old ones after a width change, want them wrapped again")
+	}
+}
+
 func TestBoardTab_GoneBoard_ShowsBoardClosedAndKeepsTheJoinRecord(t *testing.T) {
 	source := &stubBoard{err: fmt.Errorf("boardlink: %w", boardlink.ErrGone)}
 	m := press(t, boardModel(t, source, wideWidth, wideHeight), runeKey('5'))

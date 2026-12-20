@@ -84,6 +84,11 @@ func (m model) barredRows(lines, cells []string, width int) []string {
 // it with spaces to exactly width columns.
 func squareRow(measure markdown.Measure, text string, width int) string {
 	width = max(width, 0)
-	cut := measure.Truncate(text, width, truncateTail)
+	cut := text
+	// Truncate decides whether text fits in the layout's measure (x/ansi v0.11.7), so it would
+	// cut a row that fits in the painter's.
+	if measure.Width(text) > width {
+		cut = measure.Truncate(text, width, truncateTail)
+	}
 	return cut + strings.Repeat(" ", max(width-measure.Width(cut), 0))
 }

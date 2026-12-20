@@ -85,14 +85,20 @@ The Unreleased section of CHANGELOG.md already announces the `<notice>; written 
 **Closes:** ui-lock-warning-cut
 **Commit:** `fix(ui): show the foreign-lock warning first in the status bar`
 
-## 4. ui: show whole message lines on the Board tab
+## 4. ui: show whole message lines on the Board tab — ✅ DONE (2026-12-20)
+
+NOTES (2026-12-19): rows are wrapped by `wrapWords` in `board.go`, not by `Measure.Wrap` plus `Measure.Hardwrap`: `Measure.Wrap` also breaks at every hyphen (`--json` would part from its dashes), against the ratified "breaks a word only when it is wider than the pane", and `Hardwrap` can return a row over the limit for keycap emoji once mode 2027 is on. Widths still come from `m.markdownTheme.Measure`, and no row is wider than the limit.
+NOTES (2026-12-19): `internal/ui/scrollbar.go` is not in the item's Files: `squareRow` now cuts a row only when it is too wide in the painter's measure, because `Measure.Truncate` first tests the width in the grapheme measure and cut full rows holding emoji such as a warning sign, hiding a character. The function is shared by every pane.
+NOTES (2026-12-19): a pane under 20 columns wraps the text at 14 columns and cuts the rows, so a size not known yet never makes a row per character.
+NOTES (2026-12-19): consequential edit — docs/design/tui.md: made necessary by the wrapping in internal/ui/board.go
+NOTES (2026-12-20): the user approved adding `internal/ui/scrollbar.go` (`squareRow`) to this item's scope; the path was added to item 4's **Files:** line in the plan document, the one plan edit allowed here. No code was changed.
 
 **What:**
 Recast at the regression check (2026-12-19).
 **Goal:** Every character of a board message's text can be read on the Board tab at any pane width of 20 columns or more, each row of text starts with `  | `, and a TAB shows as space.
 **Approach (assumed at the header base):** `messageLines` takes the width from `boardWidth`, escapes a line, expands its TABs, then wraps it at words with the prefix on every row. Widths come from the painter's `m.markdownTheme.Measure`, not `ansi.StringWidth`, so it does not share `terminalRows` in `internal/cli`, which counts wider on purpose. The wrapped rows are kept in the model and rebuilt only when the messages, the width or the measure change: a board holds up to 1000 messages of 64 KiB. `lastBoardOffset` counts wrapped rows; a view at the bottom stays there after a resize.
 **Regression guard.** On a width change the message and text line on the pane's top row stays on top; "at the bottom" is read before the size changes, and a view at the bottom stays there. Every wrapped row still over the limit is hard-wrapped, as `wrapText` in the markdown package does for the same upstream defect. Widths come from `m.markdownTheme.Measure`, and a `tea.ModeReportMsg` that changes it rebuilds the rows under the same rule as a resize: "at the bottom" is read before the rebuild and the view stays there, otherwise the top row's message line stays on top. The header `#<seq> <from> <hh:mm>` stays one row, cut as today.
-**Files:** internal/ui/board.go; internal/ui/model.go; internal/ui/board_test.go; docs/site/getting-started/terminal-ui.md
+**Files:** internal/ui/board.go; internal/ui/model.go; internal/ui/board_test.go; docs/site/getting-started/terminal-ui.md; internal/ui/scrollbar.go
 **Read first:** internal/ui/board.go — boardLines, messageLines, lastBoardOffset, scrollBoard, followBoard, applyBoard, applyBoardHistory; internal/ui/model.go — update (tea.WindowSizeMsg, tea.ModeReportMsg), relayout; internal/ui/scrollbar.go — scrolledPaneRows, squareRow; internal/ui/markdown/wrap.go — wrapText, expandTabs; internal/ui/markdown/width.go — Measure, Observe; internal/termsafe/termsafe.go — Escape; internal/ui/board_test.go — boardModel, boardMessage, stubBoard, TestBoardTab_ManyMessages_FollowTheNewestUnlessScrolledUp
 **Tests:** a line wider than the pane; a word wider than the pane; a run of 200 hyphens after a word; a TAB; wide characters; a padded forged header; an escape sequence; a resize at the bottom stays there; a resize while scrolled up keeps the same message line on top; a `tea.ModeReportMsg` that changes the measure, and with it the row count, rebuilds the rows, and a view at the bottom stays there while a scrolled one keeps its top line; the same rows reused when nothing changed.
 **Acceptance:** `GOMEMLIMIT=2GiB go test -count=1 ./internal/ui`

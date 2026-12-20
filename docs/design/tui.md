@@ -180,13 +180,17 @@ One pane across the body, no sidebar, detail pane, divider or layout button
 shows `no board: capcom board open, or capcom board join <address>`. With a record it shows the
 board's host and port, never the token, and the joined name, then every message as
 `#<seq> <from> <hh:mm>` (local time) with each text line behind `  | `, sender and text through
-`termsafe.Escape`. While the tab is shown, each tick runs at most one `boardlink.Client.History`
-read above the last sequence shown (`GET /history?after=<seq>`, 10s timeout): it joins nobody,
+`termsafe.Escape`. The header stays one row; a text line wraps at white space to the pane's width,
+every row behind `  | `, a word is broken only when it is wider than the pane, and a TAB becomes
+four spaces. The wrapped rows are kept in the model and wrapped again only when the width or the
+painter's measure changes; new messages add theirs. While the tab is shown, each tick runs at most
+one `boardlink.Client.History` read above the last sequence shown (`GET /history?after=<seq>`, 10s timeout): it joins nobody,
 moves no read position and is a quiet route, so watching never keeps a board alive (ADR 0026
 amendment of 2026-12-19). It goes through a `Client`, never a `Session`, so a gone board leaves
 the join record in place: the pane ends in `board closed` and stops reading until the tab is opened
 again; another failure shows `board: <error>` until a read succeeds. A pane at its last line
-follows new messages.
+follows new messages and stays there through a resize; scrolled up, the message line on its top row
+stays on top.
 
 `p` opens a one-line prompt (`post as user: `) and posts the line as `user` with ack 0, off the
 update loop; a blank line posts nothing and a refusal is a `board post: <error>` notice. The post

@@ -190,8 +190,10 @@ The Board tab follows the [Board](../concepts/boards.md) named by this worktree'
 one `capcom board open` or `capcom board join` wrote. It shows the Board's host and port, never
 its token, and the name the worktree joined under, then every message on the Board, oldest first
 and the newest at the bottom: a header line `#<seq> <from> <hh:mm>`, in your local time, then the
-text with every line behind `  | `. A sender or a text holding a control character shows it as
-visible `\xHH` text, so a message cannot move the cursor, set the title or recolour the screen.
+text with every line behind `  | `. A line too long for the pane wraps at its words into rows that
+each carry the `  | `, a word wider than the pane is broken, and a TAB shows as four spaces. A sender
+or a text holding a control character shows it as visible `\xHH` text, so a message cannot move the
+cursor, set the title or recolour the screen.
 
 ```text
 board  127.0.0.1:32811
@@ -213,8 +215,9 @@ While the tab is shown it reads the Board's new messages about once a second, fr
 name, moves no one's read position and does not keep the Board alive: `capcom board read` in any
 session still prints what that session has not received, and a Board nobody else uses still ends
 at its idle time while you watch it. A pane scrolled to its last line follows the newest message;
-scrolled up, it stays where it is. The arrows, `j` `k`, PgUp, PgDn, ctrl+u, ctrl+d and the wheel
-scroll it. A Board that is gone shows `board closed` under its messages and is read no more until
+scrolled up, it stays where it is, and a resize keeps the message line on its top row there. The
+arrows, `j` `k`, PgUp, PgDn, ctrl+u, ctrl+d and the wheel scroll it. A Board that is gone shows
+`board closed` under its messages and is read no more until
 you open the tab again; a read that fails shows `board: <error>` there until one succeeds.
 
 `p` opens a one-line prompt, `post as user: `, and Enter posts the line to the Board as `user`,
