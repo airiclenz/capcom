@@ -201,11 +201,26 @@ $ capcom board join 'http://127.0.0.1:32811/?t=<token>'
 The token and every message then travel inside the SSH connection.
 
 `--listen <host:port>` binds another address instead, for example `0.0.0.0:7700` to be reachable
-from the network. That is plain HTTP, and `open` warns about it on stderr:
+from the network. That is plain HTTP, and `open` warns about it on stdout, ahead of the address
+(with `--json`, in `warnings`):
 
-```text
+```console
+$ capcom board open --listen 0.0.0.0:7700
 warning: --listen 0.0.0.0:7700: plain HTTP; the token and every message travel in clear
+warning: the board listens on every address; use this machine's name or address as the host from another machine, 127.0.0.1 on this one
+board: http://<this-host>:7700/?t=<token>
+join: capcom board join http://<this-host>:7700/?t=<token>
+from another machine: ssh -L 7700:127.0.0.1:7700 <this-host>, then join http://127.0.0.1:7700/?t=<token>
 ```
+
+`0.0.0.0`, `[::]` and a `--listen` with no host, such as `:7700`, name every address of the machine
+and none in particular, so `open` prints `<this-host>` as the host and the second warning: replace
+it with the serving machine's name or address, or with `127.0.0.1` in a session on the serving
+machine itself. With `--json`, `address` keeps the address the Board is bound to,
+`http://[::]:7700/?t=<token>` here, which works on the serving machine only.
+
+With one address of the machine, `--listen 192.168.1.5:7700`, the printed address has that host and
+can be used as it is, and the `ssh -L` line names it as its target.
 
 Anyone who can see the traffic can read the messages and take the token. Use `--listen` only on a
 network you trust; `ssh -L` is the safe default.

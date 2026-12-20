@@ -123,7 +123,7 @@ Recast at the regression check (2026-12-19).
 **Closes:** ui-tab-argument-forgotten
 **Commit:** `fix(ui): remember a tab opened by argument`
 
-## 6. board: print addresses another machine can use
+## 6. board: print addresses another machine can use — ✅ DONE (2026-12-20)
 
 **What:**
 **Goal:** `capcom board open` on an unspecified address (`0.0.0.0`, `[::]`, or no host) prints `<this-host>` as the host in the `board:` and `join:` lines, with a warning that says to put this machine's name or address there. The `ssh -L` line always names a target the board listens on.

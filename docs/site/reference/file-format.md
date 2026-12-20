@@ -1052,7 +1052,10 @@ removes a stale one as `capcom ui --web` does.
 }
 ```
 
-- **address**: the Board's address, exactly as `capcom board open` printed it, its token included.
+- **address**: the Board's address, its token included, as it was given to `capcom board join`. In
+  the worktree that hosts the Board it is the address the Board is bound to, the one
+  `capcom prime` prints too: for a Board that listens on every address that is
+  `http://[::]:<port>/?t=<token>`, where `capcom board open` prints `<this-host>` as the host.
 - **name**: the default name, the one the last `join` or `open` used; `post`, `read` and `wait` use
   it unless `--as` names another.
 - **names**: one entry per name this worktree used on the Board:

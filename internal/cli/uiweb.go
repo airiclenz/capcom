@@ -36,11 +36,20 @@ const (
 // webUIKind is the --json kind of capcom ui --web's result.
 const webUIKind = "ui-web"
 
+// thisHostPlaceholder stands in a printed command or address for the serving machine's name, which
+// the user puts there.
+const thisHostPlaceholder = "<this-host>"
+
+// loopbackHost is the address both servers listen on by default, and the one where a client on the
+// serving machine reaches a server that listens on every address.
+const loopbackHost = "127.0.0.1"
+
 // The lines capcom ui --web prints: the URL and the ssh -L form on stdout, the warning of a second
 // launch given settings it cannot apply, and the one stderr line of each way the server stops.
 const (
 	webURLLine         = "web ui: %s\n"
-	webTunnelLine      = "from another machine: ssh -L %s:127.0.0.1:%s <this-host>, then open the same URL\n"
+	webTunnelLine      = "from another machine: ssh -L %s:%s " + thisHostPlaceholder + ", then %s\n"
+	webTunnelSameURL   = "open the same URL"
 	webSettingsWarning = "a web ui is already running: its settings stand"
 	webIdleLine        = "web ui: stopped: no browser for %s\n"
 	webAnchorGoneLine  = "web ui: stopped: the process that started it is gone\n"
@@ -181,15 +190,17 @@ func (a *app) emitWebUI(cmd *cobra.Command, instance websrv.Instance, isReused b
 	return a.emit(cmd, output.Result{
 		Kind:     webUIKind,
 		Data:     webUIData{URL: instance.URL(), Port: portNumber, PID: instance.PID, Reused: isReused},
-		Text:     fmt.Sprintf(webURLLine, instance.URL()) + tunnelLine(port),
+		Text:     fmt.Sprintf(webURLLine, instance.URL()) + tunnelLine(port, loopbackHost, webTunnelSameURL),
 		Warnings: warnings,
 	})
 }
 
 // tunnelLine is the line that tells how to reach a server listening on port from another
-// machine, through ssh -L; capcom ui --web and capcom board open both print it.
-func tunnelLine(port string) string {
-	return fmt.Sprintf(webTunnelLine, port, port)
+// machine, through ssh -L; capcom ui --web and capcom board open both print it. targetHost is the
+// host the serving machine itself reaches the server at, an IPv6 one without brackets, and nextStep
+// what to do once the tunnel is up.
+func tunnelLine(port, targetHost, nextStep string) string {
+	return fmt.Sprintf(webTunnelLine, port, net.JoinHostPort(targetHost, port), nextStep)
 }
 
 // durationText renders d as time.Duration does without its trailing zero units: `30m`, `2h`,

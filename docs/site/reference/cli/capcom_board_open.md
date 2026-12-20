@@ -17,7 +17,7 @@ The board serves until close is run, --idle passes with no join, post, read or w
 
 --as names this session on the board, by default the base name of the worktree root: 1 to 64 bytes of [A-Za-z0-9._-]. open joins that name and writes this worktree's join record, which it removes on exit. The name is held for this worktree: a join from another session under it is refused.
 
-It listens on 127.0.0.1 by default. --listen <host:port> binds another address over plain HTTP: the token and every message travel in clear.
+It listens on 127.0.0.1 by default. --listen <host:port> binds another address over plain HTTP: the token and every message travel in clear. When it names every address, such as 0.0.0.0:7700, the printed address has <this-host> as its host: put this machine's name or address there. With --json the address keeps the host the board is bound to.
 
 A second open in the same worktree prints the live board's address and exits 0.
 

@@ -294,7 +294,7 @@ func TestGoldenHarness_CompareGolden_ReportsOnlyRealChanges(t *testing.T) {
 // TestGolden_Board pins capcom board open's envelope on the stubbed server's fixed record.
 func TestGolden_Board(t *testing.T) {
 	root := newGoldenStore(t)
-	withFakeServeBoard(t, joinRecordPath(root), websrv.Stopped)
+	withFakeServeBoard(t, joinRecordPath(root), fakeWebInstance, websrv.Stopped)
 
 	stdout := mustRun(t, root, "board", "open", "--as", "host", "--json")
 

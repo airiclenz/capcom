@@ -93,8 +93,9 @@ func (o *openedBoard) awaitExit(t *testing.T) {
 }
 
 // awaitLiveBoard polls, within e2eBound, until the board open hosting in root is live in its
-// server record and has printed its address, so its join record is written too; it returns that
-// address. A board still running when the test ends is closed in cleanup.
+// server record and has printed its join line, so its join record is written too; it returns the
+// bound address, for which a board that listens on every address prints <this-host> as the host. A
+// board still running when the test ends is closed in cleanup.
 func awaitLiveBoard(t *testing.T, root string, opened *openedBoard) string {
 	t.Helper()
 	deadline := time.Now().Add(e2eBound)
@@ -103,7 +104,7 @@ func awaitLiveBoard(t *testing.T, root string, opened *openedBoard) string {
 		if err != nil {
 			t.Fatalf("Live: %v", err)
 		}
-		if isLive && strings.Contains(opened.stdout.String(), "join: capcom board join "+instance.URL()+"\n") {
+		if isLive && hasPrintedJoinLine(t, opened.stdout.String(), instance) {
 			address := instance.URL()
 			t.Cleanup(func() { closeIfRunning(t, address, opened) })
 			return address
@@ -118,6 +119,20 @@ func awaitLiveBoard(t *testing.T, root string, opened *openedBoard) string {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// hasPrintedJoinLine reports whether stdout holds the join line of the board at instance, with the
+// bound host or with <this-host> in its place.
+func hasPrintedJoinLine(t *testing.T, stdout string, instance websrv.Instance) bool {
+	t.Helper()
+	_, port, err := net.SplitHostPort(instance.Addr)
+	if err != nil {
+		t.Fatalf("SplitHostPort: %v", err)
+	}
+	placeholder := instance
+	placeholder.Addr = "<this-host>:" + port
+	return strings.Contains(stdout, "join: capcom board join "+instance.URL()+"\n") ||
+		strings.Contains(stdout, "join: capcom board join "+placeholder.URL()+"\n")
 }
 
 // closeIfRunning closes the board at address and waits for its open to return, unless the open
@@ -312,6 +327,44 @@ func TestBoard_EndToEnd_TwoRepositories(t *testing.T) {
 	if stdout, _, _ := runCLI(t, peer, "prime"); len(boardLines(stdout)) != 0 {
 		t.Errorf("peer prime board lines after close = %q, want none", boardLines(stdout))
 	}
+}
+
+// A real server on every address: what open prints joins once <this-host> is replaced, the ssh -L
+// target is one the board answers at, and a second open prints the same.
+func TestBoard_EndToEnd_ListenOnEveryAddress(t *testing.T) {
+	host := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
+	peer := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
+	opened := startBoardOpen(t, host, "--as", "lead", "--listen", "0.0.0.0:0")
+	bound := awaitLiveBoard(t, host, opened)
+
+	for name, stdout := range map[string]string{"first": opened.stdout.String(), "second": runBoard(t, host, "open")} {
+		match := boardAddressPattern.FindStringSubmatch(stdout)
+		if match == nil || !strings.HasPrefix(match[1], "http://<this-host>:") {
+			t.Fatalf("%s open stdout = %q, want an address line with <this-host> as its host", name, stdout)
+		}
+		address := strings.Replace(match[1], "<this-host>", "127.0.0.1", 1)
+		hostPort, _, err := websrv.ParseAddress(address)
+		if err != nil {
+			t.Fatalf("%s open: ParseAddress: %v", name, err)
+		}
+		_, port, err := net.SplitHostPort(hostPort)
+		if err != nil {
+			t.Fatalf("%s open: SplitHostPort: %v", name, err)
+		}
+		if want := "ssh -L " + port + ":127.0.0.1:" + port + " <this-host>, then join " + address + "\n"; !strings.HasSuffix(stdout, want) {
+			t.Errorf("%s open stdout = %q, want it to end with %q", name, stdout, want)
+		}
+		if joined := runBoard(t, peer, "join", address, "--as", "peer"); joined != "joined: peer\nparticipants: lead, peer\n" {
+			t.Errorf("join with the address of the %s open: stdout = %q, want the name and both participants", name, joined)
+		}
+	}
+
+	record, found, err := boardlink.ReadRecord(joinRecordPath(host))
+	if err != nil || !found || record.Address != bound {
+		t.Errorf("host join record = %+v (found %t, err %v), want the bound address %s", record, found, err, bound)
+	}
+	runBoard(t, host, "close")
+	opened.awaitExit(t)
 }
 
 // newStoreAt makes a git repository at root, its parent directories included, and runs capcom

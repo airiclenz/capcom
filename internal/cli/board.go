@@ -46,14 +46,18 @@ const (
 	boardClosed  = "closed"
 )
 
-// The lines the board commands print: open's address and join command on stdout, the warning of
-// --listen, the one stderr line of each way the board ends, and close's result.
+// The lines the board commands print: open's address and join command on stdout, what its ssh -L
+// line says to join through the tunnel, the warnings of --listen and of a board that listens on
+// every address, the one stderr line of each way the board ends, and close's result.
 const (
-	boardAddressLine   = "board: %s\n"
-	boardJoinLine      = "join: capcom board join %s\n"
-	boardListenWarning = "--%s %s: plain HTTP; the token and every message travel in clear"
-	boardExitLine      = "board closed: %s\n"
-	boardClosedLine    = "board closed: %s\n"
+	boardAddressLine    = "board: %s\n"
+	boardJoinLine       = "join: capcom board join %s\n"
+	boardTunnelNextStep = "join %s"
+	boardListenWarning  = "--%s %s: plain HTTP; the token and every message travel in clear"
+	boardAnyHostWarning = "the board listens on every address; use this machine's name or address as the host " +
+		"from another machine, " + loopbackHost + " on this one"
+	boardExitLine   = "board closed: %s\n"
+	boardClosedLine = "board closed: %s\n"
 )
 
 // The words boardExitLine gives each way the board ends.
@@ -98,7 +102,9 @@ const (
 		"which it removes on exit. The name is held for this worktree: a join from another session " +
 		"under it is refused.\n\n" +
 		"It listens on 127.0.0.1 by default. --listen <host:port> binds another address over plain " +
-		"HTTP: the token and every message travel in clear.\n\n" +
+		"HTTP: the token and every message travel in clear. When it names every address, such as " +
+		"0.0.0.0:7700, the printed address has <this-host> as its host: put this machine's name or " +
+		"address there. With --json the address keeps the host the board is bound to.\n\n" +
 		"A second open in the same worktree prints the live board's address and exits 0."
 	boardOpenExample = "  capcom board open                          # serve a board named after this worktree\n" +
 		"  capcom board open --as lead --idle 4h      # another name, four quiet hours\n" +
@@ -256,17 +262,34 @@ func (a *app) listenWarnings(flags *boardOpenFlags) []string {
 }
 
 // emitBoard prints a board's address, the command that joins it and the ssh -L form that reaches
-// it from another machine, or with --json the board envelope of state.
+// it from another machine, or with --json the board envelope of state, whose address is always the
+// bound one. A board that listens on every address is bound to no host another machine could use:
+// its text has thisHostPlaceholder there, and one more warning says what to put in.
 func (a *app) emitBoard(cmd *cobra.Command, instance websrv.Instance, state, name string, warnings []string) error {
-	_, port, err := net.SplitHostPort(instance.Addr)
+	host, port, err := net.SplitHostPort(instance.Addr)
 	if err != nil {
 		return fmt.Errorf("board: address %q: %w", instance.Addr, err)
 	}
-	address := instance.URL()
+	printed := instance
+	tunnelTarget := host
+	ip := net.ParseIP(host) // nil for a name or a zoned address: neither unspecified nor loopback
+	if host == "" || ip.IsUnspecified() {
+		printed.Addr = thisHostPlaceholder + ":" + port
+		tunnelTarget = loopbackHost
+		warnings = append(warnings, boardAnyHostWarning)
+	}
+	nextStep := webTunnelSameURL
+	if !ip.IsLoopback() {
+		// The tunnel ends on the other machine's loopback, not at the printed host.
+		tunneled := instance
+		tunneled.Addr = net.JoinHostPort(loopbackHost, port)
+		nextStep = fmt.Sprintf(boardTunnelNextStep, tunneled.URL())
+	}
 	return a.emit(cmd, output.Result{
-		Kind:     kindBoard,
-		Data:     boardData{State: state, Address: address, Name: name, PID: instance.PID},
-		Text:     fmt.Sprintf(boardAddressLine, address) + fmt.Sprintf(boardJoinLine, address) + tunnelLine(port),
+		Kind: kindBoard,
+		Data: boardData{State: state, Address: instance.URL(), Name: name, PID: instance.PID},
+		Text: fmt.Sprintf(boardAddressLine, printed.URL()) + fmt.Sprintf(boardJoinLine, printed.URL()) +
+			tunnelLine(port, tunnelTarget, nextStep),
 		Warnings: warnings,
 	})
 }

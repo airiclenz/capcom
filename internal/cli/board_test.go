@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,9 +37,9 @@ type boardLaunch struct {
 }
 
 // withFakeServeBoard stands a fake in for serveWeb for the rest of the test: it announces
-// fakeWebInstance, reads the join record at recordPath, and returns exit with fakeWebInstance as
+// instance, reads the join record at recordPath, and returns an exit for reason with instance as
 // its record; for AlreadyLive it returns without announcing.
-func withFakeServeBoard(t *testing.T, recordPath string, reason websrv.Reason) *boardLaunch {
+func withFakeServeBoard(t *testing.T, recordPath string, instance websrv.Instance, reason websrv.Reason) *boardLaunch {
 	t.Helper()
 	launch := &boardLaunch{}
 	previous := serveWeb
@@ -45,14 +47,14 @@ func withFakeServeBoard(t *testing.T, recordPath string, reason websrv.Reason) *
 	serveWeb = func(_ context.Context, config websrv.Config) (websrv.Exit, error) {
 		launch.config = config
 		if reason != websrv.AlreadyLive {
-			config.Announce(fakeWebInstance)
+			config.Announce(instance)
 			record, found, err := boardlink.ReadRecord(recordPath)
 			if err != nil {
 				t.Errorf("ReadRecord at Announce: %v", err)
 			}
 			launch.recordAtReturn, launch.isRecordFound = record, found
 		}
-		return websrv.Exit{Reason: reason, Instance: fakeWebInstance}, nil
+		return websrv.Exit{Reason: reason, Instance: instance}, nil
 	}
 	return launch
 }
@@ -74,7 +76,7 @@ func TestBoardOpen_Config_CarriesBearerRecordAnchorAndFlags(t *testing.T) {
 	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
 	withAncestry(t, holderChain...)
 	anchor := holderChain[1]
-	launch := withFakeServeBoard(t, joinRecordPath(root), websrv.Stopped)
+	launch := withFakeServeBoard(t, joinRecordPath(root), fakeWebInstance, websrv.Stopped)
 
 	stdout, stderr, exitCode := runCLI(t, root, "board", "open", "--listen", "127.0.0.1:7700", "--idle", "4h")
 
@@ -102,7 +104,7 @@ func TestBoardOpen_Config_CarriesBearerRecordAnchorAndFlags(t *testing.T) {
 
 func TestBoardOpen_DefaultIdle_IsTwoHours(t *testing.T) {
 	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
-	launch := withFakeServeBoard(t, joinRecordPath(root), websrv.Stopped)
+	launch := withFakeServeBoard(t, joinRecordPath(root), fakeWebInstance, websrv.Stopped)
 
 	_, stderr, exitCode := runCLI(t, root, "board", "open")
 
@@ -123,7 +125,7 @@ func TestBoardOpen_Exit_PrintsAddressThenOneStderrLineAndRemovesTheRecord(t *tes
 	for _, testCase := range cases {
 		t.Run(testCase.wantStderr, func(t *testing.T) {
 			root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
-			launch := withFakeServeBoard(t, joinRecordPath(root), testCase.reason)
+			launch := withFakeServeBoard(t, joinRecordPath(root), fakeWebInstance, testCase.reason)
 
 			stdout, stderr, exitCode := runCLI(t, root, "board", "open", "--as", "lead")
 
@@ -141,7 +143,7 @@ func TestBoardOpen_Exit_PrintsAddressThenOneStderrLineAndRemovesTheRecord(t *tes
 
 func TestBoardOpen_DefaultName_IsTheWorktreeBaseName(t *testing.T) {
 	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
-	launch := withFakeServeBoard(t, joinRecordPath(root), websrv.Stopped)
+	launch := withFakeServeBoard(t, joinRecordPath(root), fakeWebInstance, websrv.Stopped)
 
 	stdout, stderr, exitCode := runCLI(t, root, "board", "open", "--json")
 
@@ -155,13 +157,107 @@ func TestBoardOpen_DefaultName_IsTheWorktreeBaseName(t *testing.T) {
 
 func TestBoardOpen_Listen_WarnsOfPlainHTTP(t *testing.T) {
 	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
-	withFakeServeBoard(t, joinRecordPath(root), websrv.Stopped)
+	withFakeServeBoard(t, joinRecordPath(root), fakeWebInstance, websrv.Stopped)
 
-	stdout, stderr, exitCode := runCLI(t, root, "board", "open", "--listen", "0.0.0.0:7700")
+	stdout, stderr, exitCode := runCLI(t, root, "board", "open", "--listen", "127.0.0.1:43210")
 
-	want := "warning: --listen 0.0.0.0:7700: plain HTTP; the token and every message travel in clear\n" + fakeBoardOutput
+	want := "warning: --listen 127.0.0.1:43210: plain HTTP; the token and every message travel in clear\n" + fakeBoardOutput
 	if exitCode != ExitOK || stdout != want {
 		t.Errorf("exit %d, stdout %q, want 0 and %q\nstderr: %s", exitCode, stdout, want, stderr)
+	}
+}
+
+// boardInstanceAt is fakeWebInstance listening on address.
+func boardInstanceAt(address string) websrv.Instance {
+	instance := fakeWebInstance
+	instance.Addr = address
+	return instance
+}
+
+// anyHostWarning is the warning capcom board open gives for a board that listens on every address.
+const anyHostWarning = "the board listens on every address; use this machine's name or address as the host " +
+	"from another machine, 127.0.0.1 on this one"
+
+// The addresses are the ones a listener reports. A second open has only the live board's record to
+// go by and prints the same.
+func TestBoardOpen_BoundAddress_PrintsAUsableHostAndTunnel(t *testing.T) {
+	const anyHostOutput = "warning: " + anyHostWarning + "\n" +
+		"board: http://<this-host>:7700/?t=secret-token\n" +
+		"join: capcom board join http://<this-host>:7700/?t=secret-token\n" +
+		"from another machine: ssh -L 7700:127.0.0.1:7700 <this-host>, then join http://127.0.0.1:7700/?t=secret-token\n"
+	cases := []struct {
+		name  string
+		bound string
+		want  string
+	}{
+		{name: "every IPv6 and IPv4 address", bound: "[::]:7700", want: anyHostOutput},
+		{name: "every IPv4 address", bound: "0.0.0.0:7700", want: anyHostOutput},
+		{name: "no host", bound: ":7700", want: anyHostOutput},
+		{
+			name:  "one IPv4 address",
+			bound: "192.168.1.5:7700",
+			want: "board: http://192.168.1.5:7700/?t=secret-token\n" +
+				"join: capcom board join http://192.168.1.5:7700/?t=secret-token\n" +
+				"from another machine: ssh -L 7700:192.168.1.5:7700 <this-host>, then join http://127.0.0.1:7700/?t=secret-token\n",
+		},
+		{
+			name:  "one IPv6 address",
+			bound: "[fd00::5]:7700",
+			want: "board: http://[fd00::5]:7700/?t=secret-token\n" +
+				"join: capcom board join http://[fd00::5]:7700/?t=secret-token\n" +
+				"from another machine: ssh -L 7700:[fd00::5]:7700 <this-host>, then join http://127.0.0.1:7700/?t=secret-token\n",
+		},
+		{
+			name:  "IPv6 loopback",
+			bound: "[::1]:7700",
+			want: "board: http://[::1]:7700/?t=secret-token\n" +
+				"join: capcom board join http://[::1]:7700/?t=secret-token\n" +
+				"from another machine: ssh -L 7700:[::1]:7700 <this-host>, then open the same URL\n",
+		},
+	}
+	for _, testCase := range cases {
+		for _, reason := range []websrv.Reason{websrv.Stopped, websrv.AlreadyLive} {
+			t.Run(fmt.Sprintf("%s, already live %t", testCase.name, reason == websrv.AlreadyLive), func(t *testing.T) {
+				root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
+				instance := boardInstanceAt(testCase.bound)
+				launch := withFakeServeBoard(t, joinRecordPath(root), instance, reason)
+
+				stdout, stderr, exitCode := runCLI(t, root, "board", "open")
+
+				if exitCode != ExitOK || stdout != testCase.want {
+					t.Errorf("exit %d, stdout %q, want 0 and %q\nstderr: %s", exitCode, stdout, testCase.want, stderr)
+				}
+				if reason != websrv.AlreadyLive && launch.recordAtReturn.Address != instance.URL() {
+					t.Errorf("join record address = %q, want the bound %q", launch.recordAtReturn.Address, instance.URL())
+				}
+			})
+		}
+	}
+}
+
+func TestBoardOpen_JSON_KeepsTheBoundAddressAndWarnsOfItsHost(t *testing.T) {
+	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
+	instance := boardInstanceAt("[::]:7700")
+	withFakeServeBoard(t, joinRecordPath(root), instance, websrv.Stopped)
+
+	stdout, stderr, exitCode := runCLI(t, root, "board", "open", "--listen", "0.0.0.0:7700", "--json")
+
+	if exitCode != ExitOK {
+		t.Fatalf("exit = %d, want 0\nstdout: %s\nstderr: %s", exitCode, stdout, stderr)
+	}
+	var envelope struct {
+		Data     boardData `json:"data"`
+		Warnings []string  `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &envelope); err != nil {
+		t.Fatalf("decode %q: %v", stdout, err)
+	}
+	if envelope.Data.Address != instance.URL() {
+		t.Errorf("address = %q, want the bound %q", envelope.Data.Address, instance.URL())
+	}
+	wantWarnings := []string{"--listen 0.0.0.0:7700: plain HTTP; the token and every message travel in clear", anyHostWarning}
+	if !slices.Equal(envelope.Warnings, wantWarnings) {
+		t.Errorf("warnings = %q, want %q", envelope.Warnings, wantWarnings)
 	}
 }
 
@@ -178,7 +274,7 @@ func TestBoardOpen_MalformedInvocation_ExitsUsage(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(strings.Join(testCase.args, " "), func(t *testing.T) {
-			launch := withFakeServeBoard(t, joinRecordPath(root), websrv.Stopped)
+			launch := withFakeServeBoard(t, joinRecordPath(root), fakeWebInstance, websrv.Stopped)
 
 			_, stderr, exitCode := runCLI(t, root, testCase.args...)
 
@@ -194,7 +290,7 @@ func TestBoardOpen_MalformedInvocation_ExitsUsage(t *testing.T) {
 
 func TestBoardOpen_AlreadyLive_PrintsTheLiveAddressAndWritesNoRecord(t *testing.T) {
 	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
-	withFakeServeBoard(t, joinRecordPath(root), websrv.AlreadyLive)
+	withFakeServeBoard(t, joinRecordPath(root), fakeWebInstance, websrv.AlreadyLive)
 
 	stdout, stderr, exitCode := runCLI(t, root, "board", "open")
 
@@ -216,7 +312,7 @@ func TestBoardOpen_JSON_PrintsOneEnvelopeAndTheExitLineOnStderr(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.wantState, func(t *testing.T) {
 			root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
-			withFakeServeBoard(t, joinRecordPath(root), testCase.reason)
+			withFakeServeBoard(t, joinRecordPath(root), fakeWebInstance, testCase.reason)
 
 			stdout, stderr, exitCode := runCLI(t, root, "board", "open", "--as", "lead", "--json")
 
