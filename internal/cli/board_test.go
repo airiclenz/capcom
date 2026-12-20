@@ -26,7 +26,7 @@ const (
 )
 
 // fakeBoardOutput is capcom board open's whole stdout for fakeWebInstance.
-const fakeBoardOutput = fakeBoardAddress + "\n" + fakeBoardJoin + "\n" + fakeWebTunnel + "\n"
+const fakeBoardOutput = fakeBoardAddress + "\n" + fakeBoardJoin + "\n" + fakeWebTunnel + "\n" + keepWaitingLine
 
 // boardLaunch is what one capcom board open saw: the server config, and the join record as it
 // stood once Announce returned.
@@ -174,6 +174,9 @@ func boardInstanceAt(address string) websrv.Instance {
 	return instance
 }
 
+// keepWaitingLine is the last line of capcom board open and join.
+const keepWaitingLine = "next: run capcom board wait, and again each time it ends, to hear messages: in the background if its end wakes you, else with --timeout 110s\n"
+
 // anyHostWarning is the warning capcom board open gives for a board that listens on every address.
 const anyHostWarning = "the board listens on every address; use this machine's name or address as the host " +
 	"from another machine, 127.0.0.1 on this one"
@@ -231,8 +234,9 @@ func TestBoardOpen_BoundAddress_PrintsAUsableHostAndTunnel(t *testing.T) {
 
 				stdout, stderr, exitCode := runCLI(t, root, "board", "open")
 
-				if exitCode != ExitOK || stdout != testCase.want {
-					t.Errorf("exit %d, stdout %q, want 0 and %q\nstderr: %s", exitCode, stdout, testCase.want, stderr)
+				want := testCase.want + keepWaitingLine
+				if exitCode != ExitOK || stdout != want {
+					t.Errorf("exit %d, stdout %q, want 0 and %q\nstderr: %s", exitCode, stdout, want, stderr)
 				}
 				if reason != websrv.AlreadyLive && launch.recordAtReturn.Address != instance.URL() {
 					t.Errorf("join record address = %q, want the bound %q", launch.recordAtReturn.Address, instance.URL())

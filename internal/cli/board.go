@@ -48,7 +48,8 @@ const (
 
 // The lines the board commands print: open's address and join command on stdout, what its ssh -L
 // line says to join through the tunnel, the warnings of --listen and of a board that listens on
-// every address, the one stderr line of each way the board ends, and close's result.
+// every address, what open and join say last so the session keeps hearing messages, the one stderr
+// line of each way the board ends, and close's result.
 const (
 	boardAddressLine    = "board: %s\n"
 	boardJoinLine       = "join: capcom board join %s\n"
@@ -56,8 +57,9 @@ const (
 	boardListenWarning  = "--%s %s: plain HTTP; the token and every message travel in clear"
 	boardAnyHostWarning = "the board listens on every address; use this machine's name or address as the host " +
 		"from another machine, " + loopbackHost + " on this one"
-	boardExitLine   = "board closed: %s\n"
-	boardClosedLine = "board closed: %s\n"
+	boardKeepWaitingLine = "next: run capcom board wait, and again each time it ends, to hear messages: in the background if its end wakes you, else with --timeout 110s\n"
+	boardExitLine        = "board closed: %s\n"
+	boardClosedLine      = "board closed: %s\n"
 )
 
 // The words boardExitLine gives each way the board ends.
@@ -94,6 +96,8 @@ const (
 	boardOpenLong = "Serve a message board in the foreground and print its address, " +
 		"http://host:port/?t=<token>, the join command to give other sessions and the ssh -L form " +
 		"that reaches it from another machine.\n\n" +
+		"This session hears a message only from read or wait: run capcom board wait, and again each " +
+		"time it ends.\n\n" +
 		"The board serves until close is run, --idle passes with no join, post, read or wait, " +
 		"the process that started it ends, or Ctrl-C. It then exits 0 with one stderr line, board " +
 		"closed: <idle|anchor gone|closed>, and its messages are gone.\n\n" +
@@ -261,8 +265,8 @@ func (a *app) listenWarnings(flags *boardOpenFlags) []string {
 	return []string{fmt.Sprintf(boardListenWarning, flagListen, flags.listen)}
 }
 
-// emitBoard prints a board's address, the command that joins it and the ssh -L form that reaches
-// it from another machine, or with --json the board envelope of state, whose address is always the
+// emitBoard prints a board's address, the command that joins it, the ssh -L form that reaches it
+// from another machine and the line that says to keep waiting, or with --json the board envelope of state, whose address is always the
 // bound one. A board that listens on every address is bound to no host another machine could use:
 // its text has thisHostPlaceholder there, and one more warning says what to put in.
 func (a *app) emitBoard(cmd *cobra.Command, instance websrv.Instance, state, name string, warnings []string) error {
@@ -289,7 +293,7 @@ func (a *app) emitBoard(cmd *cobra.Command, instance websrv.Instance, state, nam
 		Kind: kindBoard,
 		Data: boardData{State: state, Address: instance.URL(), Name: name, PID: instance.PID},
 		Text: fmt.Sprintf(boardAddressLine, printed.URL()) + fmt.Sprintf(boardJoinLine, printed.URL()) +
-			tunnelLine(port, tunnelTarget, nextStep),
+			tunnelLine(port, tunnelTarget, nextStep) + boardKeepWaitingLine,
 		Warnings: warnings,
 	})
 }

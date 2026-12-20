@@ -229,7 +229,7 @@ func TestBoard_EndToEnd_TwoRepositories(t *testing.T) {
 	}
 
 	// The peer repository knows the board only by the address string.
-	if stdout := runBoard(t, peer, "join", address, "--as", "peer"); stdout != "joined: peer\nparticipants: lead, peer\n" {
+	if stdout := runBoard(t, peer, "join", address, "--as", "peer"); stdout != "joined: peer\nparticipants: lead, peer\n"+keepWaitingLine {
 		t.Errorf("join stdout = %q, want the name and both participants", stdout)
 	}
 
@@ -288,7 +288,7 @@ func TestBoard_EndToEnd_TwoRepositories(t *testing.T) {
 	// Restart: joining again under the same name resumes, names the one message waiting, and read
 	// prints only that new message.
 	runBoard(t, host, "post", "after the restart")
-	if stdout := runBoard(t, peer, "join", address, "--as", "peer"); stdout != "joined: peer\nparticipants: lead, peer, user\nunread: 1\n" {
+	if stdout := runBoard(t, peer, "join", address, "--as", "peer"); stdout != "joined: peer\nparticipants: lead, peer, user\nunread: 1\n"+keepWaitingLine {
 		t.Errorf("second join stdout = %q, want the name, all three participants and unread: 1", stdout)
 	}
 	assertMessages(t, runBoard(t, peer, "read"), boardlink.Message{Seq: 5, From: "lead", Text: "after the restart"})
@@ -351,10 +351,10 @@ func TestBoard_EndToEnd_ListenOnEveryAddress(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s open: SplitHostPort: %v", name, err)
 		}
-		if want := "ssh -L " + port + ":127.0.0.1:" + port + " <this-host>, then join " + address + "\n"; !strings.HasSuffix(stdout, want) {
+		if want := "ssh -L " + port + ":127.0.0.1:" + port + " <this-host>, then join " + address + "\n" + keepWaitingLine; !strings.HasSuffix(stdout, want) {
 			t.Errorf("%s open stdout = %q, want it to end with %q", name, stdout, want)
 		}
-		if joined := runBoard(t, peer, "join", address, "--as", "peer"); joined != "joined: peer\nparticipants: lead, peer\n" {
+		if joined := runBoard(t, peer, "join", address, "--as", "peer"); joined != "joined: peer\nparticipants: lead, peer\n"+keepWaitingLine {
 			t.Errorf("join with the address of the %s open: stdout = %q, want the name and both participants", name, joined)
 		}
 	}
@@ -407,7 +407,7 @@ func TestBoard_EndToEnd_NameClash(t *testing.T) {
 	runBoard(t, second, "post", "one")
 	assertMessages(t, runBoard(t, first, "read"), boardlink.Message{Seq: 1, From: "other", Text: "one"})
 	stdout, stderr, exitCode := runCLI(t, first, "board", "join", address)
-	if exitCode != ExitOK || stderr != "" || stdout != "joined: proj\nparticipants: proj, other\n" {
+	if exitCode != ExitOK || stderr != "" || stdout != "joined: proj\nparticipants: proj, other\n"+keepWaitingLine {
 		t.Errorf("rejoin: exit %d stdout %q stderr %q, want 0, the name and both participants, no stderr", exitCode, stdout, stderr)
 	}
 	runBoard(t, second, "post", "two")

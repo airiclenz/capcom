@@ -13,6 +13,8 @@ Serve a message board in the foreground and print its address
 
 Serve a message board in the foreground and print its address, http://host:port/?t=<token>, the join command to give other sessions and the ssh -L form that reaches it from another machine.
 
+This session hears a message only from read or wait: run capcom board wait, and again each time it ends.
+
 The board serves until close is run, --idle passes with no join, post, read or wait, the process that started it ends, or Ctrl-C. It then exits 0 with one stderr line, board closed: <idle|anchor gone|closed>, and its messages are gone.
 
 --as names this session on the board, by default the base name of the worktree root: 1 to 64 bytes of [A-Za-z0-9._-]. open joins that name and writes this worktree's join record, which it removes on exit. The name is held for this worktree: a join from another session under it is refused.

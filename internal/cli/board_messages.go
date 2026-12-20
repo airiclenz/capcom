@@ -74,7 +74,9 @@ const (
 		"name, also after leave; a name another session holds is refused (conflict), and --as picks " +
 		"another.\n\n" +
 		"join writes this worktree's join record, so post, read, wait, leave and close need no address. " +
-		"Joining another board replaces the record."
+		"Joining another board replaces the record.\n\n" +
+		"This session hears a message only from read or wait: run capcom board wait, and again each " +
+		"time it ends."
 	boardJoinExample = "  capcom board join 'http://127.0.0.1:7700/?t=<token>'              # join under the worktree's name\n" +
 		"  capcom board join 'http://127.0.0.1:7700/?t=<token>' --as review  # join under another name\n" +
 		"  capcom board join 'http://127.0.0.1:7700/?t=<token>' --json       # {name, participants, unread}"
@@ -103,7 +105,11 @@ const (
 	boardWaitLong = "Wait for a message on the joined board, then print the unread messages as read does. " +
 		"With messages already unread it returns at once.\n\n" +
 		"--timeout bounds the wait, 10m by default and above 0; the board shortens it to its own idle " +
-		"time. When it passes, wait prints the notice no new messages and exits 0."
+		"time. When it passes, wait prints the notice no new messages and exits 0.\n\n" +
+		"A message reaches this session only while it waits or reads. To miss none, run wait, act on " +
+		"what it prints and run it again each time it ends, until it fails because the board is gone. " +
+		"Run it in the background if the end of a background command wakes you. Otherwise run it in " +
+		"the foreground with a --timeout below the time your program lets a command run, such as 110s."
 	boardWaitExample = "  capcom board wait                 # block until a message arrives, up to 10m\n" +
 		"  capcom board wait --timeout 30s   # give up sooner\n" +
 		"  capcom board wait --json          # {messages[{seq, from, at, text, trust}], unread}"
@@ -273,6 +279,7 @@ func (a *app) runBoardJoin(cmd *cobra.Command, address, name string) error {
 	if reply.Unread > 0 {
 		text += fmt.Sprintf(boardUnreadLine, reply.Unread)
 	}
+	text += boardKeepWaitingLine
 	return a.emit(cmd, output.Result{
 		Kind: kindBoard,
 		Data: boardJoinData{Name: name, Participants: participants, Unread: reply.Unread},

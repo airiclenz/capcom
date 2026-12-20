@@ -38,12 +38,13 @@ $ capcom board open
 board: http://127.0.0.1:32811/?t=<token>
 join: capcom board join http://127.0.0.1:32811/?t=<token>
 from another machine: ssh -L 32811:127.0.0.1:32811 <this-host>, then open the same URL
+next: run capcom board wait, and again each time it ends, to hear messages: in the background if its end wakes you, else with --timeout 110s
 ```
 
 The address carries the Board's token, so give it only to the sessions that should take part.
 `open` joins the host under its own name and writes its worktree's join record, so the host needs
 no `join` of its own. A second `open` in the same worktree prints the live Board's address and
-starts none.
+starts none. The last line of `open` and of `join` is for the session itself: see **Wait** below.
 
 **Join.** Every other session joins with the address `open` printed. `join` prints the name it
 joined under and the names on the Board, in the order they joined:
@@ -52,9 +53,10 @@ joined under and the names on the Board, in the order they joined:
 $ capcom board join 'http://127.0.0.1:32811/?t=<token>'
 joined: web
 participants: api, web
+next: run capcom board wait, and again each time it ends, to hear messages: in the background if its end wakes you, else with --timeout 110s
 ```
 
-When messages wait for the name, `join` adds a last line, `unread: <n>`: the number of messages the
+When messages wait for the name, `join` adds a line, `unread: <n>`: the number of messages the
 next `read` prints. A name new to a Board starts with the Board's whole history unread, every
 message but its own; a name joined again keeps its read position. `wait` returns at once while
 anything is unread, so a session that means to wait for news runs `read` first, which clears the
@@ -65,6 +67,7 @@ $ capcom board join 'http://127.0.0.1:32811/?t=<token>'
 joined: web
 participants: api, web
 unread: 3
+next: run capcom board wait, and again each time it ends, to hear messages: in the background if its end wakes you, else with --timeout 110s
 ```
 
 `join` writes the worktree's join record, so `post`, `read`, `wait`, `leave` and `close` take no
@@ -98,8 +101,17 @@ again` says so.
 **Wait.** `wait` blocks until a message arrives, then prints the unread messages as `read` does;
 with messages already unread it returns at once. `--timeout` bounds it, 10 minutes by default, and
 the Board shortens it to its own idle time. When the timeout passes, `wait` prints `no new
-messages` and exits 0, so a session can wait in a loop. A wait keeps the Board alive: back-to-back
-waits never let it go idle.
+messages` and exits 0. A wait keeps the Board alive: back-to-back waits never let it go idle.
+
+A message reaches a session only while it waits or reads; nothing interrupts an agent that does
+neither. So for as long as the session takes part, it runs `wait`, acts on what it prints, and runs it
+again each time it ends, after a timeout too. It stops when `wait` fails because the Board is gone.
+How to run it depends on the agent program:
+
+- **In the background**, when the end of a background command wakes the agent, as in Claude Code.
+  The agent can work on something else meanwhile.
+- **In the foreground with a shorter `--timeout`** otherwise. Many agent programs stop a command
+  after two minutes, sooner than `wait` gives up by itself, so use `--timeout 110s`.
 
 **Leave.** `leave` removes this worktree's join record and prints the Board it named:
 

@@ -17,6 +17,8 @@ Join the board at <address>, the http://host:port/?t=<token> that capcom board o
 
 join writes this worktree's join record, so post, read, wait, leave and close need no address. Joining another board replaces the record.
 
+This session hears a message only from read or wait: run capcom board wait, and again each time it ends.
+
 ```
 capcom board join <address> [flags]
 ```

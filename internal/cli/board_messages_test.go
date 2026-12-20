@@ -70,11 +70,11 @@ func TestBoardJoin_PrintsNames_ResumesAndRefusesASeventeenthName(t *testing.T) {
 	root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
 
 	stdout, stderr, exitCode := runCLI(t, root, "board", "join", instance.URL(), "--as", "alpha")
-	if want := "joined: alpha\nparticipants: alpha\n"; exitCode != ExitOK || stdout != want {
+	if want := "joined: alpha\nparticipants: alpha\n" + keepWaitingLine; exitCode != ExitOK || stdout != want {
 		t.Fatalf("join: exit %d, stdout %q, want 0 and %q\nstderr: %s", exitCode, stdout, want, stderr)
 	}
 	stdout, _, exitCode = runCLI(t, root, "board", "join", instance.URL(), "--as", "alpha")
-	if want := "joined: alpha\nparticipants: alpha\n"; exitCode != ExitOK || stdout != want {
+	if want := "joined: alpha\nparticipants: alpha\n" + keepWaitingLine; exitCode != ExitOK || stdout != want {
 		t.Errorf("join again: exit %d, stdout %q, want 0 and %q", exitCode, stdout, want)
 	}
 	client := &boardlink.Client{Address: instance.URL()}
@@ -111,7 +111,7 @@ func TestBoardJoin_MessageWaiting_PrintsUnreadAndTheNextReadReturnsIt(t *testing
 
 	stdout, stderr, exitCode := runCLI(t, alpha, "board", "join", address, "--as", "alpha")
 
-	if want := "joined: alpha\nparticipants: alpha, beta\nunread: 1\n"; exitCode != ExitOK || stdout != want {
+	if want := "joined: alpha\nparticipants: alpha, beta\nunread: 1\n" + keepWaitingLine; exitCode != ExitOK || stdout != want {
 		t.Fatalf("rejoin: exit %d, stdout %q, want 0 and %q\nstderr: %s", exitCode, stdout, want, stderr)
 	}
 	stdout, _, exitCode = runCLI(t, alpha, "board", "read")
