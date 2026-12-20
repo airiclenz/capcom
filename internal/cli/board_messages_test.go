@@ -56,7 +56,7 @@ func decodeBoardEnvelope(t *testing.T, stdout string) boardEnvelope {
 }
 
 // waitAgainNotice is what capcom board wait prints on stderr when its timeout passes.
-const waitAgainNotice = "no new messages yet, the board is still open: run capcom board wait again to keep listening\n"
+const waitAgainNotice = "no new messages yet, the board is still open: run the same command again to keep listening\n"
 
 // assertNoNewMessages fails t unless capcom board read in root prints nothing on stdout and the
 // notice no new messages on stderr, exit 0.
@@ -170,7 +170,7 @@ func TestBoardWait_MessageOrTimeout_SaysToWaitAgain(t *testing.T) {
 	if exitCode != ExitOK || !strings.HasSuffix(stdout, ")\n  | ping\n") || !strings.HasPrefix(stdout, "#1 from beta at ") {
 		t.Errorf("wait: exit %d, stdout %q, want the message from beta\nstderr: %s", exitCode, stdout, stderr)
 	}
-	if want := "run capcom board wait again to keep listening\n"; stderr != want {
+	if want := "run the same command again to keep listening\n"; stderr != want {
 		t.Errorf("wait with a message: stderr = %q, want %q", stderr, want)
 	}
 
@@ -178,6 +178,25 @@ func TestBoardWait_MessageOrTimeout_SaysToWaitAgain(t *testing.T) {
 
 	if exitCode != ExitOK || stdout != "" || stderr != waitAgainNotice {
 		t.Errorf("wait that times out: exit %d, stdout %q, stderr %q, want 0, nothing and %q", exitCode, stdout, stderr, waitAgainNotice)
+	}
+}
+
+// An agent copies the command to the end of the line, so nothing may follow it there.
+func TestBoardJoin_LastLine_EndsInACommandThatRuns(t *testing.T) {
+	address, alpha, beta := joinedRepos(t)
+	if _, stderr, exitCode := runCLI(t, beta, "board", "post", "ping"); exitCode != ExitOK {
+		t.Fatalf("post: exit %d, want 0\nstderr: %s", exitCode, stderr)
+	}
+	joined, _, _ := runCLI(t, alpha, "board", "join", address, "--as", "alpha")
+	_, command, isFound := strings.Cut(strings.TrimSuffix(joined, "\n"), "): capcom ")
+	if !isFound {
+		t.Fatalf("join stdout = %q, want it to end in a capcom command", joined)
+	}
+
+	stdout, stderr, exitCode := runCLI(t, alpha, strings.Fields(command)...)
+
+	if exitCode != ExitOK || !strings.Contains(stdout, "ping") {
+		t.Errorf("%q: exit %d, stdout %q, want 0 and the waiting message\nstderr: %s", command, exitCode, stdout, stderr)
 	}
 }
 

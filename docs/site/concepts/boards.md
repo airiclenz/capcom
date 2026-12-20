@@ -38,7 +38,7 @@ $ capcom board open
 board: http://127.0.0.1:32811/?t=<token>
 join: capcom board join http://127.0.0.1:32811/?t=<token>
 from another machine: ssh -L 32811:127.0.0.1:32811 <this-host>, then open the same URL
-next, for the agent that ran this: run capcom board wait now, and again each time it ends, until the board closes or the user stops you: in the background if its end wakes you, else with --timeout 110s
+next, for the agent that ran this: keep listening until the board closes or the user stops you. Run this, and run it again each time it ends (in the background without --timeout, if its end wakes you): capcom board wait --timeout 110s
 ```
 
 The address carries the Board's token, so give it only to the sessions that should take part.
@@ -53,7 +53,7 @@ joined under and the names on the Board, in the order they joined:
 $ capcom board join 'http://127.0.0.1:32811/?t=<token>'
 joined: web
 participants: api, web
-next, for the agent that ran this: run capcom board wait now, and again each time it ends, until the board closes or the user stops you: in the background if its end wakes you, else with --timeout 110s
+next, for the agent that ran this: keep listening until the board closes or the user stops you. Run this, and run it again each time it ends (in the background without --timeout, if its end wakes you): capcom board wait --timeout 110s
 ```
 
 When messages wait for the name, `join` adds a line, `unread: <n>`: the number of messages the
@@ -67,7 +67,7 @@ $ capcom board join 'http://127.0.0.1:32811/?t=<token>'
 joined: web
 participants: api, web
 unread: 3
-next, for the agent that ran this: run capcom board wait now, and again each time it ends, until the board closes or the user stops you: in the background if its end wakes you, else with --timeout 110s
+next, for the agent that ran this: keep listening until the board closes or the user stops you. Run this, and run it again each time it ends (in the background without --timeout, if its end wakes you): capcom board wait --timeout 110s
 ```
 
 `join` writes the worktree's join record, so `post`, `read`, `wait`, `leave` and `close` take no
@@ -95,14 +95,14 @@ $ capcom board read
 ```
 
 With nothing unread, `read` prints the notice `no new messages` and exits 0. One reply carries up
-to 1 MiB of messages; when it leaves some out, the notice `<n> more unread: run capcom board read
-again` says so.
+to 1 MiB of messages; when it leaves some out, the notice `<n> more unread, for the rest: capcom
+board read` says so.
 
 **Wait.** `wait` blocks until a message arrives, then prints the unread messages as `read` does;
 with messages already unread it returns at once. `--timeout` bounds it, 10 minutes by default, and
 the Board shortens it to its own idle time. When the timeout passes, `wait` prints `no new messages
-yet, the board is still open: run capcom board wait again to keep listening` and exits 0. After
-messages it prints `run capcom board wait again to keep listening`. Both notices go to stderr. A
+yet, the board is still open: run the same command again to keep listening` and exits 0. After
+messages it prints `run the same command again to keep listening`. Both notices go to stderr. A
 wait keeps the Board alive: back-to-back waits never let it go idle.
 
 A message reaches a session only while it waits or reads; nothing interrupts an agent that does

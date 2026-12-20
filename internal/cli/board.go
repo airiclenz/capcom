@@ -57,7 +57,7 @@ const (
 	boardListenWarning  = "--%s %s: plain HTTP; the token and every message travel in clear"
 	boardAnyHostWarning = "the board listens on every address; use this machine's name or address as the host " +
 		"from another machine, " + loopbackHost + " on this one"
-	boardKeepWaitingLine = "next, for the agent that ran this: run capcom board wait now, and again each time it ends, until the board closes or the user stops you: in the background if its end wakes you, else with --timeout 110s\n"
+	boardKeepWaitingLine = "next, for the agent that ran this: keep listening until the board closes or the user stops you. Run this, and run it again each time it ends (in the background without --timeout, if its end wakes you): capcom board wait --timeout 110s\n"
 	boardExitLine        = "board closed: %s\n"
 	boardClosedLine      = "board closed: %s\n"
 )

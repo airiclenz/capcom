@@ -57,9 +57,9 @@ const (
 // record.
 const (
 	boardNoMessagesNotice = "no new messages"
-	boardWaitAgainNotice  = "no new messages yet, the board is still open: run capcom board wait again to keep listening"
-	boardWaitOnNotice     = "run capcom board wait again to keep listening"
-	boardMoreNotice       = "%d more unread: run capcom board read again"
+	boardWaitAgainNotice  = "no new messages yet, the board is still open: run the same command again to keep listening"
+	boardWaitOnNotice     = "run the same command again to keep listening"
+	boardMoreNotice       = "%d more unread, for the rest: capcom board read"
 	boardNotJoinedNotice  = "no joined board"
 )
 
