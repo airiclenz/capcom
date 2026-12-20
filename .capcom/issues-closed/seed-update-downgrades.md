@@ -1,10 +1,12 @@
 ---
 title: An older capcom's know seed --update replaces a newer seeded Note with older text
-status: open
+status: done
 type: bug
 priority: 3
 plan: 2026-12-19 - 01 - ready-issues-plan
 created: 2026-12-19T16:54:31Z
+closed: 2026-12-20T02:47:45Z
+reason: "Fixed in d28e094 on the hash list of 5c4b384: an unedited Note with a text this binary does not know is skipped as newer, and check gives no warning; released binaries up to 0.19.5 still downgrade (plan \"2026-12-19 - 01 - ready-issues-plan\", archived in e7d7238)"
 ---
 
 `capcom know seed --update` run with an older capcom replaces a seeded Note that holds a newer

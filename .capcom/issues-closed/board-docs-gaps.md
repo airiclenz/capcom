@@ -1,10 +1,12 @@
 ---
 title: Docs lag behind the board and web UI in four places
-status: open
+status: done
 type: task
 priority: 4
 plan: 2026-12-19 - 01 - ready-issues-plan
 created: 2026-12-19T18:46:21Z
+closed: 2026-12-20T02:47:46Z
+reason: "Fixed in 12adb6e: websrv.md, json-output.md and llms.txt match the code; the duplicate changelog entries were merged in 4068ae7 (plan \"2026-12-19 - 01 - ready-issues-plan\", archived in e7d7238)"
 ---
 
 Found by the test checklist of 2026-12-19:
