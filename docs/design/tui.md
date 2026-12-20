@@ -49,7 +49,8 @@ capcom ui [issues|ready|knowledge|closed|board] [id]
 - **Tab bar**: Issues, Ready, Knowledge, Closed, Board, in that order for `1 2 3 4 5`. Each tab
   keeps its own selection, expanded nodes and filter; Board has none of the three, and no count. The open tab and each tab's selection persist across runs
   in `ui-state.yaml`, per worktree (ADR 0015): a tab change saves at once, a selection change one
-  second after the last (`internal/ui/uistate.go` debounces), and quitting flushes a pending save;
+  second after the last (`internal/ui/uistate.go` debounces), and quitting flushes a pending save
+  and stores a tab opened by argument;
   the first failed load or save of a session is a status-bar notice. A `─` rule in the border colour sets it off from the panes,
   with `┬` above the divider, mirroring the `┴` rule above the status bar. The bar's right end reads
   `v<version> · capcom` in the muted hints style, its last character in the frame's last column,

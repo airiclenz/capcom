@@ -105,7 +105,11 @@ Recast at the regression check (2026-12-19).
 **Closes:** board-tab-long-lines
 **Commit:** `fix(ui): wrap long message lines and show TABs on the Board tab`
 
-## 5. ui: remember a tab opened by argument
+## 5. ui: remember a tab opened by argument — ✅ DONE (2026-12-20)
+
+NOTES (2026-12-20): when the state file cannot be read at quit, the save of the given tab leaves the file as it is and its error goes unreported, as for every failed save at quit.
+NOTES (2026-12-20): consequential edit — internal/ui/ui.go: made necessary by the save of the given tab in internal/ui/uistate.go (the doc comment of Run lists what quitting writes)
+NOTES (2026-12-20): consequential edit — docs/design/tui.md: made necessary by the save of the given tab in internal/ui/uistate.go (it lists what quitting saves)
 
 **What:**
 Recast at the regression check (2026-12-19).

@@ -375,3 +375,168 @@ func addTestWorktree(t *testing.T, ts *testStore) *testStore {
 	})
 	return &testStore{root: worktree, store: opened, index: issueIndex}
 }
+
+// storeStartSelections writes the worktree state file of options holding tab and the ids a start
+// with no file selects, so a later start on it changes no selection, and returns what it holds.
+func storeStartSelections(t *testing.T, options Options, tab Tab) userconfig.WorktreeState {
+	t.Helper()
+	state := startModel(t, options, worktreeStateWidth, 30).worktreeSnapshot()
+	state.Tab = tab.String()
+	if err := userconfig.SaveWorktreeState(options.UIStatePath, state); err != nil {
+		t.Fatalf("SaveWorktreeState: %v", err)
+	}
+	return state
+}
+
+// readStateFile returns the bytes of the worktree state file at path, as a string.
+func readStateFile(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the state file: %v", err)
+	}
+	return string(content)
+}
+
+// openedByArgument returns options as capcom ui <tab> sets them.
+func openedByArgument(options Options, tab Tab) Options {
+	options.Tab = tab
+	options.IsTabGiven = true
+	return options
+}
+
+// quitAndFlush quits m with q and flushes its worktree state, as Run does.
+func quitAndFlush(t *testing.T, m model) {
+	t.Helper()
+	m = press(t, m, runeKey('q'))
+	if err := m.flushWorktreeState(); err != nil {
+		t.Fatalf("flushWorktreeState: %v", err)
+	}
+}
+
+func TestWorktreeState_TabOpenedByArgument_IsStoredOnQuitWithTheSelectionsKept(t *testing.T) {
+	ts := newTestStore(t, worktreeStateFiles())
+	for _, tab := range tabOrder {
+		t.Run(tab.String(), func(t *testing.T) {
+			options := newTestOptions(t, ts)
+			storedTab := TabReady
+			if tab == TabReady {
+				storedTab = TabIssues
+			}
+			want := storeStartSelections(t, options, storedTab)
+
+			m := startModel(t, openedByArgument(options, tab), worktreeStateWidth, 30)
+			beforeQuit := readWorktreeState(t, options.UIStatePath)
+			quitAndFlush(t, m)
+
+			if beforeQuit != want {
+				t.Errorf("stored state before q = %+v, want %+v: nothing is saved at the start", beforeQuit, want)
+			}
+			want.Tab = tab.String()
+			if got := readWorktreeState(t, options.UIStatePath); got != want {
+				t.Errorf("stored state = %+v, want %+v", got, want)
+			}
+			if got := startModel(t, options, worktreeStateWidth, 30).tab; got != tab {
+				t.Errorf("tab of the next start = %v, want %v", got, tab)
+			}
+		})
+	}
+}
+
+func TestWorktreeState_QuitBeforeTheFirstRead_StoresTheGivenTabAndKeepsTheIDs(t *testing.T) {
+	ts := newTestStore(t, worktreeStateFiles())
+	options := newTestOptions(t, ts)
+	want := userconfig.WorktreeState{Tab: "ready", Ready: "beta", Issues: "delta", Knowledge: "setup", Closed: "finished"}
+	if err := userconfig.SaveWorktreeState(options.UIStatePath, want); err != nil {
+		t.Fatalf("SaveWorktreeState: %v", err)
+	}
+	m := newModel(openedByArgument(options, TabBoard))
+	t.Cleanup(m.cancelBoard)
+
+	quitAndFlush(t, m)
+
+	want.Tab = "board"
+	if got := readWorktreeState(t, options.UIStatePath); got != want {
+		t.Errorf("stored state = %+v, want %+v", got, want)
+	}
+}
+
+func TestWorktreeState_FlushOfAGivenTab_KeepsTheSelectionAnotherSessionSaved(t *testing.T) {
+	ts := newTestStore(t, worktreeStateFiles())
+	options := newTestOptions(t, ts)
+	want := storeStartSelections(t, options, TabReady)
+	given := startModel(t, openedByArgument(options, TabBoard), worktreeStateWidth, 30)
+	other := startModel(t, options, worktreeStateWidth, 30)
+	quitAndFlush(t, press(t, other, runeKey('j')))
+
+	quitAndFlush(t, given)
+
+	want.Tab = "board"
+	want.Ready = "beta"
+	if got := readWorktreeState(t, options.UIStatePath); got != want {
+		t.Errorf("stored state = %+v, want %+v", got, want)
+	}
+}
+
+func TestWorktreeState_TabChangeAfterAGivenTab_LeavesNothingToSaveOnQuit(t *testing.T) {
+	ts := newTestStore(t, worktreeStateFiles())
+	options := newTestOptions(t, ts)
+	storeStartSelections(t, options, TabReady)
+	m := startModel(t, openedByArgument(options, TabBoard), worktreeStateWidth, 30)
+
+	m = press(t, m, runeKey('3'))
+	if err := os.Remove(options.UIStatePath); err != nil {
+		t.Fatalf("remove the state file: %v", err)
+	}
+	quitAndFlush(t, m)
+
+	if _, err := os.Stat(options.UIStatePath); !os.IsNotExist(err) {
+		t.Errorf("stat the state file after q = %v, want it missing: the tab change was saved already", err)
+	}
+}
+
+func TestWorktreeState_GivenTabOverAFileMadeMalformed_LeavesItAsItIs(t *testing.T) {
+	ts := newTestStore(t, worktreeStateFiles())
+	options := newTestOptions(t, ts)
+	storeStartSelections(t, options, TabReady)
+	m := startModel(t, openedByArgument(options, TabBoard), worktreeStateWidth, 30)
+	malformed := "ui:\n  tab: [issues]\n"
+	writeTestFile(t, options.UIStatePath, malformed)
+
+	err := m.flushWorktreeState()
+
+	if err == nil {
+		t.Error("flushWorktreeState = nil, want the error of the malformed file")
+	}
+	if got := readStateFile(t, options.UIStatePath); got != malformed {
+		t.Errorf("state file = %q, want it unchanged %q", got, malformed)
+	}
+}
+
+func TestWorktreeState_StartAndQuitWithNothingToSave_LeavesTheFilesBytes(t *testing.T) {
+	ts := newTestStore(t, worktreeStateFiles())
+	cases := []struct {
+		name      string
+		configure func(Options) Options
+	}{
+		{name: "no argument", configure: func(options Options) Options { return options }},
+		{name: "the stored tab as argument", configure: func(options Options) Options {
+			return openedByArgument(options, TabIssues)
+		}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			options := newTestOptions(t, ts)
+			storeStartSelections(t, options, TabIssues)
+			// A comment no save keeps shows any rewrite, one with the same values included.
+			content := readStateFile(t, options.UIStatePath) + "# kept only while nothing writes\n"
+			writeTestFile(t, options.UIStatePath, content)
+
+			quitAndFlush(t, startModel(t, testCase.configure(options), worktreeStateWidth, 30))
+
+			if got := readStateFile(t, options.UIStatePath); got != content {
+				t.Errorf("state file = %q, want it unchanged %q", got, content)
+			}
+		})
+	}
+}

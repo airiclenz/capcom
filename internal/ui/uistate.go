@@ -31,6 +31,9 @@ type worktreeTracking struct {
 	// isSavePending reports a selection change not yet saved.
 	sequence      int
 	isSavePending bool
+	// isTabPending reports that the tab the command line named is not the stored one and no save
+	// has been asked for since the start, which would have stored it.
+	isTabPending bool
 	// isFailureReported reports a failed save shown in the status bar; later failures are silent.
 	isFailureReported bool
 }
@@ -82,6 +85,20 @@ func (s *worktreeStateSaver) write() tea.Msg {
 	}
 	s.written = s.asked
 	return worktreeStateSavedMsg{err: userconfig.SaveWorktreeState(s.path, s.state)}
+}
+
+// writeTab replaces the stored tab with tab and keeps everything else the file holds now, which
+// another session may have saved since this one started. A file it cannot read is left as it is,
+// and the read's error returned.
+func (s *worktreeStateSaver) writeTab(tab Tab) error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	state, err := userconfig.LoadWorktreeState(s.path)
+	if err != nil {
+		return err
+	}
+	state.Tab = tab.String()
+	return userconfig.SaveWorktreeState(s.path, state)
 }
 
 // worktreeSnapshot returns what the worktree state file is to hold: the open tab and the id
@@ -138,6 +155,7 @@ func (m model) trackWorktreeState(msg tea.Msg, before userconfig.WorktreeState, 
 	case after.Tab != before.Tab:
 		m.worktree.sequence++
 		m.worktree.isSavePending = false
+		m.worktree.isTabPending = false
 		return m, tea.Batch(cmd, m.worktree.saver.save(after))
 	case after != before:
 		m.worktree.sequence++
@@ -187,6 +205,7 @@ func (m model) applySelectionSave(msg selectionSaveMsg) (model, tea.Cmd) {
 		return m, nil
 	}
 	m.worktree.isSavePending = false
+	m.worktree.isTabPending = false
 	return m, m.worktree.saver.save(m.worktreeSnapshot())
 }
 
@@ -202,11 +221,16 @@ func (m model) applyWorktreeStateSaved(msg worktreeStateSavedMsg) model {
 }
 
 // flushWorktreeState writes the worktree state file at once, when a selection change is still
-// waiting for its debounce tick or a save has not run yet, and returns the write's error. Run calls
-// it with the final model once the program ended, so quitting loses no change.
+// waiting for its debounce tick or a save has not run yet, and returns the write's error. When only
+// the tab the command line named is not stored yet, it replaces the tab alone, so a session that
+// selected nothing new overwrites no selection another one saved. Run calls it with the final model
+// once the program ended, so quitting loses no change.
 func (m model) flushWorktreeState() error {
-	if m.worktree.isSavePending {
+	switch {
+	case m.worktree.isSavePending:
 		m.worktree.saver.save(m.worktreeSnapshot())
+	case m.worktree.isTabPending:
+		return m.worktree.saver.writeTab(m.tab)
 	}
 	saved, _ := m.worktree.saver.write().(worktreeStateSavedMsg)
 	return saved.err

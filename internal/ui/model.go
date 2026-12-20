@@ -233,7 +233,8 @@ type model struct {
 // opens on options.Tab when options.IsTabGiven or the file stores no tab, otherwise on the stored
 // tab, Ready when no tab has that name; options.ID is selected in options.Tab when it is set, and
 // each other tab selects the id the file stores for it. A worktree state file that cannot be used
-// leaves no tab and no ids stored, with a notice in the status bar. It loads the user config at options.UserConfigPath,
+// leaves no tab and no ids stored, with a notice in the status bar. A tab the command line named
+// that is not the stored one waits for flushWorktreeState to store it. It loads the user config at options.UserConfigPath,
 // or at userconfig.Path when that is empty, creating the file when it is missing; a config that
 // cannot be used leaves the model on userconfig.Default with a notice in the status bar. It
 // starts both divider ratios, the split layout's and the stacked layout's, and the layout choice
@@ -246,6 +247,7 @@ func newModel(options Options) model {
 	config, notice := loadUserConfig(options.UserConfigPath)
 	userState, saver, stateNotice := loadUserState(options.UserStatePath)
 	worktreeState, worktreeSaver, worktreeStateNotice := loadWorktreeState(options.UIStatePath, options.Store)
+	isTabPending := options.IsTabGiven && options.Tab.String() != worktreeState.Tab
 	writer := clipboardWriter(options.Store.WorktreeRoot)
 	boardCtx, cancelBoard := context.WithCancel(context.Background())
 	m := model{
@@ -269,7 +271,7 @@ func newModel(options Options) model {
 		stateSaver:          saver,
 		stateNotice:         stateNotice,
 		worktreeStateNotice: worktreeStateNotice,
-		worktree:            worktreeTracking{saver: worktreeSaver},
+		worktree:            worktreeTracking{saver: worktreeSaver, isTabPending: isTabPending},
 		boardRecordPath:     boardlink.JoinRecordPath(index.Dir(options.Store)),
 		boardSource:         clientSource{},
 		boardCtx:            boardCtx,

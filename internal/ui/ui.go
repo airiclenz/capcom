@@ -143,7 +143,8 @@ type Size struct {
 // there. A stored tab or id that no longer applies falls back to Ready or the first row without
 // a word; a worktree state file it cannot load is reported in the status bar and the UI runs on.
 // A tab change is saved to that file at once and a selection change a second after the last one;
-// quitting writes a change still waiting. The first save that fails this session is reported in
+// quitting writes a change still waiting, and a tab the command line named that is not the stored
+// one. The first save that fails this session is reported in
 // the status bar, later ones are not, and the UI runs on.
 //
 // With options.TracePath set, Run appends to that file, created with mode 0600 when missing, one

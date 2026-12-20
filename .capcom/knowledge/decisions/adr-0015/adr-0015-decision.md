@@ -20,7 +20,11 @@ empty value is left out.
 **Only `capcom ui` reads and writes it.** It reads the file once, when it starts, and does not
 create it then. A change of tab saves at once. A change of selection saves one second after the
 last change, so a run of moves writes the file once. Quitting writes a selection change still
-waiting for its second. Each write creates the directory when missing and replaces the whole file
+waiting for its second. A tab given as an argument is saved on quit only, so a killed terminal
+loses it, and unless a save during the session has stored it already, that save reads the file
+again and replaces only `tab`, so it keeps the selections another session saved meanwhile; for
+this case it supersedes both "It reads the file once, when it starts" above and the rejection of
+"Write only on quit" in `adr-0015-rejected`. Each write creates the directory when missing and replaces the whole file
 through a temp file renamed into place, so a reader never sees a half-written file. Every other
 command neither reads nor writes it.
 

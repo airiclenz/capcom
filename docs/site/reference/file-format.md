@@ -972,7 +972,10 @@ and the first row; none of these fallbacks is reported.
 
 `capcom ui` reads the file once, when it starts, and does not create it then. A change of tab
 writes it at once; a change of selection writes it one second after the last change, so a run of
-moves writes it once, and quitting writes a change still waiting. Each write creates the directory
+moves writes it once, and quitting writes a change still waiting. A tab given as an argument is
+saved on quitting only, so a killed terminal loses it: unless a save during the session has stored
+it already, `capcom ui` then reads the file again and replaces only `tab`, keeping the selections
+another session saved meanwhile. Each write creates the directory
 when missing and replaces the whole file through a temp file renamed into place, so a key it does
 not know is not kept; when reading, an unknown key is ignored silently. Malformed YAML, a value
 that is not a string, or a file that cannot be read is reported once in the status bar, and
