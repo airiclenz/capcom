@@ -208,9 +208,10 @@ func parseTokenFile(data []byte) (string, string, bool) {
 	return token, strings.TrimSuffix(purpose, tokenLineEnd), true
 }
 
-// removeFile deletes the file at path; a file already gone is no failure. Errors name path.
+// removeFile deletes the file at path, waiting briefly on Windows for a process that holds it open;
+// a file already gone is no failure. Errors name path.
 func removeFile(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := nodefile.RemoveFile(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil

@@ -138,7 +138,7 @@ The warning fits text and `--json` output: the board listens on every address; u
 **Closes:** board-listen-addresses
 **Commit:** `fix(board): print a usable address and ssh target for --listen`
 
-## 7. lock: retry removing a Lock token file on Windows
+## 7. lock: retry removing a Lock token file on Windows — ✅ DONE (2026-12-20)
 
 **What:**
 **Goal:** Removing a Lock token file goes through `nodefile.RemoveFile`, so a release on Windows survives another capcom reading the file at that moment.
