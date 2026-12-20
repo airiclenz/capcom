@@ -151,7 +151,7 @@ The warning fits text and `--json` output: the board listens on every address; u
 **Closes:** lock-token-remove-windows
 **Commit:** `fix(lock): retry removing a token file another process reads on Windows`
 
-## 8. docs: catch up with the board and the web UI
+## 8. docs: catch up with the board and the web UI — ✅ DONE (2026-12-20)
 
 **What:**
 **Goal:** `docs/design/websrv.md` says the server is built; `json-output.md` lists `capcom board` among the command groups that refuse `--json`; the briefing line in `llms.txt` names the web UI and the board, as `docs/site/agents/briefing.md` already does.

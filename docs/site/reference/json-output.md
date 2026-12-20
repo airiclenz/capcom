@@ -9,9 +9,10 @@ machine-readable formats: `--json`, which every command takes except `capcom ui`
 (`capcom ui` takes it only with `--web`, and refuses it without), and `--kv`, which some commands
 take. Both are stable: a script written against them
 keeps working as capcom grows. A command group called without a subcommand (`capcom`,
-`capcom know`, `capcom dep`, `capcom lock`, `capcom related`) prints its help in text, so with
-`--json` it is refused: a usage error `<path> does not support --json`, exit 2; `capcom ui`
-without `--web` is refused the same way, as `capcom ui does not support --json without --web`.
+`capcom know`, `capcom dep`, `capcom lock`, `capcom related`, `capcom board`) prints its help in
+text, so with `--json` it is refused: a usage error `<path> does not support --json`, exit 2;
+`capcom ui` without `--web` is refused the same way, as
+`capcom ui does not support --json without --web`.
 Help (`capcom help` and any `--help`) and `capcom completion` are not commands of the tracker: they
 print their text whatever `--json` says.
 

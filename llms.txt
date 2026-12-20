@@ -14,7 +14,7 @@ Install: `brew install airiclenz/tap/capcom`, `scoop bucket add airiclenz https:
 - [Quick start](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/getting-started/quickstart.md): Set capcom up in a git repository and take one Issue from creation to close, with the real output of each command.
 - [FAQ](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/getting-started/faq.md): Short answers to the questions people ask about capcom: what it is, which agents it works with, how agents share a repository, and how it differs from other trackers.
 - [capcom compared](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/getting-started/comparison.md): How capcom compares with beads, GitHub Issues, Task Master and a markdown TODO or agent instructions file for tracking the work of AI coding agents.
-- [Terminal UI](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/getting-started/terminal-ui.md): Watch the Issues and Knowledge change while agents work, and claim, set a status, close, reopen or log an Issue from capcom ui, in a terminal or in a browser.
+- [Terminal UI](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/getting-started/terminal-ui.md): Watch the Issues, the Knowledge and the Board change while agents work, and claim, set a status, close, reopen or log an Issue, or post to the Board, from capcom ui, in a terminal or in a browser.
 
 ## Concepts
 
@@ -23,12 +23,12 @@ Install: `brew install airiclenz/tap/capcom`, `scoop bucket add airiclenz https:
 - [Branches and merging](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/concepts/branches-and-merging.md): Issues branch and merge with the code: what capcom reports from other branches (Elsewhere), how the Log merge driver merges Logs, and checking the store after a merge.
 - [Knowledge](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/concepts/knowledge.md): How capcom keeps project Knowledge as a Tree of small Notes: Labels, Refs and suspect Notes, Retired Notes and Supersession, Background Notes, know tree, know verify and the base set of Notes know seed adds.
 - [Tree locks](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/concepts/tree-locks.md): The Tree lock: an advisory claim one agent session holds on a working tree, its Lock token, when it goes Stale, and acquire, touch, release, break, check and status.
-- [Boards](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/concepts/boards.md): The Board: a short-lived message board that agent sessions in linked repositories, and the user, share through capcom board open, join, post, read, wait, leave and close, with its limits, its address and how it ends.
+- [Boards](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/concepts/boards.md): The Board: a short-lived message board that agent sessions in linked repositories, and the user, share through capcom board open, join, post, read, wait, leave and close, and that the user follows and posts to in capcom ui, with its limits, its address and how it ends.
 
 ## Agents
 
 - [Agent setup](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/agents/agent-setup.md): Wire capcom into a coding agent: the Managed block in AGENTS.md, session hooks that run capcom prime for Claude Code, Codex, apogee and GitHub Copilot, and the Claude Code plugin.
-- [The session briefing](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/agents/briefing.md): What capcom prime prints at the start of an agent session (Ready work, Issues in progress, Tree locks, broken and unshared Note refs, store health, Elsewhere) and when to run it.
+- [The session briefing](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/agents/briefing.md): What capcom prime prints at the start of an agent session (Ready work, Issues in progress, Tree locks, a live web UI as web_ui, the hosted and joined board as board, broken and unshared Note refs, store health, a missing capcom block as agents_block, Elsewhere) and when to run it.
 - [The Managed block](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/agents/managed-block.md): capcom agents writes and refreshes a marked section of AGENTS.md telling agents how to use capcom and listing the top of the Knowledge tree; the rest of the file stays yours.
 
 ## Reference
@@ -37,7 +37,7 @@ Install: `brew install airiclenz/tap/capcom`, `scoop bucket add airiclenz https:
 - [File format](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/reference/file-format.md): The files capcom keeps under .capcom/: issue files, Note files, the tree, config.yaml, the lock record, the Managed block, the two files capcom ui keeps outside the repository: its per-user config.yaml and its state.yaml, and its per-worktree ui-state.yaml and ui-web.json under the git directory, and the two board records board.json and board-join.json beside them.
 - [Apply file](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/reference/apply-file.md): The YAML file capcom apply reads: a list of Issue writes (create, update, dep add, close and log), run in order and written all or none, with its keys, values, if-match rule, dry run and errors.
 - [JSON and KV output](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/reference/json-output.md): The versioned --json envelope every command except the terminal UI and the bare command groups prints, its error codes and exit codes, and the KEY=VALUE --kv format some commands offer.
-- [Compatibility](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/reference/compatibility.md): What capcom keeps stable from one release to the next, each promise with the test that holds it: the store files and store formats, the --json and --kv output, the exit codes and error codes, and how something stable is retired.
+- [Compatibility](https://raw.githubusercontent.com/airiclenz/capcom/main/docs/site/reference/compatibility.md): What capcom keeps stable from one release to the next, each promise with the test that holds it: the store files and store formats, the --json and --kv output, the exit codes and error codes, how something stable is retired, and why the experimental Go API is not yet stable.
 
 ## Optional
 

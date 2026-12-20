@@ -1,6 +1,6 @@
 # internal/websrv: the web layer for ui-web and boards
 
-Status: design agreed 2026-12-18; not built. Callers: `ui-web` (built first) and `agent-board`
+Status: design agreed 2026-12-18; built. Callers: `ui-web` (built first) and `agent-board`
 (ADR 0026). Three alternative interfaces were drafted (minimal, ports and adapters, common caller);
 this is the hybrid the owner ratified.
 
