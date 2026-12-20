@@ -495,6 +495,31 @@ func TestWorktreeState_TabChangeAfterAGivenTab_LeavesNothingToSaveOnQuit(t *test
 	}
 }
 
+func TestWorktreeState_SelectionSaveAfterAGivenTab_LeavesNothingToSaveOnQuit(t *testing.T) {
+	ts := newTestStore(t, worktreeStateFiles())
+	options := newTestOptions(t, ts)
+	want := storeStartSelections(t, options, TabIssues)
+	m := startModel(t, openedByArgument(options, TabReady), worktreeStateWidth, 30)
+	ticks := captureSaveTicks(&m)
+
+	m = press(t, m, runeKey('j'))
+	m = press(t, m, (*ticks)[len(*ticks)-1])
+	saved := readWorktreeState(t, options.UIStatePath)
+	if err := os.Remove(options.UIStatePath); err != nil {
+		t.Fatalf("remove the state file: %v", err)
+	}
+	quitAndFlush(t, m)
+
+	want.Tab = "ready"
+	want.Ready = "beta"
+	if saved != want {
+		t.Errorf("stored state after the tick = %+v, want %+v", saved, want)
+	}
+	if _, err := os.Stat(options.UIStatePath); !os.IsNotExist(err) {
+		t.Errorf("stat the state file after q = %v, want it missing: the selection save stored the tab", err)
+	}
+}
+
 func TestWorktreeState_GivenTabOverAFileMadeMalformed_LeavesItAsItIs(t *testing.T) {
 	ts := newTestStore(t, worktreeStateFiles())
 	options := newTestOptions(t, ts)
