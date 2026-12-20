@@ -272,14 +272,14 @@ func (a *app) emitBoard(cmd *cobra.Command, instance websrv.Instance, state, nam
 	}
 	printed := instance
 	tunnelTarget := host
-	ip := net.ParseIP(host) // nil for a name or a zoned address: neither unspecified nor loopback
+	ip := net.ParseIP(host) // nil for a name or a zoned address: neither unspecified nor a tunnel's end
 	if host == "" || ip.IsUnspecified() {
 		printed.Addr = thisHostPlaceholder + ":" + port
 		tunnelTarget = loopbackHost
 		warnings = append(warnings, boardAnyHostWarning)
 	}
 	nextStep := webTunnelSameURL
-	if !ip.IsLoopback() {
+	if !isTunnelEnd(ip) {
 		// The tunnel ends on the other machine's loopback, not at the printed host.
 		tunneled := instance
 		tunneled.Addr = net.JoinHostPort(loopbackHost, port)
@@ -292,6 +292,12 @@ func (a *app) emitBoard(cmd *cobra.Command, instance websrv.Instance, state, nam
 			tunnelLine(port, tunnelTarget, nextStep),
 		Warnings: warnings,
 	})
+}
+
+// isTunnelEnd reports whether ssh -L listens on ip on the machine that runs it: 127.0.0.1 and ::1,
+// and no other loopback address, such as 127.0.0.2.
+func isTunnelEnd(ip net.IP) bool {
+	return ip.Equal(net.ParseIP(loopbackHost)) || ip.Equal(net.IPv6loopback)
 }
 
 // boardExitWords names the way a board's server ended in boardExitLine.

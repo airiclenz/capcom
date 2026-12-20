@@ -208,6 +208,13 @@ func TestBoardOpen_BoundAddress_PrintsAUsableHostAndTunnel(t *testing.T) {
 				"from another machine: ssh -L 7700:[fd00::5]:7700 <this-host>, then join http://127.0.0.1:7700/?t=secret-token\n",
 		},
 		{
+			name:  "another IPv4 loopback address",
+			bound: "127.0.0.2:7700",
+			want: "board: http://127.0.0.2:7700/?t=secret-token\n" +
+				"join: capcom board join http://127.0.0.2:7700/?t=secret-token\n" +
+				"from another machine: ssh -L 7700:127.0.0.2:7700 <this-host>, then join http://127.0.0.1:7700/?t=secret-token\n",
+		},
+		{
 			name:  "IPv6 loopback",
 			bound: "[::1]:7700",
 			want: "board: http://[::1]:7700/?t=secret-token\n" +
