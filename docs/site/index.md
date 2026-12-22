@@ -11,7 +11,7 @@ sidebar: { order: 0 }
 capcom is a command-line issue tracker and project knowledge base built for AI coding agents such
 as Claude Code, OpenAI Codex, Cursor, Gemini CLI and Aider, and for the people working beside
 them. Issues and knowledge Notes are plain markdown files under `.capcom/`, versioned in git with
-your code. There is no server, no account and no database to sync: one binary for Linux, macOS and
+your code. There is no server to run, no account and no database to sync: one binary for Linux, macOS and
 Windows.
 
 In spaceflight, CAPCOM is the one voice on the ground that talks to the crew. `capcom` plays that

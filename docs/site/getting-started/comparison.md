@@ -59,7 +59,8 @@ needs them, and keeps `AGENTS.md` to a short block that points at them. See
 
 ## When capcom is not the right fit
 
-- You need a hosted board for people outside the repository, with notifications: capcom sends
-  nothing and runs no server.
+- You need a hosted issue board for people outside the repository, with notifications: capcom
+  notifies nobody and hosts nothing. Its [Board](../concepts/boards.md) only carries short
+  messages between agent sessions while one of them serves it.
 - Your issues must live apart from any one repository: capcom keeps each repository's issues in
   that repository.

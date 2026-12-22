@@ -12,7 +12,7 @@
 capcom is a command-line issue tracker, task manager and project knowledge base for AI coding
 agents such as Claude Code, apogee, OpenAI Codex, Cursor, Gemini CLI, Aider and GitHub Copilot, and for
 the people working beside them. Issues and notes are plain markdown files in your git repository.
-No server, no account, no database to sync. One binary for Linux, macOS and Windows, written in
+No server to run, no account, no database to sync. One binary for Linux, macOS and Windows, written in
 Go, with a command line for agents and a terminal UI for people. The name comes from spaceflight,
 where CAPCOM is the one voice on the ground that talks to the crew; capcom is not affiliated with
 Capcom Co., Ltd., the video game company.
@@ -242,10 +242,12 @@ that name belongs to the system C compiler.
 capcom stays one binary over files in git. These would bring back a second store, a background
 process or a sync chore, so they will not be added:
 
-- **A server or hosting.** The repository is the only store; git already handles many writers.
+- **A server for the store, or hosting.** The repository is the only store; git already handles
+  many writers. `capcom ui --web` and `capcom board open` serve a browser and a short-lived message
+  board, only while you run them.
 - **A daemon or background sync.** capcom runs only while a command runs. It never fetches,
   pushes or merges.
-- **Notifications.** capcom sends nothing; `capcom prime` shows what changed when asked.
+- **Notifications.** capcom notifies nobody; `capcom prime` shows what changed when asked.
 
 ## FAQ
 
@@ -275,15 +277,18 @@ agent's private memory, so another agent, or a person, picks up where it stopped
 
 **Does capcom need a server, an account or a database?**
 No. Issues and Notes are files in your repository. The SQLite index is a local cache under the
-git directory, never committed, and capcom makes no network calls.
+git directory, never committed. capcom never fetches, pushes or calls a service. Only two optional
+features use the network, between computers you choose: a message
+[board](docs/site/concepts/boards.md) and the browser UI, `capcom ui --web`.
 
 **What does capcom store about me?**
 Each Log entry records an author name (from `git config user.name` or similar, never an email)
 and a date. The search index under the git directory keeps a full-text copy of every issue and
 Note so searches are fast; delete it and capcom rebuilds it. A Tree lock record stores who holds
 the lock (`user@host` by default), the host name, your user name and the holding process id, and
-small empty guard files stay beside the records after a lock is released. Nothing leaves your
-computer unless you commit and push it. [PRIVACY.md](PRIVACY.md) has the full detail.
+small empty guard files stay beside the records after a lock is released. A board or the browser
+UI keeps a small record with its address and access token. Nothing leaves your computer unless you
+commit and push it, or use a board or the browser UI across computers. [PRIVACY.md](PRIVACY.md) has the full detail.
 
 **How do a team and several agents share issues?**
 Through git: push, pull and merge. Each issue is its own file, so edits to different issues

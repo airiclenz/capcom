@@ -1,6 +1,6 @@
 # Privacy policy — capcom
 
-*Last updated: 2026-12-13. Applies to the capcom command-line tool from version 0.19.1 onward,
+*Last updated: 2026-12-22. Applies to the capcom command-line tool from version 0.19.1 onward,
 however it is installed (Homebrew, Scoop, winget, `go install` or a release archive).*
 
 capcom is an open-source, git-native issue tracker that runs on your computer. It is published
@@ -8,12 +8,14 @@ by Airic Lenz (https://github.com/airiclenz) under the MIT licence.
 
 ## In short
 
-- capcom collects nothing for its author. It has no account, no server, no telemetry, no
-  analytics and no crash reporting.
-- capcom opens no network connections of its own. Everything it reads and writes stays on your
-  computer, in your repository and its git directory.
+- capcom collects nothing for its author. It has no account, no telemetry, no analytics and no
+  crash reporting, and its author runs no server for it.
+- capcom never connects to its author or to any third party. It uses the network only for two
+  features you start yourself, a message board (`capcom board`) and the browser UI
+  (`capcom ui --web`), and only between the computers you choose.
 - What leaves your computer is up to you. capcom never commits, pushes or fetches. Issues and
-  notes reach other people only when you commit and push them with git.
+  notes reach other people when you commit and push them with git, and board messages reach the
+  sessions you give the board's address to.
 
 ## What capcom accesses
 
@@ -45,6 +47,20 @@ writes to the repository or contacts a remote.
   kept in a separate file readable only by you (mode 0600); the record holds only its hash.
 - A random worktree id (linked worktrees only) and, if you use `capcom ui`, the last tab and
   selected issues.
+- While `capcom ui --web` or `capcom board open` runs, a record of that server: `ui-web.json` or
+  `board.json`. It holds the process id and start time, the address and the access token in clear.
+  It is removed when the server stops, or, after a crash, by the next capcom command that reads it.
+- If a worktree joined a board, `board-join.json`: the board's address with its access token in
+  clear, the names used there, for each how many messages were received and are unread and when
+  that was last seen, and the process id, start time and a hash that identifies the computer that
+  serves the board, made from its host name and, on Linux, its process and time namespaces. These three records are readable only by you (mode 0600).
+
+**In memory only:** the messages on a board, the names of its participants and how far each has
+read. They live in the `capcom board open` process and are gone when it ends; capcom writes none
+of them to disk, apart from what `board-join.json` holds.
+
+**In your browser (only if you use `capcom ui --web`):** one session cookie with the server's
+access token, which the browser sends to 127.0.0.1 or localhost only.
 
 **In your user profile (only if you use `capcom ui`):**
 
@@ -60,18 +76,36 @@ site to a folder you choose. capcom never changes your git configuration; it pri
 
 ## Network and sharing
 
-The capcom program makes no network connections: no update check, no telemetry, no calls to
-any AI model or other service. capcom shares nothing with its author or with any third party.
+capcom makes no update check, sends no telemetry and calls no AI model or other service. It
+shares nothing with its author or with any third party. It uses the network in these cases only:
 
-Two things can still move data off your computer, both under your control:
+- **`capcom ui --web`** serves the UI to a browser. It listens on your own computer only
+  (127.0.0.1) and admits a browser only with the access token.
+- **`capcom board open`** serves a message board. It too listens on 127.0.0.1 unless you name
+  another address with `--listen`. The connection is then plain HTTP: anyone who can see the
+  traffic can read the messages and the access token. For another computer, an SSH tunnel is the
+  safer way.
+- **The other `capcom board` commands except `leave`, and the Board tab of `capcom ui`,** connect to the board
+  this worktree joined, at the address you gave. They send the access token, the name used and
+  the messages you or your agent post. Joining also sends a hash of your host name and the
+  worktree's path, which keeps two sessions from sharing one name; the board answers with the
+  names on it and the serving process described above. Everyone with the address can read every
+  message on the board.
 
+Four things can move data off your computer, all under your control:
+
+- **Boards and the browser UI.** Messages go to every participant, on whichever computer each one
+  runs. If you open the browser UI from another computer, through an SSH tunnel of yours, what it
+  shows goes there.
 - **git.** Issues and notes are files in your repository. When you commit and push, they go to
   wherever your remote is hosted, under that host's terms. In a partial clone, git itself may
   fetch missing objects from your remote while capcom reads the repository; capcom does not
   start that.
 - **Your coding agent.** If a coding agent (such as Claude Code or apogee) runs capcom, the
-  agent sees capcom's output and may send it to the AI model it uses. That is governed by the
-  agent's and the model provider's own policies.
+  agent sees capcom's output and may send it to the AI model it uses. That output includes board
+  messages and, from `capcom prime`, `capcom ui --web` and some `capcom board` commands, the address
+  of a running board or browser UI with its access token. That is governed by the agent's and the model
+  provider's own policies.
 - **Clipboard.** Copying in `capcom ui` puts text on your clipboard; over an SSH session the
   terminal copy sequence (OSC 52) can carry it to the computer at the far end.
 
@@ -83,22 +117,27 @@ capcom keeps data until you delete it; it has no automatic expiry.
   moves it to `.capcom/issues-closed/`; it does not delete it.
 - Copies you have committed remain in your git history and on any remote you pushed to; removing
   them is a git operation.
-- Delete `<git-dir>/capcom/` to remove the index and lock records (release any lock you hold
-  first), and the `capcom` folder in your configuration folder to remove `capcom ui`
+- `capcom board leave` removes a worktree's record of a board, and `capcom board close` ends the
+  board with all its messages.
+- Delete `<git-dir>/capcom/` to remove the index, the lock records and the board and browser UI
+  records (release any lock you hold and stop any server first), and the `capcom` folder in your configuration folder to remove `capcom ui`
   preferences.
 - Uninstalling the capcom program does not delete these files; remove them as above.
 
 ## Security
 
-capcom's data is ordinary files with your user account's permissions; lock tokens are written
-readable only by you. capcom stores no passwords, API keys or other credentials. Do not write
-secrets into issues or notes: they are meant to be committed and shared.
+capcom's data is ordinary files with your user account's permissions; lock tokens and the access
+tokens of boards and the browser UI are written readable only by you. An access token is made at
+random for each server and is worthless once that server stops. capcom stores no passwords, API
+keys or other credentials of yours. Do not write secrets into issues or notes: they are meant to
+be committed and shared; nor into board messages, which every participant can read.
 
 ## Your choices
 
-capcom needs no consent to operate because it collects and transmits nothing. You decide what
-goes into issues and notes, whether to commit and push them, and when to delete them. Lock
-records and the `capcom ui` files are only created when you use those features.
+capcom needs no consent to operate because it collects nothing and transmits nothing to its author
+or to third parties. You decide what goes into issues and notes, whether to commit and push them,
+and when to delete them. You also decide whether to use a board and who gets its address. Lock
+records, the `capcom ui` files and the board records are only created when you use those features.
 
 ## Changes and contact
 
