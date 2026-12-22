@@ -47,13 +47,14 @@ const (
 )
 
 // The lines the board commands print: open's address and join command on stdout, what its ssh -L
-// line says to join through the tunnel, the warnings of --listen and of a board that listens on
-// every address, what open and join say last so the session keeps hearing messages, the one stderr
-// line of each way the board ends, and close's result.
+// line says to join through the tunnel, both quoted because zsh takes the ? of a bare address for a
+// wildcard, the warnings of --listen, of a board that listens on every address and of a second open
+// given settings it cannot apply, what open and join say last so the session keeps hearing
+// messages, the one stderr line of each way the board ends, and close's result.
 const (
 	boardAddressLine    = "board: %s\n"
-	boardJoinLine       = "join: capcom board join %s\n"
-	boardTunnelNextStep = "join %s"
+	boardJoinLine       = "join: capcom board join \"%s\"\n"
+	boardTunnelNextStep = "join \"%s\""
 	boardListenWarning  = "--%s %s: plain HTTP; the token and every message travel in clear"
 	boardAnyHostWarning = "the board listens on every address; use this machine's name or address as the host " +
 		"from another machine, " + loopbackHost + " on this one"

@@ -131,8 +131,8 @@ func hasPrintedJoinLine(t *testing.T, stdout string, instance websrv.Instance) b
 	}
 	placeholder := instance
 	placeholder.Addr = "<this-host>:" + port
-	return strings.Contains(stdout, "join: capcom board join "+instance.URL()+"\n") ||
-		strings.Contains(stdout, "join: capcom board join "+placeholder.URL()+"\n")
+	return strings.Contains(stdout, "join: capcom board join \""+instance.URL()+"\"\n") ||
+		strings.Contains(stdout, "join: capcom board join \""+placeholder.URL()+"\"\n")
 }
 
 // closeIfRunning closes the board at address and waits for its open to return, unless the open
@@ -351,7 +351,7 @@ func TestBoard_EndToEnd_ListenOnEveryAddress(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s open: SplitHostPort: %v", name, err)
 		}
-		if want := "ssh -L " + port + ":127.0.0.1:" + port + " <this-host>, then join " + address + "\n" + keepWaitingLine; !strings.HasSuffix(stdout, want) {
+		if want := "ssh -L " + port + ":127.0.0.1:" + port + " <this-host>, then join \"" + address + "\"\n" + keepWaitingLine; !strings.HasSuffix(stdout, want) {
 			t.Errorf("%s open stdout = %q, want it to end with %q", name, stdout, want)
 		}
 		if joined := runBoard(t, peer, "join", address, "--as", "peer"); joined != "joined: peer\nparticipants: lead, peer\n"+keepWaitingLine {

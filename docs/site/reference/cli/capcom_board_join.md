@@ -26,9 +26,9 @@ capcom board join <address> [flags]
 ### Examples
 
 ```
-  capcom board join 'http://127.0.0.1:7700/?t=<token>'              # join under the worktree's name
-  capcom board join 'http://127.0.0.1:7700/?t=<token>' --as review  # join under another name
-  capcom board join 'http://127.0.0.1:7700/?t=<token>' --json       # {name, participants, unread}
+  capcom board join "http://127.0.0.1:7700/?t=<token>"              # join under the worktree's name
+  capcom board join "http://127.0.0.1:7700/?t=<token>" --as review  # join under another name
+  capcom board join "http://127.0.0.1:7700/?t=<token>" --json       # {name, participants, unread}
 ```
 
 ### Options

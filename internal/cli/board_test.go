@@ -22,7 +22,7 @@ import (
 // The stdout lines capcom board open prints for fakeWebInstance.
 const (
 	fakeBoardAddress = "board: http://127.0.0.1:43210/?t=secret-token"
-	fakeBoardJoin    = "join: capcom board join http://127.0.0.1:43210/?t=secret-token"
+	fakeBoardJoin    = "join: capcom board join \"http://127.0.0.1:43210/?t=secret-token\""
 )
 
 // fakeBoardOutput is capcom board open's whole stdout for fakeWebInstance.
@@ -186,8 +186,8 @@ const anyHostWarning = "the board listens on every address; use this machine's n
 func TestBoardOpen_BoundAddress_PrintsAUsableHostAndTunnel(t *testing.T) {
 	const anyHostOutput = "warning: " + anyHostWarning + "\n" +
 		"board: http://<this-host>:7700/?t=secret-token\n" +
-		"join: capcom board join http://<this-host>:7700/?t=secret-token\n" +
-		"from another machine: ssh -L 7700:127.0.0.1:7700 <this-host>, then join http://127.0.0.1:7700/?t=secret-token\n"
+		"join: capcom board join \"http://<this-host>:7700/?t=secret-token\"\n" +
+		"from another machine: ssh -L 7700:127.0.0.1:7700 <this-host>, then join \"http://127.0.0.1:7700/?t=secret-token\"\n"
 	cases := []struct {
 		name  string
 		bound string
@@ -200,28 +200,28 @@ func TestBoardOpen_BoundAddress_PrintsAUsableHostAndTunnel(t *testing.T) {
 			name:  "one IPv4 address",
 			bound: "192.168.1.5:7700",
 			want: "board: http://192.168.1.5:7700/?t=secret-token\n" +
-				"join: capcom board join http://192.168.1.5:7700/?t=secret-token\n" +
-				"from another machine: ssh -L 7700:192.168.1.5:7700 <this-host>, then join http://127.0.0.1:7700/?t=secret-token\n",
+				"join: capcom board join \"http://192.168.1.5:7700/?t=secret-token\"\n" +
+				"from another machine: ssh -L 7700:192.168.1.5:7700 <this-host>, then join \"http://127.0.0.1:7700/?t=secret-token\"\n",
 		},
 		{
 			name:  "one IPv6 address",
 			bound: "[fd00::5]:7700",
 			want: "board: http://[fd00::5]:7700/?t=secret-token\n" +
-				"join: capcom board join http://[fd00::5]:7700/?t=secret-token\n" +
-				"from another machine: ssh -L 7700:[fd00::5]:7700 <this-host>, then join http://127.0.0.1:7700/?t=secret-token\n",
+				"join: capcom board join \"http://[fd00::5]:7700/?t=secret-token\"\n" +
+				"from another machine: ssh -L 7700:[fd00::5]:7700 <this-host>, then join \"http://127.0.0.1:7700/?t=secret-token\"\n",
 		},
 		{
 			name:  "another IPv4 loopback address",
 			bound: "127.0.0.2:7700",
 			want: "board: http://127.0.0.2:7700/?t=secret-token\n" +
-				"join: capcom board join http://127.0.0.2:7700/?t=secret-token\n" +
-				"from another machine: ssh -L 7700:127.0.0.2:7700 <this-host>, then join http://127.0.0.1:7700/?t=secret-token\n",
+				"join: capcom board join \"http://127.0.0.2:7700/?t=secret-token\"\n" +
+				"from another machine: ssh -L 7700:127.0.0.2:7700 <this-host>, then join \"http://127.0.0.1:7700/?t=secret-token\"\n",
 		},
 		{
 			name:  "IPv6 loopback",
 			bound: "[::1]:7700",
 			want: "board: http://[::1]:7700/?t=secret-token\n" +
-				"join: capcom board join http://[::1]:7700/?t=secret-token\n" +
+				"join: capcom board join \"http://[::1]:7700/?t=secret-token\"\n" +
 				"from another machine: ssh -L 7700:[::1]:7700 <this-host>, then open the same URL\n",
 		},
 	}

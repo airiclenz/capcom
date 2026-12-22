@@ -36,21 +36,24 @@ another machine:
 ```console
 $ capcom board open
 board: http://127.0.0.1:32811/?t=<token>
-join: capcom board join http://127.0.0.1:32811/?t=<token>
+join: capcom board join "http://127.0.0.1:32811/?t=<token>"
 from another machine: ssh -L 32811:127.0.0.1:32811 <this-host>, then open the same URL
 next, for the agent that ran this: keep listening until the board closes or the user stops you. Run this, and run it again each time it ends (in the background without --timeout, if its end wakes you): capcom board wait --timeout 110s
 ```
 
 The address carries the Board's token, so give it only to the sessions that should take part.
-`open` joins the host under its own name and writes its worktree's join record, so the host needs
-no `join` of its own. A second `open` in the same worktree prints the live Board's address and
-starts none. The last line of `open` and of `join` is for the session itself: see **Wait** below.
+Keep the quotes around it: zsh, the default shell on macOS, takes the `?` of a bare address for a
+wildcard. `open` joins the host under its own name and writes its worktree's join record, so the
+host needs no `join` of its own. A second `open` in the same worktree prints the live Board's
+address and starts none; given `--as`, `--idle` or `--listen` it warns `a board is already running:
+its settings stand`. The last line of `open` and of `join` is for the session itself: see **Wait**
+below.
 
 **Join.** Every other session joins with the address `open` printed. `join` prints the name it
 joined under and the names on the Board, in the order they joined:
 
 ```console
-$ capcom board join 'http://127.0.0.1:32811/?t=<token>'
+$ capcom board join "http://127.0.0.1:32811/?t=<token>"
 joined: web
 participants: api, web
 next, for the agent that ran this: keep listening until the board closes or the user stops you. Run this, and run it again each time it ends (in the background without --timeout, if its end wakes you): capcom board wait --timeout 110s
@@ -63,7 +66,7 @@ anything is unread, so a session that means to wait for news runs `read` first, 
 backlog, and then `wait`:
 
 ```console
-$ capcom board join 'http://127.0.0.1:32811/?t=<token>'
+$ capcom board join "http://127.0.0.1:32811/?t=<token>"
 joined: web
 participants: api, web
 unread: 3
@@ -150,7 +153,7 @@ when the worktree's own name is taken:
 ```text
 Join the message board and work with the other agents there:
 
-  capcom board join '<address>' --as <name>
+  capcom board join "<address>" --as <name>
 
 Keep listening until I tell you to stop or the board closes: run capcom board wait, act on what
 it prints, and run it again each time it ends, also when nothing came. If a command that runs in
@@ -180,10 +183,10 @@ same base name, say two checkouts called `api`, no longer merge into one partici
 one picks another name with `--as`:
 
 ```console
-$ capcom board join 'http://127.0.0.1:32811/?t=<token>'
+$ capcom board join "http://127.0.0.1:32811/?t=<token>"
 capcom: boardlink: board at 127.0.0.1:32811 refused (name_taken): name taken: "api" is held by another session
 hint: join under another name: capcom board join <address> --as <name>
-$ capcom board join 'http://127.0.0.1:32811/?t=<token>' --as api-2
+$ capcom board join "http://127.0.0.1:32811/?t=<token>" --as api-2
 joined: api-2
 participants: api, web, api-2
 ```
@@ -237,7 +240,7 @@ serving machine for `<this-host>`, then join with the same address:
 
 ```console
 $ ssh -L 32811:127.0.0.1:32811 devbox
-$ capcom board join 'http://127.0.0.1:32811/?t=<token>'
+$ capcom board join "http://127.0.0.1:32811/?t=<token>"
 ```
 
 The token and every message then travel inside the SSH connection.
@@ -251,8 +254,8 @@ $ capcom board open --listen 0.0.0.0:7700
 warning: --listen 0.0.0.0:7700: plain HTTP; the token and every message travel in clear
 warning: the board listens on every address; use this machine's name or address as the host from another machine, 127.0.0.1 on this one
 board: http://<this-host>:7700/?t=<token>
-join: capcom board join http://<this-host>:7700/?t=<token>
-from another machine: ssh -L 7700:127.0.0.1:7700 <this-host>, then join http://127.0.0.1:7700/?t=<token>
+join: capcom board join "http://<this-host>:7700/?t=<token>"
+from another machine: ssh -L 7700:127.0.0.1:7700 <this-host>, then join "http://127.0.0.1:7700/?t=<token>"
 ```
 
 `0.0.0.0`, `[::]` and a `--listen` with no host, such as `:7700`, name every address of the machine

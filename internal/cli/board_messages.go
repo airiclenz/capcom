@@ -80,9 +80,9 @@ const (
 		"Joining another board replaces the record.\n\n" +
 		"This session hears a message only from read or wait: run capcom board wait, and again each " +
 		"time it ends."
-	boardJoinExample = "  capcom board join 'http://127.0.0.1:7700/?t=<token>'              # join under the worktree's name\n" +
-		"  capcom board join 'http://127.0.0.1:7700/?t=<token>' --as review  # join under another name\n" +
-		"  capcom board join 'http://127.0.0.1:7700/?t=<token>' --json       # {name, participants, unread}"
+	boardJoinExample = "  capcom board join \"http://127.0.0.1:7700/?t=<token>\"              # join under the worktree's name\n" +
+		"  capcom board join \"http://127.0.0.1:7700/?t=<token>\" --as review  # join under another name\n" +
+		"  capcom board join \"http://127.0.0.1:7700/?t=<token>\" --json       # {name, participants, unread}"
 	boardLeaveLong = "Remove this worktree's join record. The board keeps the names this worktree used, " +
 		"and joining again resumes them.\n\n" +
 		"With no join record, leave prints the notice no joined board and exits 0."
