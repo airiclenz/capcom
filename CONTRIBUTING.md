@@ -36,8 +36,9 @@ such as a Raspberry Pi, test one package at a time with `GOMEMLIMIT=2GiB`
 (`GOMEMLIMIT=2GiB make test PKG=./internal/cli/`), and never run `./...` with `-race` (see
 [`AGENTS.md`](AGENTS.md)).
 
-The parsers of hostile input carry native fuzz targets, one `fuzz_test.go` per package. Plain
-`go test` runs their seed corpora as ordinary tests;
+The parsers of hostile input carry native fuzz targets, in a `fuzz_test.go` per package or, in
+`internal/websrv`, beside each parser's other tests. A new target also needs its entry in the
+workflow named below. Plain `go test` runs their seed corpora as ordinary tests;
 [`.github/workflows/fuzz.yml`](.github/workflows/fuzz.yml) fuzzes each target for 30s on every
 push to `main` and every pull request, in a workflow of its own so a fuzz failure never blocks a
 release. Go fuzzes one target per invocation; run one locally with

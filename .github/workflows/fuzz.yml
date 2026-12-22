@@ -35,6 +35,10 @@ jobs:
             target: FuzzParseConfig
           - package: internal/batch
             target: FuzzParseApply
+          - package: internal/websrv
+            target: FuzzParseHead
+          - package: internal/websrv
+            target: FuzzReadFrame
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@v6
