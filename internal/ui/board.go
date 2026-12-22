@@ -28,12 +28,14 @@ const (
 )
 
 // The texts of the board's messages: the lead of each row of a message's text, what a TAB in it
-// shows as, the layout of the time its header names, the line of a board that is gone and the lead of a read that failed.
+// shows as, the layout of the time its header names, the lines of a board that is gone and of one
+// that does not answer, and the lead of a read that failed another way.
 const (
 	boardTextPrefix       = "  | "
 	boardTabSpaces        = "    "
 	boardTimeLayout       = "15:04"
 	boardClosedText       = "board closed"
+	boardUnreachableText  = "board not reachable: it has ended or the connection to it is down; trying again"
 	boardFetchErrorPrefix = "board: "
 )
 
@@ -260,8 +262,9 @@ func (m model) fetchBoard() (model, tea.Cmd) {
 }
 
 // applyBoardHistory takes one read of the board's history. A read of a board the join record no
-// longer names is dropped and the named one is read; a gone board shows boardClosedText and is
-// read no more; any other failure shows its error until a read succeeds. New messages are added
+// longer names is dropped and the named one is read; a gone board, one that does not answer and
+// whose recorded server has ended included, shows boardClosedText and is read no more; any other
+// failure shows its error until a read succeeds. New messages are added
 // after the ones shown, and a reply that left messages out reads the rest at once. A pane that
 // showed its last line, or no message yet, follows the newest one.
 func (m model) applyBoardHistory(msg boardHistoryMsg) (model, tea.Cmd) {
@@ -272,7 +275,7 @@ func (m model) applyBoardHistory(msg boardHistoryMsg) (model, tea.Cmd) {
 	isAtBottom := m.isBoardAtBottom()
 	isFirstBatch := len(m.board.messages) == 0
 	switch {
-	case errors.Is(msg.err, boardlink.ErrGone):
+	case errors.Is(msg.err, boardlink.ErrGone), errors.Is(msg.err, boardlink.ErrUnreachable) && m.board.record.Server.HasEnded():
 		m.board.isGone = true
 		return m.followBoard(isAtBottom), nil
 	case msg.err != nil:
@@ -468,8 +471,8 @@ func (m model) showBoard() (model, tea.Cmd) {
 // boardLines returns the Board tab's lines: none before the join record's first read, the read's
 // error when it failed, the empty state when this worktree has no join record, and otherwise the
 // board's host and port, never its token, and the name the worktree joined under, then the
-// board's message rows, newest at the bottom, and boardClosedText for a gone board or the error of a
-// read that failed. Every text from the record or the board is escaped, so a control byte shows
+// board's message rows, newest at the bottom, and boardClosedText for a gone board,
+// boardUnreachableText for one that does not answer or the error of a read that failed otherwise. Every text from the record or the board is escaped, so a control byte shows
 // as visible \xHH text.
 func (m model) boardLines() []string {
 	switch {
@@ -497,6 +500,8 @@ func (m model) boardLines() []string {
 	switch {
 	case m.board.isGone:
 		lines = append(lines, "", boardClosedText)
+	case errors.Is(m.board.fetchErr, boardlink.ErrUnreachable):
+		lines = append(lines, "", boardUnreachableText)
 	case m.board.fetchErr != nil:
 		lines = append(lines, "", boardFetchErrorPrefix+termsafe.Escape(m.board.fetchErr.Error()))
 	}

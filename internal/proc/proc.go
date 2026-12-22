@@ -97,6 +97,23 @@ func walk(pid int, read reader) []Process {
 	return chain
 }
 
+// HasEnded reports whether process, as Lookup or Ancestry returned it earlier, has certainly ended:
+// the system says that no process has its PID, or its PID now belongs to a process with another
+// start stamp or to a zombie. Unlike a Lookup that finds nothing, it is false whenever the answer is
+// not certain, as when a sandbox hides or denies the process, and on any system other than Linux,
+// macOS and Windows. The caller compares Table first: a PID means nothing in another table.
+func HasEnded(process Process) bool {
+	return process.PID > 0 && hasEnded(process)
+}
+
+// Table names the process table PIDs and start stamps are read in: on Linux the PID and time
+// namespaces, which a sandbox or a container may have of its own while it keeps the hostname, and on
+// other systems, which have one table, always the same empty name. It returns false when it cannot
+// be read.
+func Table() (string, bool) {
+	return table()
+}
+
 // Anchor returns the first Process of chain that is not a shell, a wrapper command or a capcom
 // shim, matched on its lowercased base name with any `.exe` suffix removed; false when every
 // Process of chain is one, or chain is empty.

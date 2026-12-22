@@ -13,3 +13,13 @@ func openReader() (reader, error) {
 func lookup(int) (Process, bool) {
 	return Process{}, false
 }
+
+// hasEnded is never certain: this system has no process reader.
+func hasEnded(Process) bool {
+	return false
+}
+
+// table names the one process table this system has.
+func table() (string, bool) {
+	return "", true
+}

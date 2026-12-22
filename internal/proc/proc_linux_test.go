@@ -3,6 +3,7 @@ package proc
 import (
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,6 +47,7 @@ func TestLookup_ExitedChildNotWaitedFor_NotFound(t *testing.T) {
 		}
 	})
 
+	started, _ := Lookup(pid)
 	deadline := time.Now().Add(10 * time.Second)
 	for _, found := Lookup(pid); found; _, found = Lookup(pid) {
 		if time.Now().After(deadline) {
@@ -54,8 +56,22 @@ func TestLookup_ExitedChildNotWaitedFor_NotFound(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
+	if ended := HasEnded(Process{PID: pid, Started: started.Started}); !ended {
+		t.Errorf("HasEnded(%d) of a zombie = false, want true", pid)
+	}
 	zombie, err := readStat(pid)
 	if err != nil || zombie.state != zombieState {
 		t.Errorf("readStat(%d) = (%+v, %v), want state %q", pid, zombie, err, zombieState)
+	}
+}
+
+func TestTable_NamesThePIDAndTimeNamespaces(t *testing.T) {
+	name, isRead := Table()
+
+	if !isRead || !strings.HasPrefix(name, "pid:[") {
+		t.Errorf("Table() = (%q, %v), want the PID namespace", name, isRead)
+	}
+	if _, err := os.Lstat("/proc/self/ns/time"); err == nil && !strings.Contains(name, "time:[") {
+		t.Errorf("Table() = %q, want the time namespace too", name)
 	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/airiclenz/capcom/internal/board"
 	"github.com/airiclenz/capcom/internal/boardlink"
+	"github.com/airiclenz/capcom/internal/proc"
 	"github.com/airiclenz/capcom/internal/websrv"
 )
 
@@ -624,6 +625,24 @@ func TestBoardTab_GoneBoard_ShowsBoardClosedAndKeepsTheJoinRecord(t *testing.T) 
 	}
 }
 
+func TestBoardTab_BoardNotAnswering_SaysSoAndReadsOnUntilItDoes(t *testing.T) {
+	source := &stubBoard{err: fmt.Errorf("boardlink: %w", boardlink.ErrUnreachable)}
+	m := press(t, boardModel(t, source, wideWidth, wideHeight), runeKey('5'))
+
+	if view := strippedView(m); !strings.Contains(view, boardUnreachableText) || strings.Contains(view, boardClosedText) {
+		t.Fatalf("view = %q, want it to hold %q and not %q", view, boardUnreachableText, boardClosedText)
+	}
+	source.err = nil
+	m = press(t, m, tickMsg{})
+
+	if source.calls != 2 {
+		t.Errorf("history reads = %d, want 2: a board that does not answer is tried again", source.calls)
+	}
+	if view := strippedView(m); strings.Contains(view, boardUnreachableText) {
+		t.Errorf("view = %q, want the line gone once the board answers", view)
+	}
+}
+
 func TestBoardTab_FailedRead_ShowsItsErrorUntilAReadSucceeds(t *testing.T) {
 	source := &stubBoard{err: errors.New("board at 127.0.0.1:4242 refused")}
 	m := press(t, boardModel(t, source, wideWidth, wideHeight), runeKey('5'))
@@ -681,6 +700,8 @@ func TestBoardTab_LoopbackBoard_ShowsItsMessagesThenBoardClosed(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 	<-exits
+	// The board ran in this process, which outlives it; a real board ends with its own.
+	t.Cleanup(boardlink.SwapProcessHasEnded(func(proc.Process) bool { return true }))
 	m = press(t, m, tickMsg{})
 	if view := strippedView(m); !strings.Contains(view, boardClosedText) {
 		t.Errorf("view after the board closed = %q, want it to hold %q", view, boardClosedText)

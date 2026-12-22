@@ -189,7 +189,9 @@ one `boardlink.Client.History` read above the last sequence shown (`GET /history
 moves no read position and is a quiet route, so watching never keeps a board alive (ADR 0026
 amendment of 2026-12-19). It goes through a `Client`, never a `Session`, so a gone board leaves
 the join record in place: the pane ends in `board closed` and stops reading until the tab is opened
-again; another failure shows `board: <error>` until a read succeeds. A pane at its last line
+again. A board that does not answer counts as gone only when the join record's server has ended
+(ADR 0026 amendment of 2026-12-22); otherwise the pane says it is not reachable and reads on.
+Another failure shows `board: <error>` until a read succeeds. A pane at its last line
 follows new messages and stays there through a resize; scrolled up, the message line on its top row
 stays on top.
 

@@ -71,12 +71,14 @@ const (
 	boardExitClosed     = "closed"
 )
 
-// The hints of a board failure: a board that is gone or not joined is reached by joining one, a
-// board at its caps by opening another, and a name another session holds by joining under
+// The hints of a board failure: a board that is gone or not joined is reached by joining one, one
+// that does not answer by trying again, a bounded number of times since it may have ended, a board
+// at its caps by opening another, and a name another session holds by joining under
 // another name.
 const (
 	boardJoinHint      = "capcom board join <address>"
 	boardOpenHint      = "capcom board open"
+	boardRetryHint     = "wait a minute, then run the same command again; after 3 failures in a row, stop and tell the user"
 	boardNameTakenHint = "join under another name: capcom board join <address> --as <name>"
 )
 
@@ -120,7 +122,8 @@ const (
 	boardCloseLong = "Close the board this worktree's join record names: the board ends for every " +
 		"participant and its open process exits. Any participant may close it.\n\n" +
 		"close then removes the join record. With no join record, or with the board already gone, " +
-		"it fails not_found, exit code 3."
+		"it fails not_found, exit code 3. It fails the same way when the board does not answer, but " +
+		"then keeps the record, since only the connection may be down; leave removes it."
 	boardCloseExample = "  capcom board close           # end the board for everyone\n" +
 		"  capcom board close --json    # {state, address, name} in a JSON envelope"
 )
@@ -356,7 +359,7 @@ func (a *app) runBoardClose(cmd *cobra.Command) error {
 		return err
 	}
 	if err := session.Close(cmd.Context()); err != nil {
-		return boardFailure(err)
+		return participantFailure(err)
 	}
 	hostPort, _, err := websrv.ParseAddress(record.Address)
 	if err != nil {
@@ -378,6 +381,8 @@ func boardFailure(err error) error {
 	switch {
 	case errors.Is(err, boardlink.ErrNotJoined), errors.Is(err, boardlink.ErrGone):
 		return &output.Error{Code: output.CodeNotFound, Message: err.Error(), Hint: boardJoinHint}
+	case errors.Is(err, boardlink.ErrUnreachable):
+		return &output.Error{Code: output.CodeNotFound, Message: err.Error(), Hint: boardRetryHint}
 	case errors.Is(err, boardlink.ErrToken):
 		return &output.Error{Code: output.CodeInvalid, Message: err.Error(), Hint: boardJoinHint}
 	case errors.As(err, &refusal):

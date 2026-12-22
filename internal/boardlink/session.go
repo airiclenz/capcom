@@ -2,8 +2,6 @@ package boardlink
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,7 +16,7 @@ import (
 // ErrNotJoined is a participant call in a worktree with no join record: join a board first.
 var ErrNotJoined = errors.New("not joined to a board")
 
-// sessionKeyDigits is how many hex digits of the SHA-256 a session key keeps.
+// sessionKeyDigits is how many hex digits of the SHA-256 a session key and a machine key keep.
 const sessionKeyDigits = 16
 
 // SessionKey returns the session key a worktree joins under: the first 16 hex digits of the
@@ -35,13 +33,14 @@ func SessionKey(worktreeRoot string) string {
 	if hostname, err := os.Hostname(); err == nil {
 		material = hostname + "\x00" + root
 	}
-	sum := sha256.Sum256([]byte(material))
-	return hex.EncodeToString(sum[:])[:sessionKeyDigits]
+	return shortHash(material)
 }
 
 // Session runs a worktree's participant calls against its join record at RecordPath: it sends
 // each name's cursor as ack, stores what the reply says, and removes the record once the board
-// is gone. A name "" is the record's default name; a name not yet in the record starts at
+// is gone (ErrGone). A board that does not answer is gone too when the record names a server on
+// this machine whose process has ended; otherwise the connection may only be down, so the call
+// returns ErrUnreachable and the record stays for the next one. A name "" is the record's default name; a name not yet in the record starts at
 // cursor 0, and the board joins it implicitly. Every call makes at most one request and never
 // loops over replies, so a reply lost on the way leaves the cursor where it was and the next
 // call receives the same messages again.
@@ -65,7 +64,8 @@ func NewSession(recordPath string) *Session {
 }
 
 // Join puts name on the board at address under the session key key and writes the join record
-// with name as its default, name's unread count from the reply and the time now. A record for
+// with name as its default, name's unread count and the board's server from the reply and the time
+// now. A record for
 // the same address keeps every name's cursor and sends name's as ack, so joining again resumes
 // and the unread count matches the next read; any other record, an unreadable one included, is
 // replaced and the ack is 0. A name the board holds under another key is a *RefusalError with
@@ -74,19 +74,20 @@ func NewSession(recordPath string) *Session {
 func (s *Session) Join(ctx context.Context, address, name, key string) (JoinReply, error) {
 	reply, err := s.client(address).Join(ctx, name, key, s.joinAck(address, name))
 	if err != nil {
-		return JoinReply{}, s.dropIfGone(address, err)
+		return JoinReply{}, s.settle(address, err)
 	}
-	return reply, s.save(address, name, true, s.seen(0, reply.Unread))
+	return reply, s.save(address, name, &reply.Server, s.seen(0, reply.Unread))
 }
 
 // Record writes the join record for name on the board at address without a network call, as
-// Join does with unread 0 and seen now: `board open` records its host this way when its server
-// announces, before the first request arrives.
+// Join does with unread 0, seen now and the calling process as the board's server: `board open`
+// records its host this way when its server announces, before the first request arrives.
 func (s *Session) Record(address, name string) error {
 	if address == "" || name == "" {
 		return fmt.Errorf("boardlink: record a board in %s: the address and the name are required", s.RecordPath)
 	}
-	return s.save(address, name, true, s.seen(0, 0))
+	server := thisServer()
+	return s.save(address, name, &server, s.seen(0, 0))
 }
 
 // Post posts text from name, sending name's cursor as ack, and stores the reply's unread count
@@ -98,9 +99,9 @@ func (s *Session) Post(ctx context.Context, name, text string) (PostReply, error
 	}
 	reply, err := s.client(record.Address).Post(ctx, name, text, record.Names[name].Cursor)
 	if err != nil {
-		return PostReply{}, s.dropIfGone(record.Address, err)
+		return PostReply{}, s.settle(record.Address, err)
 	}
-	return reply, s.save(record.Address, name, false, s.seen(0, reply.Unread))
+	return reply, s.save(record.Address, name, nil, s.seen(0, reply.Unread))
 }
 
 // Read sends one read for name with its cursor as ack, then stores the highest sequence number
@@ -131,7 +132,7 @@ func (s *Session) History(ctx context.Context, after uint64) (MessagesReply, err
 	}
 	reply, err := s.client(record.Address).History(ctx, after)
 	if err != nil {
-		return MessagesReply{}, s.dropIfGone(record.Address, err)
+		return MessagesReply{}, s.settle(record.Address, err)
 	}
 	return reply, nil
 }
@@ -158,7 +159,7 @@ func (s *Session) Close(ctx context.Context) error {
 		return s.notJoined()
 	}
 	if err := s.client(record.Address).Close(ctx); err != nil {
-		return s.dropIfGone(record.Address, err)
+		return s.settle(record.Address, err)
 	}
 	return s.removeIfFor(record.Address)
 }
@@ -174,14 +175,14 @@ func (s *Session) receive(
 	}
 	reply, err := call(s.client(record.Address), name, record.Names[name].Cursor)
 	if err != nil {
-		return MessagesReply{}, s.dropIfGone(record.Address, err)
+		return MessagesReply{}, s.settle(record.Address, err)
 	}
 
 	var highest uint64
 	for _, message := range reply.Messages {
 		highest = max(highest, message.Seq)
 	}
-	return reply, s.save(record.Address, name, false, s.seen(highest, reply.Unread))
+	return reply, s.save(record.Address, name, nil, s.seen(highest, reply.Unread))
 }
 
 // joinAck is name's cursor in a join record for address, the ack a join there sends; 0 when
@@ -221,10 +222,12 @@ func (s *Session) seen(received uint64, unread int) func(NameState) NameState {
 	}
 }
 
-// save re-reads the join record and applies update to name's entry. When isJoining, name becomes
-// the default and a record for another address, or none, is replaced by a fresh one for address;
-// otherwise a record no longer for address is left as it is and the update dropped.
-func (s *Session) save(address, name string, isJoining bool, update func(NameState) NameState) error {
+// save re-reads the join record and applies update to name's entry. With joined, the server of the
+// board name just joined, name becomes the default, the record names that server and a record for
+// another address, or none, is replaced by a fresh one for address; with nil a record no longer for
+// address is left as it is and the update dropped.
+func (s *Session) save(address, name string, joined *Server, update func(NameState) NameState) error {
+	isJoining := joined != nil
 	record, found, err := ReadRecord(s.RecordPath)
 	if err != nil && !isJoining {
 		return err
@@ -240,14 +243,19 @@ func (s *Session) save(address, name string, isJoining bool, update func(NameSta
 	}
 	if isJoining {
 		record.Name = name
+		record.Server = *joined
 	}
 	record.Names[name] = update(record.Names[name])
 	return writeRecord(s.RecordPath, record)
 }
 
-// dropIfGone removes a join record still for address when err says the board is gone, and
-// returns err.
-func (s *Session) dropIfGone(address string, err error) error {
+// settle decides what the failed call err leaves of a join record for address, and returns the
+// error to report. An ErrUnreachable board whose recorded server has ended is ErrGone, and a gone
+// board's record is removed; after any other error the record stays.
+func (s *Session) settle(address string, err error) error {
+	if errors.Is(err, ErrUnreachable) && s.hasServerEnded(address) {
+		err = fmt.Errorf("boardlink: board at %s: %w: its process has ended", s.client(address).hostPort(), ErrGone)
+	}
 	if !errors.Is(err, ErrGone) {
 		return err
 	}
@@ -255,6 +263,12 @@ func (s *Session) dropIfGone(address string, err error) error {
 		return errors.Join(err, removeErr)
 	}
 	return err
+}
+
+// hasServerEnded reports whether the join record is for address and names a server that has ended.
+func (s *Session) hasServerEnded(address string) bool {
+	record, found, err := ReadRecord(s.RecordPath)
+	return err == nil && found && record.Address == address && record.Server.HasEnded()
 }
 
 // removeIfFor removes the join record when it is still for address; an unreadable record stays.

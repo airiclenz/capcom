@@ -17,10 +17,10 @@ in clear; one live server per worktree, removed when the server stops, a stale o
 next reader, `internal/websrv/record.go`), the board records beside it, both mode 0600 and holding
 the board's token (`internal/boardlink/record.go`): `<git-dir>/capcom/board.json`, the websrv
 server record of the live board `capcom board open` serves (written once it listens, removed when
-it stops), and `<git-dir>/capcom/board-join.json`, the join record (the board's address, the
-default name and per name the cursor, unread count and seen time; written by `board join` and by
+it stops), and `<git-dir>/capcom/board-join.json`, the join record (the board's address, its
+serving process, the default name and per name the cursor, unread count and seen time; written by `board join` and by
 `board open` for its host, removed by `board leave`, `board close`, a call that finds the board
-gone and `open`'s exit), a linked worktree's id `<git-dir>/capcom/worktree-id`
+gone, but not one that only cannot reach it, and `open`'s exit), a linked worktree's id `<git-dir>/capcom/worktree-id`
 (not disposable:
 deleting it, or all of `<git-dir>/capcom`, orphans that worktree's live lock) and the Tree lock
 records at `<git-common-dir>/capcom/locks/<key>.json` (shared by every worktree of a clone,

@@ -152,10 +152,54 @@ func TestLookup_WaitedChild_NotFoundOrReused(t *testing.T) {
 		t.Fatalf("Lookup(%d) of the running child: not found", pid)
 	}
 
+	if !HasEnded(alive) {
+		t.Errorf("HasEnded(%+v) after wait = false, want true", alive)
+	}
 	after, foundAfter := Lookup(pid)
 
 	if foundAfter && after.Started == alive.Started {
 		t.Errorf("Lookup(%d) after wait = %+v, want not found or another Started than %q", pid, after, alive.Started)
+	}
+}
+
+func TestHasEnded_OnlyWhenCertain(t *testing.T) {
+	skipWithoutReader(t)
+	self, isFound := Lookup(os.Getpid())
+	if !isFound {
+		t.Fatal("Lookup of the test process: not found")
+	}
+	otherStart := self
+	otherStart.Started = "0"
+	cases := []struct {
+		name    string
+		process Process
+		want    bool
+	}{
+		{"running", self, false},
+		{"its PID belongs to another process", otherStart, true},
+		{"unknown PID", Process{}, false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := HasEnded(testCase.process); got != testCase.want {
+				t.Errorf("HasEnded(%+v) = %v, want %v", testCase.process, got, testCase.want)
+			}
+		})
+	}
+}
+
+// The kernel denies an unprivileged signal to PID 1, and a denied check proves nothing.
+func TestHasEnded_DeniedCheck_IsNotProof(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("no PID 1 on " + runtime.GOOS)
+	}
+	first, isFound := Lookup(1)
+	if !isFound {
+		t.Skip("PID 1 cannot be read here")
+	}
+
+	if HasEnded(first) {
+		t.Errorf("HasEnded(%+v) of the running PID 1 = true, want false", first)
 	}
 }
 

@@ -11,7 +11,7 @@ Forget the board this worktree joined
 
 ### Synopsis
 
-Remove this worktree's join record. The board keeps the names this worktree used, and joining again resumes them.
+Remove this worktree's join record. The board keeps the names this worktree used, and joining again resumes them. Use it too for a board you know has ended while capcom only finds it not reachable, as from another machine.
 
 With no join record, leave prints the notice no joined board and exits 0.
 

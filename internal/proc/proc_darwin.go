@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"errors"
 	"strconv"
 
 	"golang.org/x/sys/unix"
@@ -48,4 +49,23 @@ func kinfoEntry(pid int, info *unix.KinfoProc) entry {
 		parentPID: int(info.Eproc.Ppid),
 		order:     order,
 	}
+}
+
+// hasEnded asks the kernel for the PID with signal 0, which sends nothing: only ESRCH says that no
+// process has it. A process that exists is compared by its kinfo_proc, and one that cannot be read
+// counts as running.
+func hasEnded(process Process) bool {
+	if errors.Is(unix.Kill(process.PID, 0), unix.ESRCH) {
+		return true
+	}
+	info, err := unix.SysctlKinfoProc("kern.proc.pid", process.PID)
+	if err != nil {
+		return false
+	}
+	return info.Proc.P_stat == zombieStatus || kinfoEntry(process.PID, info).process.Started != process.Started
+}
+
+// table names the one process table this system has.
+func table() (string, bool) {
+	return "", true
 }

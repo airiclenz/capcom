@@ -13,7 +13,7 @@ Close the board this worktree joined, for every participant
 
 Close the board this worktree's join record names: the board ends for every participant and its open process exits. Any participant may close it.
 
-close then removes the join record. With no join record, or with the board already gone, it fails not_found, exit code 3.
+close then removes the join record. With no join record, or with the board already gone, it fails not_found, exit code 3. It fails the same way when the board does not answer, but then keeps the record, since only the connection may be down; leave removes it.
 
 ```
 capcom board close [flags]

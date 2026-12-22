@@ -288,7 +288,7 @@ git repository` is followed by `hint: run capcom from inside the repository`.
 
 | Code | Meaning | Default hint | Exit code |
 | --- | --- | --- | --- |
-| `not_found` | No Issue, Note or lock matches, or the Board is gone or not joined. | `capcom search <text>` | 3 |
+| `not_found` | No Issue, Note or lock matches, or the Board is gone, not reachable or not joined. | `capcom search <text>` | 3 |
 | `locked` | Another session holds the [Tree lock](../concepts/tree-locks.md). | `capcom lock status` | 3 |
 | `exists` | The id or alias is already taken. | `capcom show <id>` | 1 |
 | `invalid` | The input or a file is not valid. | `capcom <command> --help` | 1 (2 for a usage error) |

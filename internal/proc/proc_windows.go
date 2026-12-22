@@ -111,3 +111,29 @@ func handleCreationTime(handle windows.Handle) (int64, error) {
 	}
 	return created.Nanoseconds(), nil
 }
+
+// hasEnded opens the process with the PID: only ERROR_INVALID_PARAMETER says that no process has it,
+// while a denied open says nothing. An open process has ended when it has an exit code or another
+// creation time; one that cannot be queried counts as running.
+func hasEnded(process Process) bool {
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(process.PID))
+	if err != nil {
+		return errors.Is(err, windows.ERROR_INVALID_PARAMETER)
+	}
+	// The handle only queried the process: a failure to close it changes nothing it said.
+	defer windows.CloseHandle(handle)
+	var exitCode uint32
+	if err := windows.GetExitCodeProcess(handle, &exitCode); err != nil {
+		return false
+	}
+	if exitCode != stillActive {
+		return true
+	}
+	created, err := handleCreationTime(handle)
+	return err == nil && strconv.FormatInt(created, 10) != process.Started
+}
+
+// table names the one process table this system has.
+func table() (string, bool) {
+	return "", true
+}

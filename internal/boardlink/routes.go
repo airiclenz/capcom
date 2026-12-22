@@ -82,11 +82,12 @@ type Message struct {
 	Text string    `json:"text"`
 }
 
-// JoinReply is POST /join's answer: the names on the board in join order and the count of
-// messages unread for the joining name.
+// JoinReply is POST /join's answer: the names on the board in join order, the count of messages
+// unread for the joining name and the process that serves the board, left out when unknown.
 type JoinReply struct {
 	Participants []string `json:"participants"`
 	Unread       int      `json:"unread"`
+	Server       Server   `json:"server,omitzero"`
 }
 
 // PostReply is POST /messages' answer: the new message's sequence number and the count of
@@ -110,14 +111,16 @@ type errorReply struct {
 	Message string `json:"message"`
 }
 
-// Routes serves b as the board's websrv routes. A wait's timeout is clamped to idle, the
+// Routes serves b as the board's websrv routes, in the calling process, which a join reply names
+// as the board's server. A wait's timeout is clamped to idle, the
 // server's quiet timeout, and blocks on the handler's ctx; GET /history is a quiet route, so a
 // view that only follows the board does not keep it open; POST /close closes b, calls stop
 // (which must end the server, as cancelling Serve's ctx does) and still answers 200.
 func Routes(b *board.Board, idle time.Duration, stop func()) []websrv.Route {
+	server := thisServer()
 	return []websrv.Route{
 		{Method: methodPost, Path: pathJoin, Handle: func(_ context.Context, request *websrv.Request) websrv.Response {
-			return handleJoin(b, request)
+			return handleJoin(b, server, request)
 		}},
 		{Method: methodPost, Path: pathMessages, MaxBody: maxMessageBody, Handle: func(_ context.Context, request *websrv.Request) websrv.Response {
 			return handlePost(b, request)
@@ -140,8 +143,8 @@ func Routes(b *board.Board, idle time.Duration, stop func()) []websrv.Route {
 }
 
 // handleJoin joins the query's name under its session key, applies its ack and answers with the
-// participants and the name's unread count. A refused join applies no ack.
-func handleJoin(b *board.Board, request *websrv.Request) websrv.Response {
+// participants, the name's unread count and server. A refused join applies no ack.
+func handleJoin(b *board.Board, server Server, request *websrv.Request) websrv.Response {
 	ack, err := parseAck(request.Query)
 	if err != nil {
 		return refusal(err)
@@ -156,7 +159,7 @@ func handleJoin(b *board.Board, request *websrv.Request) websrv.Response {
 	if err != nil {
 		return refusal(err)
 	}
-	return encodeReply(JoinReply{Participants: participants, Unread: len(unread)})
+	return encodeReply(JoinReply{Participants: participants, Unread: len(unread), Server: server})
 }
 
 // handlePost posts the body as a message from the query's name, applying its ack.

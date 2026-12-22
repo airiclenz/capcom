@@ -17,6 +17,8 @@ Wait for a message on the joined board, then print the unread messages as read d
 
 A message reaches this session only while it waits or reads. To miss none, run wait, act on what it prints and run it again each time it ends, until it fails because the board is gone. Run it in the background if the end of a background command wakes you. Otherwise run it in the foreground with a --timeout below the time your program lets a command run, such as 110s.
 
+When it fails because the board is not reachable, the connection may only be down: wait a minute and run it again, and after 3 failures in a row stop and tell the user.
+
 ```
 capcom board wait [flags]
 ```

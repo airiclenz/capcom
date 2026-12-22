@@ -1,10 +1,14 @@
 package proc
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strconv"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // Field positions in /proc/<pid>/stat counted after the comm's closing parenthesis, where the
@@ -69,4 +73,35 @@ func parseStat(pid int, stat string) (entry, error) {
 		order:     order,
 		state:     fields[statStateField],
 	}, nil
+}
+
+// hasEnded asks the kernel for the PID with signal 0, which sends nothing and does not depend on
+// /proc: only ESRCH says that no process has it. A process that exists is compared by its stat, and
+// one whose stat cannot be read counts as running.
+func hasEnded(process Process) bool {
+	if errors.Is(unix.Kill(process.PID, 0), unix.ESRCH) {
+		return true
+	}
+	current, err := readStat(process.PID)
+	return err == nil && (current.state == zombieState || current.process.Started != process.Started)
+}
+
+// table returns the PID and time namespaces of the calling process, as /proc names them. A kernel
+// before 5.6 has no time namespaces, so none is named there. It returns false when /proc shows
+// another PID namespace than the process's own, as in a sandbox that keeps the host's /proc: a PID
+// then names one process in /proc and another one to the kernel.
+func table() (string, bool) {
+	self, err := os.Readlink("/proc/self")
+	if err != nil || self != strconv.Itoa(os.Getpid()) {
+		return "", false
+	}
+	pidNamespace, err := os.Readlink("/proc/self/ns/pid")
+	if err != nil {
+		return "", false
+	}
+	timeNamespace, err := os.Readlink("/proc/self/ns/time")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
+	return pidNamespace + timeNamespace, true
 }

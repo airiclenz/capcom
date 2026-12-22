@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/airiclenz/capcom/internal/boardlink"
 	"github.com/airiclenz/capcom/internal/cli/output"
 	"github.com/airiclenz/capcom/internal/termsafe"
+	"github.com/airiclenz/capcom/internal/websrv"
 )
 
 // headerPattern matches the header of a message: its sequence number, sender and time.
@@ -376,6 +379,7 @@ func TestBoardPost_StoppedBoard_FailsNotFoundAndRemovesTheRecord(t *testing.T) {
 	if _, stderr, exitCode := runCLI(t, beta, "board", "close"); exitCode != ExitOK {
 		t.Fatalf("close: exit %d\nstderr: %s", exitCode, stderr)
 	}
+	endTestServer(t)
 
 	_, stderr, exitCode := runCLI(t, alpha, "board", "post", "anyone there?")
 
@@ -386,6 +390,46 @@ func TestBoardPost_StoppedBoard_FailsNotFoundAndRemovesTheRecord(t *testing.T) {
 		t.Errorf("stderr %q names the token", stderr)
 	}
 	assertNoJoinRecord(t, alpha)
+}
+
+// A dropped connection looks the same as a board that has ended, unless the board's process can be
+// seen: the worktree must still be joined when the connection comes back.
+func TestBoard_ConnectionDown_KeepsTheRecordAndReadsOnceItIsBack(t *testing.T) {
+	address, alpha, beta := joinedRepos(t)
+	_, token, _ := strings.Cut(address, "?t=")
+	refused := errors.New("connection refused")
+	calls := map[string][]string{
+		"post":  {"board", "post", "anyone there?"},
+		"read":  {"board", "read"},
+		"wait":  {"board", "wait", "--timeout", "50ms"},
+		"close": {"board", "close"},
+	}
+	for name, args := range calls {
+		t.Run(name, func(t *testing.T) {
+			restore := websrv.SwapDial(func(context.Context, string, string) (net.Conn, error) { return nil, refused })
+			defer restore()
+
+			_, stderr, exitCode := runCLI(t, alpha, args...)
+
+			if exitCode != output.ExitNotFound || strings.Contains(stderr, token) {
+				t.Errorf("exit %d, stderr %q, want %d and no token", exitCode, stderr, output.ExitNotFound)
+			}
+			for _, want := range []string{"board is not reachable", "the join record was kept", "hint: wait a minute, then run the same command again"} {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr = %q, want it to hold %q", stderr, want)
+				}
+			}
+		})
+	}
+	if _, stderr, exitCode := runCLI(t, beta, "board", "post", "posted meanwhile"); exitCode != ExitOK {
+		t.Fatalf("post: exit %d\nstderr: %s", exitCode, stderr)
+	}
+
+	stdout, stderr, exitCode := runCLI(t, alpha, "board", "read")
+
+	if exitCode != ExitOK || !strings.Contains(stdout, "posted meanwhile") {
+		t.Errorf("read once back: exit %d, stdout %q, want 0 and the message\nstderr: %s", exitCode, stdout, stderr)
+	}
 }
 
 func TestBoard_JSON_Shapes(t *testing.T) {

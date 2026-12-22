@@ -408,22 +408,39 @@ func TestWait_ServerStopping_IsGone(t *testing.T) {
 	}
 }
 
-func TestWait_NoReplyInTime_IsGone(t *testing.T) {
+func TestClient_NoReplyInTime_IsUnreachable(t *testing.T) {
 	const timeout = time.Minute
-	var deadlineIn time.Duration
-	client := &Client{Address: memoryAddress, call: func(ctx context.Context, _ string, _ websrv.Request) (websrv.Response, error) {
-		deadline, _ := ctx.Deadline()
-		deadlineIn = time.Until(deadline)
-		return websrv.Response{}, fmt.Errorf("websrv: call 127.0.0.1:9: %w", context.DeadlineExceeded)
-	}}
-
-	_, err := client.Wait(context.Background(), "alice", 0, timeout)
-
-	if !errors.Is(err, ErrGone) {
-		t.Fatalf("Wait with no reply in time = %v; want ErrGone", err)
+	ctx := context.Background()
+	cases := []struct {
+		name  string
+		limit time.Duration
+		call  func(client *Client) error
+	}{
+		{"wait", timeout + waitGrace, func(c *Client) error { _, err := c.Wait(ctx, "alice", 0, timeout); return err }},
+		{"join", callTimeout, func(c *Client) error { _, err := c.Join(ctx, "alice", "", 0); return err }},
+		{"post", callTimeout, func(c *Client) error { _, err := c.Post(ctx, "alice", "hi", 0); return err }},
+		{"read", callTimeout, func(c *Client) error { _, err := c.Read(ctx, "alice", 0); return err }},
+		{"history", callTimeout, func(c *Client) error { _, err := c.History(ctx, 0); return err }},
+		{"close", callTimeout, func(c *Client) error { return c.Close(ctx) }},
 	}
-	if deadlineIn <= timeout || deadlineIn > timeout+waitGrace {
-		t.Errorf("call deadline in %s; want just under %s", deadlineIn, timeout+waitGrace)
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var deadlineIn time.Duration
+			client := &Client{Address: memoryAddress, call: func(ctx context.Context, _ string, _ websrv.Request) (websrv.Response, error) {
+				deadline, _ := ctx.Deadline()
+				deadlineIn = time.Until(deadline)
+				return websrv.Response{}, fmt.Errorf("websrv: call 127.0.0.1:9: %w", context.DeadlineExceeded)
+			}}
+
+			err := testCase.call(client)
+
+			if !errors.Is(err, ErrUnreachable) || errors.Is(err, ErrGone) {
+				t.Fatalf("no reply in time = %v; want ErrUnreachable alone", err)
+			}
+			if deadlineIn <= testCase.limit-time.Second || deadlineIn > testCase.limit {
+				t.Errorf("call deadline in %s; want just under %s", deadlineIn, testCase.limit)
+			}
+		})
 	}
 }
 
@@ -443,8 +460,8 @@ func TestClient_TransportAnswers_MapByStatus(t *testing.T) {
 			return errors.As(err, &refusal) && refusal.Code == CodeTooLarge
 		}},
 		{"a bare 410 is ErrGone", plain(410), nil, func(err error) bool { return errors.Is(err, ErrGone) }},
-		{"nothing answering is ErrGone", websrv.Response{}, fmt.Errorf("websrv: call 127.0.0.1:9: %w", websrv.ErrGone), func(err error) bool {
-			return errors.Is(err, ErrGone) && errors.Is(err, websrv.ErrGone)
+		{"nothing answering is ErrUnreachable, not ErrGone", websrv.Response{}, fmt.Errorf("websrv: call 127.0.0.1:9: %w", websrv.ErrGone), func(err error) bool {
+			return errors.Is(err, ErrUnreachable) && errors.Is(err, websrv.ErrGone) && !errors.Is(err, ErrGone)
 		}},
 		{"an unexpected status is neither gone nor refused", plain(404), nil, func(err error) bool {
 			var refusal *RefusalError
@@ -545,8 +562,9 @@ func TestServe_ClientRoundTripsAndCloseStopsTheServer(t *testing.T) {
 	}
 	_, err = client.Read(ctx, "alice", 1)
 
-	if !errors.Is(err, ErrGone) {
-		t.Fatalf("Read after Close = %v; want ErrGone", err)
+	// The server answers 410 while it stops, and nothing answers once it has.
+	if !errors.Is(err, ErrGone) && !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("Read after Close = %v; want ErrGone or ErrUnreachable", err)
 	}
 }
 

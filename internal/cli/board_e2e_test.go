@@ -320,6 +320,7 @@ func TestBoard_EndToEnd_TwoRepositories(t *testing.T) {
 		t.Errorf("board.json stat error = %v, want it gone", err)
 	}
 	assertNoJoinRecord(t, host)
+	endTestServer(t)
 	if _, stderr, exitCode := runCLI(t, peer, "board", "post", "anyone there?"); exitCode != output.ExitNotFound {
 		t.Errorf("post after close: exit %d, want %d\nstderr: %s", exitCode, output.ExitNotFound, stderr)
 	}
@@ -444,6 +445,7 @@ func TestBoard_EndToEnd_QuietBoardRefusesPosts(t *testing.T) {
 	if err := boardlink.NewSession(joinRecordPath(peer)).Record(match[1], "peer"); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
+	endTestServer(t)
 
 	_, stderr, exitCode := runCLI(t, peer, "board", "post", "anyone there?")
 

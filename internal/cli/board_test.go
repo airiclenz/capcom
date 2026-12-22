@@ -16,6 +16,7 @@ import (
 	"github.com/airiclenz/capcom/internal/board"
 	"github.com/airiclenz/capcom/internal/boardlink"
 	"github.com/airiclenz/capcom/internal/cli/output"
+	"github.com/airiclenz/capcom/internal/proc"
 	"github.com/airiclenz/capcom/internal/websrv"
 )
 
@@ -57,6 +58,13 @@ func withFakeServeBoard(t *testing.T, recordPath string, instance websrv.Instanc
 		return websrv.Exit{Reason: reason, Instance: instance}, nil
 	}
 	return launch
+}
+
+// endTestServer makes the process that serves the test boards read as gone for the rest of the
+// test: it is the test process itself, which outlives them, where a real board ends with its own.
+func endTestServer(t *testing.T) {
+	t.Helper()
+	t.Cleanup(boardlink.SwapProcessHasEnded(func(proc.Process) bool { return true }))
 }
 
 // joinRecordPath is the join record of the worktree at root.
@@ -507,6 +515,7 @@ func TestBoardClose_GoneBoard_FailsNotFoundAndRemovesTheRecord(t *testing.T) {
 	if err := boardlink.NewSession(joinRecordPath(root)).Record(instance.URL(), "peer"); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
+	endTestServer(t)
 
 	_, stderr, exitCode := runCLI(t, root, "board", "close", "--json")
 
@@ -524,6 +533,7 @@ func TestBoardFailure_TypesEachBoardError(t *testing.T) {
 	}{
 		{name: "not joined", err: boardlink.ErrNotJoined, want: output.CodeNotFound},
 		{name: "gone", err: boardlink.ErrGone, want: output.CodeNotFound},
+		{name: "unreachable", err: boardlink.ErrUnreachable, want: output.CodeNotFound},
 		{name: "token", err: boardlink.ErrToken, want: output.CodeInvalid},
 		{name: "full", err: &boardlink.RefusalError{Code: boardlink.CodeFull}, want: output.CodeConflict},
 		{name: "participants", err: &boardlink.RefusalError{Code: boardlink.CodeParticipants}, want: output.CodeConflict},

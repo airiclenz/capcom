@@ -23,3 +23,7 @@ join record"), so the record needs an amendment.
 - A board that answers that it is closed is still reported gone, and the record removed.
 - The Board tab of `capcom ui` tells the two apart as well.
 - The help, the manual and ADR 0026 say so.
+
+## Log
+
+- 2026-12-22 Airic Lenz: Decision by Airic, 2026-12-22: a board that does not answer counts as ended only when the system clearly says its process no longer exists; any other lookup failure keeps the join record.

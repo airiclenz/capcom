@@ -3,6 +3,7 @@ package boardlink
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/airiclenz/capcom/internal/board"
+	"github.com/airiclenz/capcom/internal/proc"
 	"github.com/airiclenz/capcom/internal/websrv"
 )
 
@@ -108,7 +110,7 @@ func TestSessionRecord_RoundTripsWithMode0600AndNoCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Record: %v", err)
 	}
-	want := Record{Address: memoryAddress, Name: "alice", Names: map[string]NameState{"alice": {Seen: seenTime}}}
+	want := Record{Address: memoryAddress, Name: "alice", Names: map[string]NameState{"alice": {Seen: seenTime}}, Server: thisServer()}
 	if got := fixture.record(t); !reflect.DeepEqual(got, want) {
 		t.Errorf("record = %+v; want %+v", got, want)
 	}
@@ -278,6 +280,79 @@ func TestSession_BoardGone_RemovesTheRecord(t *testing.T) {
 				t.Errorf("%s on a closed board left the join record", name)
 			}
 		})
+	}
+}
+
+func TestSession_NoAnswer_KeepsTheRecordUnlessItsServerHasEnded(t *testing.T) {
+	otherMachine := func(server Server) Server { server.Machine = "0123456789abcdef"; return server }
+	cases := []struct {
+		name     string
+		server   func(Server) Server
+		hasEnded bool
+		wantGone bool
+	}{
+		{name: "its process may still run"},
+		{name: "its process has ended", hasEnded: true, wantGone: true},
+		{name: "it runs on another machine", server: otherMachine, hasEnded: true},
+		{name: "it is unknown", server: func(Server) Server { return Server{} }, hasEnded: true},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSessionFixture(t, board.DefaultLimits)
+			fixture.join(t, "alice")
+			record := fixture.record(t)
+			if testCase.server != nil {
+				record.Server = testCase.server(record.Server)
+				if err := writeRecord(fixture.session.RecordPath, record); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Cleanup(SwapProcessHasEnded(func(process proc.Process) bool {
+				if process.PID != record.Server.PID || process.Started != record.Server.Started {
+					t.Errorf("checked process %+v; want the recorded %+v", process, record.Server)
+				}
+				return testCase.hasEnded
+			}))
+			fixture.session.call = func(context.Context, string, websrv.Request) (websrv.Response, error) {
+				return websrv.Response{}, fmt.Errorf("websrv: call 127.0.0.1:9: %w", websrv.ErrGone)
+			}
+
+			_, err := fixture.session.Read(context.Background(), "")
+
+			if errors.Is(err, ErrGone) != testCase.wantGone || errors.Is(err, ErrUnreachable) == testCase.wantGone {
+				t.Errorf("Read = %v; want gone %v, else unreachable", err, testCase.wantGone)
+			}
+			if _, found, _ := ReadRecord(fixture.session.RecordPath); found == testCase.wantGone {
+				t.Errorf("join record found = %v; want %v", found, !testCase.wantGone)
+			}
+		})
+	}
+}
+
+// A sandbox with a process table of its own keeps the hostname but sees none of the machine's other
+// processes, so a live board's process looks gone from inside it.
+func TestServerHasEnded_FromAnotherProcessTable_IsFalse(t *testing.T) {
+	server := thisServer()
+	t.Cleanup(SwapProcessHasEnded(func(proc.Process) bool { return true }))
+	if !server.HasEnded() {
+		t.Fatal("HasEnded in the server's own process table = false; want true once its process is gone")
+	}
+	saved := processTable
+	t.Cleanup(func() { processTable = saved })
+	processTable = func() (string, bool) { return "pid:[1]", true }
+
+	if server.HasEnded() {
+		t.Error("HasEnded from another process table = true; want false, as the process cannot be seen")
+	}
+}
+
+func TestSessionJoin_RecordsTheServerTheReplyNames(t *testing.T) {
+	fixture := newSessionFixture(t, board.DefaultLimits)
+
+	fixture.join(t, "alice")
+
+	if got, want := fixture.record(t).Server, thisServer(); got != want || got.PID != os.Getpid() || got.Machine == "" {
+		t.Errorf("recorded server = %+v; want this process, %+v", got, want)
 	}
 }
 

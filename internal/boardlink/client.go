@@ -13,16 +13,25 @@ import (
 )
 
 // waitGrace is how much longer than its timeout a Wait gives the server to answer before it
-// counts the board as gone.
+// counts the board as not reachable.
 const waitGrace = 15 * time.Second
+
+// callTimeout bounds every call that does not wait on the board: long enough for a full reply of
+// 1 MiB over a slow tunnel, and short enough that a board that accepts but never answers, as a
+// frozen one does, is reported before an agent program stops the command.
+const callTimeout = 30 * time.Second
 
 // Errors a Client call returns, wrapped with the host and port; test them with errors.Is. A
 // refusal is a *RefusalError instead.
 var (
-	// ErrGone is a board that is no longer there: nothing answered at the address (the error
-	// also wraps websrv.ErrGone), the board answered that it is closed (410), or a Wait got no
-	// reply within its timeout plus 15 seconds.
+	// ErrGone is a board that has ended: it answered that it is closed (410), or a Session found
+	// that the process that served it on this machine is gone.
 	ErrGone = errors.New("board is gone")
+	// ErrUnreachable is a board that did not answer, so it has ended or the connection to it is
+	// down: nothing answered at the address (the error also wraps websrv.ErrGone), or no whole
+	// reply came in time: 30 seconds, for a Wait its timeout plus 15 seconds, or the ctx's own
+	// deadline.
+	ErrUnreachable = errors.New("board is not reachable")
 	// ErrToken is a server that refused the address's token (401).
 	ErrToken = errors.New("token refused")
 )
@@ -94,19 +103,14 @@ func (c *Client) History(ctx context.Context, after uint64) (MessagesReply, erro
 
 // Wait is Read that blocks on the board while nothing is unread for name, for at most timeout
 // (the board clamps it to its quiet timeout); a reply with no messages is a timeout. No reply
-// within timeout plus 15 seconds is ErrGone.
+// within timeout plus 15 seconds is ErrUnreachable.
 func (c *Client) Wait(ctx context.Context, name string, ack uint64, timeout time.Duration) (MessagesReply, error) {
 	query := readQuery(name, ack)
 	query.Set(paramTimeout, timeout.String())
 	request := websrv.Request{Method: methodGet, Path: pathWait, Query: query}
 
-	callCtx, cancel := context.WithTimeout(ctx, timeout+waitGrace)
-	defer cancel()
 	var reply MessagesReply
-	err := c.do(callCtx, request, &reply)
-	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		return MessagesReply{}, fmt.Errorf("boardlink: %w: no reply within %s: %w", ErrGone, timeout+waitGrace, err)
-	}
+	err := c.doWithin(ctx, timeout+waitGrace, request, &reply)
 	return reply, err
 }
 
@@ -121,15 +125,23 @@ func readQuery(name string, ack uint64) url.Values {
 	return url.Values{paramName: {name}, paramAck: {strconv.FormatUint(ack, 10)}}
 }
 
-// do sends request and decodes a 200 reply into reply; any other answer is the error it maps to.
+// do is doWithin callTimeout.
 func (c *Client) do(ctx context.Context, request websrv.Request, reply any) error {
+	return c.doWithin(ctx, callTimeout, request, reply)
+}
+
+// doWithin sends request and decodes a 200 reply into reply; any other answer is the error it maps
+// to, and no whole reply within limit, or by ctx's own deadline, is ErrUnreachable.
+func (c *Client) doWithin(ctx context.Context, limit time.Duration, request websrv.Request, reply any) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	call := c.call
 	if call == nil {
 		call = websrv.Call
 	}
 	response, err := call(ctx, c.Address, request)
-	if errors.Is(err, websrv.ErrGone) {
-		return fmt.Errorf("boardlink: %w: %w", ErrGone, err)
+	if errors.Is(err, websrv.ErrGone) || errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("boardlink: %w: %w", ErrUnreachable, err)
 	}
 	if err != nil {
 		return fmt.Errorf("boardlink: %w", err)

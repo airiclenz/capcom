@@ -43,6 +43,8 @@ type Record struct {
 	Name string `json:"name"`
 	// Names holds, per name used on the board, its cursor and last-seen unread count.
 	Names map[string]NameState `json:"names"`
+	// Server is the process that serves the board, as its join reply named it; zero when unknown.
+	Server Server `json:"server,omitzero"`
 }
 
 // NameState is what one name last saw on the board.

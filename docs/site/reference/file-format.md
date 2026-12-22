@@ -1048,6 +1048,11 @@ removes a stale one as `capcom ui --web` does.
       "unread": 0,
       "seen": "2026-12-19T10:49:41.566114511+01:00"
     }
+  },
+  "server": {
+    "machine": "07e5609d1ba6e354",
+    "pid": 48213,
+    "started": "1734512345"
   }
 }
 ```
@@ -1063,13 +1068,19 @@ removes a stale one as `capcom ui --web` does.
     acknowledgement, so the Board moves the name's read position only past what arrived.
   - **unread**: the count of messages unread for the name in the last reply.
   - **seen**: when that reply arrived, an RFC 3339 time.
+- **server**: the process that serves the Board, as the Board named it on `join`: **machine**, the
+  first 16 hex digits of a SHA-256 over the serving machine's hostname and, on Linux, the server's
+  PID and time namespaces, and its **pid** and
+  **started**, the PID and start stamp `board.json` holds too. On the machine it names, a Board that
+  does not answer and whose process has certainly ended counts as gone. Left out when unknown.
 
 `capcom board join` writes it: joining the Board it names again keeps every name's cursor, and
 joining another Board replaces it. `capcom board open` writes it for the host, with the host's
 name, as soon as the server listens, and removes it on exit while it still names that Board.
 `post`, `read` and `wait` update their name's entry after each reply, re-reading the file first,
 so calls from several processes of one worktree do not undo each other. `capcom board leave` and
-`capcom board close` remove it, and so does any call that finds the Board gone. `capcom prime`
+`capcom board close` remove it, and so does any call that finds the Board gone; a Board that is
+only not reachable leaves it in place. `capcom prime`
 reads it for its `board: joined as <name>, <n> unread (seen <age> ago)` line, from `name`'s entry,
 and never connects to the Board.
 

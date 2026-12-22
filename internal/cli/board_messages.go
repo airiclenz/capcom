@@ -67,6 +67,10 @@ const (
 // session removed the join record that named it.
 const boardRecordRemoved = "; the join record was removed"
 
+// boardRecordKept ends the message of a participant call whose board did not answer: the join
+// record stays, so the call works again once the connection does.
+const boardRecordKept = "; it has ended or the connection to it is down, and the join record was kept (capcom board leave forgets it)"
+
 // Help text of the participant commands.
 const (
 	boardJoinLong = "Join the board at <address>, the http://host:port/?t=<token> that capcom board open " +
@@ -84,7 +88,8 @@ const (
 		"  capcom board join \"http://127.0.0.1:7700/?t=<token>\" --as review  # join under another name\n" +
 		"  capcom board join \"http://127.0.0.1:7700/?t=<token>\" --json       # {name, participants, unread}"
 	boardLeaveLong = "Remove this worktree's join record. The board keeps the names this worktree used, " +
-		"and joining again resumes them.\n\n" +
+		"and joining again resumes them. Use it too for a board you know has ended while capcom only " +
+		"finds it not reachable, as from another machine.\n\n" +
 		"With no join record, leave prints the notice no joined board and exits 0."
 	boardLeaveExample = "  capcom board leave           # forget the joined board\n" +
 		"  capcom board leave --json    # {state, address, name} in a JSON envelope"
@@ -112,7 +117,9 @@ const (
 		"A message reaches this session only while it waits or reads. To miss none, run wait, act on " +
 		"what it prints and run it again each time it ends, until it fails because the board is gone. " +
 		"Run it in the background if the end of a background command wakes you. Otherwise run it in " +
-		"the foreground with a --timeout below the time your program lets a command run, such as 110s."
+		"the foreground with a --timeout below the time your program lets a command run, such as 110s.\n\n" +
+		"When it fails because the board is not reachable, the connection may only be down: wait a " +
+		"minute and run it again, and after 3 failures in a row stop and tell the user."
 	boardWaitExample = "  capcom board wait                 # block until a message arrives, up to 10m\n" +
 		"  capcom board wait --timeout 30s   # give up sooner\n" +
 		"  capcom board wait --json          # {messages[{seq, from, at, text, trust}], unread}"
@@ -451,11 +458,15 @@ func (a *app) terminalColumns() int {
 	return columns
 }
 
-// participantFailure types the failure of post, read or wait as boardFailure does; a gone board's
-// message also says the join record that named it was removed.
+// participantFailure types the failure of post, read, wait or close as boardFailure does; a gone
+// board's message also says the join record that named it was removed, and that of a board that did
+// not answer that the record was kept, with a hint to try again.
 func participantFailure(err error) error {
 	if errors.Is(err, boardlink.ErrGone) {
 		return &output.Error{Code: output.CodeNotFound, Message: err.Error() + boardRecordRemoved, Hint: boardJoinHint}
+	}
+	if errors.Is(err, boardlink.ErrUnreachable) {
+		return &output.Error{Code: output.CodeNotFound, Message: err.Error() + boardRecordKept, Hint: boardRetryHint}
 	}
 	return boardFailure(err)
 }

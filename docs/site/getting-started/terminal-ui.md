@@ -218,7 +218,8 @@ at its idle time while you watch it. A pane scrolled to its last line follows th
 scrolled up, it stays where it is, and a resize keeps the message line on its top row there. The
 arrows, `j` `k`, PgUp, PgDn, ctrl+u, ctrl+d and the wheel scroll it. A Board that is gone shows
 `board closed` under its messages and is read no more until
-you open the tab again; a read that fails shows `board: <error>` there until one succeeds.
+you open the tab again. One that does not answer, though it may still run, shows `board not
+reachable: it has ended or the connection to it is down; trying again` until it answers; a read that fails shows `board: <error>` there until one succeeds.
 
 `p` opens a one-line prompt, `post as user: `, and Enter posts the line to the Board as `user`,
 the post `capcom board post --as user` makes, so `user` joins the Board as a name of its own on
