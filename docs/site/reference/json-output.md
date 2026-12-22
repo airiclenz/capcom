@@ -154,7 +154,9 @@ $ capcom board open --json
 {"schema":1,"kind":"board","data":{"state":"hosting","address":"http://127.0.0.1:43210/?t=<token>","name":"api","pid":4242},"elsewhere":[],"warnings":[]}
 ```
 
-A Board that is gone, or no join record, fails with `not_found`; a Board at its caps (16 names,
+A second `open` that passes `--as`, `--idle` or `--listen` carries the warning `a board is already
+running: its settings stand`. A Board that is gone or not reachable, or no join record, fails with
+`not_found`, and only the message tells which; a Board at its caps (16 names,
 1000 messages) with `conflict`, and so does a `join` under a name another session holds (the Board's
 refusal code `name_taken`), whose hint names `--as`; a bad name or message with `invalid`. See
 [Boards](../concepts/boards.md).

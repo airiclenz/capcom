@@ -21,7 +21,7 @@ The board serves until close is run, --idle passes with no join, post, read or w
 
 It listens on 127.0.0.1 by default. --listen <host:port> binds another address over plain HTTP: the token and every message travel in clear. When it names every address, such as 0.0.0.0:7700, the printed address has <this-host> as its host: put this machine's name or address there. With --json the address keeps the host the board is bound to.
 
-A second open in the same worktree prints the live board's address and exits 0.
+A second open in the same worktree prints the live board's address and exits 0, and warns that its settings stand when given --as, --idle or --listen.
 
 ```
 capcom board open [flags]

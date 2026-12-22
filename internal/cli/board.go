@@ -58,6 +58,7 @@ const (
 	boardListenWarning  = "--%s %s: plain HTTP; the token and every message travel in clear"
 	boardAnyHostWarning = "the board listens on every address; use this machine's name or address as the host " +
 		"from another machine, " + loopbackHost + " on this one"
+	boardSettingsWarning = "a board is already running: its settings stand"
 	boardKeepWaitingLine = "next, for the agent that ran this: keep listening until the board closes or the user stops you. Run this, and run it again each time it ends (in the background without --timeout, if its end wakes you): capcom board wait --timeout 110s\n"
 	boardExitLine        = "board closed: %s\n"
 	boardClosedLine      = "board closed: %s\n"
@@ -110,7 +111,8 @@ const (
 		"HTTP: the token and every message travel in clear. When it names every address, such as " +
 		"0.0.0.0:7700, the printed address has <this-host> as its host: put this machine's name or " +
 		"address there. With --json the address keeps the host the board is bound to.\n\n" +
-		"A second open in the same worktree prints the live board's address and exits 0."
+		"A second open in the same worktree prints the live board's address and exits 0, and warns " +
+		"that its settings stand when given --as, --idle or --listen."
 	boardOpenExample = "  capcom board open                          # serve a board named after this worktree\n" +
 		"  capcom board open --as lead --idle 4h      # another name, four quiet hours\n" +
 		"  capcom board open --listen 0.0.0.0:7700    # reachable from the network, in clear\n" +
@@ -195,7 +197,8 @@ func (a *app) newBoardCloseCommand() *cobra.Command {
 // process that started it (the holder anchor), on SIGINT or SIGTERM, and on POST /close. Once the
 // server is up it writes the host's join record and prints the board's address; on exit it
 // removes that record while it still names this board and writes one stderr line saying why the
-// board ended. A board already live in this worktree is printed instead, and no record written.
+// board ended. A board already live in this worktree is printed instead, and no record written, with
+// boardSettingsWarning when the command line set what it cannot apply.
 func (a *app) runBoardOpen(cmd *cobra.Command, flags *boardOpenFlags) error {
 	if flags.idle < minimumWebIdle {
 		return output.UsageErrorf("--%s must be at least %s, got %s", flagIdle, durationText(minimumWebIdle), durationText(flags.idle))
@@ -252,7 +255,11 @@ func (a *app) runBoardOpen(cmd *cobra.Command, flags *boardOpenFlags) error {
 		return announceErr
 	}
 	if exit.Reason == websrv.AlreadyLive {
-		return a.emitBoard(cmd, exit.Instance, boardLive, liveBoardName(joinRecordPath, exit.Instance.URL()), nil)
+		var warnings []string
+		if cmd.Flags().Changed(flagAs) || cmd.Flags().Changed(flagIdle) || cmd.Flags().Changed(flagListen) {
+			warnings = []string{boardSettingsWarning}
+		}
+		return a.emitBoard(cmd, exit.Instance, boardLive, liveBoardName(joinRecordPath, exit.Instance.URL()), warnings)
 	}
 	_, err = fmt.Fprintf(a.stderr, boardExitLine, boardExitWords(exit.Reason))
 	return err

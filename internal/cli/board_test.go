@@ -311,6 +311,23 @@ func TestBoardOpen_AlreadyLive_PrintsTheLiveAddressAndWritesNoRecord(t *testing.
 	assertNoJoinRecord(t, root)
 }
 
+// A second open applies none of its settings, so it says so.
+func TestBoardOpen_AlreadyLiveGivenASetting_WarnsThatTheSettingsStand(t *testing.T) {
+	const want = "warning: a board is already running: its settings stand\n" + fakeBoardOutput
+	for _, args := range [][]string{{"--as", "lead"}, {"--idle", "5h"}, {"--listen", "0.0.0.0:7700"}} {
+		t.Run(args[0], func(t *testing.T) {
+			root := newIssueStore(t, map[string]string{"valid-issue.md": validIssue})
+			withFakeServeBoard(t, joinRecordPath(root), fakeWebInstance, websrv.AlreadyLive)
+
+			stdout, stderr, exitCode := runCLI(t, root, append([]string{"board", "open"}, args...)...)
+
+			if exitCode != ExitOK || stdout != want {
+				t.Errorf("exit %d, stdout %q, want 0 and %q\nstderr: %s", exitCode, stdout, want, stderr)
+			}
+		})
+	}
+}
+
 func TestBoardOpen_JSON_PrintsOneEnvelopeAndTheExitLineOnStderr(t *testing.T) {
 	cases := []struct {
 		reason     websrv.Reason
