@@ -1,9 +1,11 @@
 ---
 title: CI does not fuzz the web layer's parsers
-status: open
+status: done
 type: chore
 priority: 3
 created: 2026-12-22T08:51:52Z
+closed: 2026-12-22T10:31:42Z
+reason: "Fixed in 9cfc7cd: fuzz.yml runs FuzzParseHead and FuzzReadFrame; both passed in the Fuzz run of e7d04a1."
 ---
 
 `internal/websrv` has two fuzz targets, `FuzzParseHead` for an HTTP request head and

@@ -1,9 +1,11 @@
 ---
 title: The join command capcom board open prints fails in zsh
-status: open
+status: done
 type: bug
 priority: 2
 created: 2026-12-22T08:51:52Z
+closed: 2026-12-22T10:31:42Z
+reason: "Fixed in 48aa294: the join line and the tunnel line print the address in double quotes. Both ran as printed in zsh 5.9 and joined a real board. Not tried on macOS itself."
 ---
 
 `capcom board open` prints `join: capcom board join http://127.0.0.1:<port>/?t=<token>` without

@@ -1,9 +1,11 @@
 ---
 title: The privacy policy and two manual answers deny the servers capcom now has
-status: open
+status: done
 type: bug
 priority: 1
 created: 2026-12-22T08:51:52Z
+closed: 2026-12-22T10:31:42Z
+reason: "Fixed in 6f68af2: PRIVACY.md, README.md, the FAQ and two manual pages describe what boards and the web UI serve, connect to and store; the statements were checked against the code by two separate readers."
 ---
 
 `PRIVACY.md`, which the winget listing links, says capcom has no server, opens no network

@@ -1,9 +1,11 @@
 ---
 title: A dropped connection makes a worktree forget a board that still runs
-status: open
+status: done
 type: bug
 priority: 2
 created: 2026-12-22T08:51:52Z
+closed: 2026-12-22T10:31:42Z
+reason: "Fixed in bce2f79: a board counts as gone only when it says it is closed or its process has certainly ended; otherwise it is not reachable, the record stays and the next call works again. Verified with real processes: dropped and restored connection, every ordinary end, a frozen board, and sandboxes that hide processes. CI green on Linux, macOS and Windows. Not tried through a real ssh tunnel or from a second machine (checklist T-19)."
 ---
 
 When nothing answers at the board's address, `capcom board post`, `read` and `wait` say `board is
