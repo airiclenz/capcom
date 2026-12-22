@@ -103,6 +103,9 @@ The error codes are `not_found`, `exists`, `invalid`, `conflict`, `locked` and `
   and tells failures apart by their `code`, never by their `message`.
 - **`capcom ui`.** The terminal UI's screens, keys and layout, in a terminal and in a browser,
   and the page `capcom ui --web` serves. It takes `--json` only with `--web` (kind `ui-web`).
+- **Boards.** The `capcom board` commands, their `--json` output (kind `board`), what sessions send to
+  a [Board](../concepts/boards.md) and the two board records are experimental: the promises above do
+  not cover them yet. Let every session on a Board run the same capcom version.
 - **The Go API.** The package `github.com/airiclenz/capcom/store` (see [Go API](go-api.md)) is
   experimental until a v1 is announced: any release may change or remove its types, functions and
   methods. **Every breaking change gets a CHANGELOG entry that starts `Go API (breaking):`**

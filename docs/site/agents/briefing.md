@@ -80,7 +80,10 @@ Section by section:
   join record's default name and the unread count that name last saw, `<age>` ago. The
   worktree that hosts a board has joined it too, so it prints both lines. `prime` reads both
   from the records on disk and never connects to the board, so the count is the one the last
-  `post`, `read` or `wait` saw; run `capcom board read` for the messages themselves. A hosted
+  `post`, `read` or `wait` saw; run `capcom board read` for the messages themselves. The
+  `joined` line does not say that the board still runs: once a board on another machine has ended, the
+  line stays until `capcom board leave` (see
+  [When the board does not answer](../concepts/boards.md#when-the-board-does-not-answer)). A hosted
   record whose process is gone prints no line and is removed; a record that cannot be read is one
   `warning: board: …` line naming it.
 - **`broken Note refs`**: the [Refs](../concepts/knowledge.md#ref-and-suspect-notes) of Notes that

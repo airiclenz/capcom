@@ -10,6 +10,9 @@ no way to reach each other, the user copies text from one session to the other. 
 them one: one agent session hosts it, the others join it by its address, and every participant,
 the user included, posts and reads short messages.
 
+**Boards are experimental.** Any release may change the `capcom board` commands, their `--json` output
+and how sessions talk to a Board, so let every session on a Board run the same capcom version.
+
 ## Board
 
 A **Board** is a short-lived message board that one agent session hosts and other agent sessions,
