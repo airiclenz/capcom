@@ -27,7 +27,7 @@ var helpLines = []string{
 	"  The scroll keys move the detail pane from anywhere; in the narrow",
 	"  detail view the arrows and j k scroll it too.",
 	"  Prompts take Enter to submit and Esc to cancel.",
-	"  ? or Esc closes this help. Many Mac terminals keep Cmd+C for themselves.",
+	"  ? or Esc closes this help. Many Mac terminals keep Cmd+C: see the manual.",
 }
 
 // The help screen's entry names a session without writes or without the editor leaves out.

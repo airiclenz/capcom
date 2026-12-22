@@ -455,7 +455,23 @@ picker and the help screen ctrl+c quits at once; in the filter line it does noth
 
 Cmd+C on a Mac copies the same and never quits, where it reaches the UI: in a
 [browser session](#in-a-browser), and in a terminal that passes the key on. Many Mac terminals keep
-Cmd+C for their own copy; press ctrl+c there.
+Cmd+C for their own copy:
+
+- **Terminal.app** does not pass Cmd+C on. Press ctrl+c there.
+- **VS Code** passes it on with a keybinding. Run `Preferences: Open Keyboard Shortcuts (JSON)` from
+  the Command Palette and add this entry to the list:
+
+  ```json
+  {
+    "key": "cmd+c",
+    "command": "workbench.action.terminal.sendSequence",
+    "args": { "text": "\u001b[99;9u" },
+    "when": "terminalFocus && terminalAltBufferActive && !terminalTextSelected"
+  }
+  ```
+
+  Cmd+C still copies text selected in the terminal, and a shell prompt gets nothing. Any other
+  full-screen program in the terminal, such as an editor, gets the key too.
 
 ### Copying text
 

@@ -313,7 +313,8 @@ the sidebar's selection, on one line with control bytes escaped. It takes the ro
 notice is `copied <id>`, or `nothing to copy` with no id. ctrl+c also arms the quit: `ctrl+c again
 quits` takes the place of the key hints, which no long id cuts, and another ctrl+c while it shows quits; any other key, a click, the
 wheel or a newer notice disarms it. Cmd+C never quits. A confirmation, a text prompt, the status
-picker and the help screen quit on the first ctrl+c, and the filter line ignores it. In a web
+picker and the help screen quit on the first ctrl+c, and the filter line ignores it. Terminal.app and
+VS Code keep Cmd+C for their own copy; the manual gives a VS Code keybinding that sends the key. In a web
 session xterm.js sends nothing for Cmd+C, so the page sends `CSI 99;9u`, unless text is selected in
 the page itself.
 

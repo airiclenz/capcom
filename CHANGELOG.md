@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The manual says how to make Cmd+C copy the selected id of `capcom ui` in the VS Code terminal on a Mac, with a keybinding that passes the key on, and that Terminal.app keeps the key, so ctrl+c copies there. The help screen and `capcom ui --help` point to it.
+
 ## [0.20.0] - 2026-12-22
 
 - `capcom ui` (and `capcom ui --web`): ctrl+c copies the id of the selected Issue or Note, or of the row under the cursor in the dependency view, and shows `copied <id>`; while text in the detail pane is highlighted it copies that text. **Changed:** ctrl+c no longer quits at once; a second ctrl+c while the notice shows (about two seconds) does, and `q` quits as before. In a prompt, the status picker and the help screen the first ctrl+c still quits. Cmd+C copies the same and never quits, in a browser session and in a terminal that passes the key on.
