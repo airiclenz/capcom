@@ -133,7 +133,7 @@ type Size struct {
 	Height int
 }
 
-// Run runs the terminal UI until the user quits, with q or ctrl+c. It first loads the user config
+// Run runs the terminal UI until the user quits, with q or a second ctrl+c. It first loads the user config
 // file, creating it when it is missing; a file it cannot use is reported in the status bar and the
 // UI runs on the default config. It then loads the state file, never creating it, and starts the
 // sidebar on the width stored there; every width change a key makes is saved to it. A state file

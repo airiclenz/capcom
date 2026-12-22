@@ -9,28 +9,11 @@ import (
 
 const validIssue = "---\ntitle: Valid\nstatus: open\ntype: task\npriority: 2\ncreated: 2026-10-11T09:00:00Z\n---\n"
 
-func TestModel_Update_QuitKeys_ReturnQuit(t *testing.T) {
-	cases := []struct {
-		name string
-		key  tea.KeyPressMsg
-	}{
-		{name: "q", key: runeKey('q')},
-		{name: "ctrl+c", key: ctrlKey('c')},
-	}
-	ts := newTestStore(t, nil)
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			m := newTestModel(t, ts, 120, 30)
+func TestModel_Update_QuitKey_ReturnsQuit(t *testing.T) {
+	m := newTestModel(t, newTestStore(t, nil), 120, 30)
 
-			_, cmd := m.Update(testCase.key)
-
-			if cmd == nil {
-				t.Fatalf("%s: Update returned no command, want tea.Quit", testCase.name)
-			}
-			if _, isQuit := cmd().(tea.QuitMsg); !isQuit {
-				t.Errorf("%s: command returned %T, want tea.QuitMsg", testCase.name, cmd())
-			}
-		})
+	if !quits(m, runeKey('q')) {
+		t.Error("q: Update returned no tea.Quit")
 	}
 }
 

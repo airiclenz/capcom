@@ -14,7 +14,8 @@
 // fails when a file is missing from this map or the map names a file that does not exist.
 //
 //   - `board.go` — the Board tab: reading the join record, following the board's history, posting to it and painting its one pane
-//   - `clipboard.go` — copyText: the copy over OSC 52, the native clipboard and tmux, and its notice
+//   - `clipboard.go` — copyText: the copy over OSC 52, the native clipboard and tmux, and its notice;
+//     ctrl+c and Cmd+C: copying the id under the cursor, and the second ctrl+c that quits
 //   - `closed.go` — the Closed tab: loading the closed issues and painting their dated rows
 //   - `depview.go` — the dependency view d opens over the detail pane: its rows, keys and painting
 //   - `detail.go` — the detail pane: reading an issue or Note, its header, rendering and links

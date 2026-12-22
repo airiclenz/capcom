@@ -8,18 +8,18 @@
   open     Enter    back     Esc
   scroll   PgUp PgDn  ctrl+u ctrl+d
   resize   < >      drag the divider, double-click resets
-  layout   v        copy     drag over the detail text
+  layout   v        copy     ctrl+c or Cmd+C the id, drag the text
   filter   /        deps     d
   status   s        claim    a
   close    c        reopen   R
   log      L        editor   e
-  help     ?        quit     q
+  help     ?        quit     q, or ctrl+c twice
   repaint  ctrl+l
 
   The scroll keys move the detail pane from anywhere; in the narrow
   detail view the arrows and j k scroll it too.
   Prompts take Enter to submit and Esc to cancel.
-  ? or Esc closes this help.
+  ? or Esc closes this help. Many Mac terminals keep Cmd+C for themselves.
 
 
 

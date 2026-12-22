@@ -42,7 +42,8 @@ of a session that fails; `capcom ui` runs on as without the file. The file is de
 [The worktree state file](../reference/file-format.md#the-worktree-state-file).
 
 `capcom ui` needs a terminal: when stdin or stdout is not one, it fails with exit code 1. `--json`
-does not apply and is refused. `q` or ctrl+c quits. `capcom ui --web` serves the same UI to a
+does not apply and is refused. `q` quits, and so does ctrl+c pressed
+twice; pressed once it [copies](#copying-an-id). `capcom ui --web` serves the same UI to a
 browser instead and needs no terminal; see [In a browser](#in-a-browser). The flags are in the
 [CLI reference](../reference/cli/capcom_ui.md).
 
@@ -229,7 +230,8 @@ blank line posts nothing, and a post the Board refuses, such as one past its 100
 not asked about. With no Board joined `p` does nothing, and neither the key hints nor the
 help screen name it.
 
-`?`, Tab, `1` to `5`, ctrl+l and `q` act there as on every tab. Every other key does nothing on the
+`?`, Tab, `1` to `5`, ctrl+l, ctrl+c and `q` act there as on every tab, though ctrl+c finds no id to
+copy there. Every other key does nothing on the
 Board tab: Enter, Esc, the writes on an Issue, `e`, `/`, `d`, `<`, `>` and `v` among them. A click in the pane does nothing, and the layout button is not drawn.
 
 ## Keys
@@ -241,12 +243,12 @@ tabs     Tab  1 Issues  2 Ready  3 Knowledge  4 Closed  5 Board
 open     Enter    back     Esc
 scroll   PgUp PgDn  ctrl+u ctrl+d
 resize   < >      drag the divider, double-click resets
-layout   v        copy     drag over the detail text
+layout   v        copy     ctrl+c or Cmd+C the id, drag the text
 filter   /        deps     d
 status   s        claim    a
 close    c        reopen   R
 log      L        editor   e
-help     ?        quit     q
+help     ?        quit     q, or ctrl+c twice
 repaint  ctrl+l   post     p
 ```
 
@@ -259,6 +261,8 @@ repaint  ctrl+l   post     p
   [Resizing the sidebar](#resizing-the-sidebar).
 - `v` switches between the split and the stacked layout on a terminal that fits both; see
   [Choosing the layout](#choosing-the-layout).
+- ctrl+c copies the id of the selected Issue or Note, and pressed again while the status bar says so
+  it quits; see [Copying an id](#copying-an-id).
 - `?` shows the full key map; `?` or Esc closes it.
 - ctrl+l clears the screen and repaints the whole frame, for a screen a terminal fault left blank
   or garbled. It works on every tab and on the help screen, but not while a prompt, the status
@@ -328,7 +332,8 @@ none.
 ### The Tree lock
 
 The status bar always shows this worktree's [Tree lock](../concepts/tree-locks.md), except that a
-write's report goes ahead of it until your next key press and may push it off a narrow terminal.
+write's report goes ahead of it until your next key press, and the notice of a copy by key for about
+two seconds; either may push it off a narrow terminal.
 While another session holds it, live or Stale, every write and `e` first asks:
 
 ```text
@@ -429,12 +434,28 @@ the screen opens, with `CAPCOM_UI_TRACE: <path>: <error>`.
   it; in the stacked layout the divider is the rule row between the panes. See
   [Resizing the sidebar](#resizing-the-sidebar).
 - A drag in the detail pane selects its text, on every tab, and
-  releasing the button copies it; there is no copy key. See [Copying text](#copying-text).
+  releasing the button copies it. See [Copying text](#copying-text).
 - A click on the layout button at the right end of the status bar switches between the split and
   the stacked layout. See [Choosing the layout](#choosing-the-layout).
 - While the help screen or a prompt is open, the mouse does nothing. While the filter line or the
   status picker is open, it does nothing but a click on the layout button, which switches the
   layout and leaves the line or the picker open.
+
+### Copying an id
+
+ctrl+c copies the id of the Issue or Note selected in the sidebar, on every tab but the Board, and
+the status bar shows `copied <id>` for about two seconds, ahead of the Tree lock, and `ctrl+c again
+quits` in place of the key hints. In the dependency view it copies the id of the row under the cursor. While text in the detail
+pane is highlighted, ctrl+c copies that text instead and keeps the highlight. Where there is no id
+to copy, such as on the Board tab, it says `nothing to copy`.
+
+A second ctrl+c while that notice shows quits the UI, and so does holding the key down. Any other
+key, a click or the wheel in between makes the next ctrl+c copy again. In a prompt, the status
+picker and the help screen ctrl+c quits at once; in the filter line it does nothing.
+
+Cmd+C on a Mac copies the same and never quits, where it reaches the UI: in a
+[browser session](#in-a-browser), and in a terminal that passes the key on. Many Mac terminals keep
+Cmd+C for their own copy; press ctrl+c there.
 
 ### Copying text
 
@@ -443,7 +464,7 @@ drag over is highlighted, across lines, and stays selected while you scroll the 
 wheel. When you release the button, the selected text is copied as it is shown, without colours
 and without trailing spaces, and the status bar shows `copied N chars` for about two seconds.
 
-The copy goes to the terminal's clipboard (OSC 52), to your system clipboard when a clipboard
+A copy, of text or of an id, goes to the terminal's clipboard (OSC 52), to your system clipboard when a clipboard
 program is installed (`pbcopy` on macOS; `wl-copy`, `xclip`, `xsel`, `termux-clipboard-set` or
 `clip.exe` elsewhere; Windows needs none), and to tmux's paste buffer when you run inside tmux. A
 clipboard program found inside the repository's working tree is never run. In a browser session
@@ -451,8 +472,8 @@ the copy goes to the browser's clipboard alone, never to the clipboard or the tm
 machine that serves it; see [In a browser](#in-a-browser) for what to do when the browser refuses
 it.
 
-A click without a drag copies nothing: on a link it follows the link, as before. A key press, a
-click elsewhere, opening another Issue or Note, or a resize that rewraps the selected lines clears
+A click without a drag copies nothing: on a link it follows the link, as before. A key press other
+than ctrl+c and Cmd+C, a click elsewhere, opening another Issue or Note, or a resize that rewraps the selected lines clears
 the selection.
 
 The UI turns on the terminal's mouse reporting, so a plain drag elsewhere on the screen (the
@@ -500,12 +521,12 @@ to write wins.
   `user`.
 - **No editor.** `e` never runs `$VISUAL` or `$EDITOR`, which would open on the serving machine;
   it shows `the editor is not available in a web session`, and the help screen leaves it out.
-- **Copy through the browser only.** A drag in the detail pane copies to the browser's clipboard,
-  and never to the clipboard or the tmux buffer of the serving machine. A browser may refuse the
+- **Copy through the browser only.** A drag in the detail pane, ctrl+c and Cmd+C copy to the browser's
+  clipboard, and never to the clipboard or the tmux buffer of the serving machine. A browser may refuse the
   copy, for one when the button was held for more than about five seconds, and the status bar
   still shows `copied N chars`. Drag again, faster, or select in the page itself: hold Shift while
-  you drag (Option on a Mac), then press Ctrl+Insert (Cmd+C on a Mac). Ctrl+C goes to the UI and
-  quits it.
+  you drag (Option on a Mac), then press Ctrl+Insert (Cmd+C on a Mac). Ctrl+C goes to
+  the UI, which copies the selected id; Cmd+C does too when no text is selected in the page.
   `CAPCOM_UI_TRACE` applies to the terminal UI only.
 - **At most four sessions.** Each browser tab is one session, with its own copy of the UI. A fifth
   is turned away, and its page says so: close another tab and reload.

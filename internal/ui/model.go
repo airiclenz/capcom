@@ -110,8 +110,13 @@ type model struct {
 	notice string
 	// flash is the status bar's first notice for flashDuration, the copy notice, empty when there
 	// is none; flashGen numbers the flash shown last, so only its own flashClearMsg clears it.
-	flash    string
-	flashGen int
+	// isFlashLeading reports a flash a copy by key showed, drawn ahead of the Tree lock, and
+	// isQuitArmed that ctrl+c showed it and another ctrl+c quits. Both end with their flash
+	// (withFlash).
+	flash          string
+	flashGen       int
+	isFlashLeading bool
+	isQuitArmed    bool
 	// theme is every style the UI paints with, from the user config's theme and colours over the
 	// terminal background; isLightBackground reports the terminal answered a light background
 	// (until it answers, the background counts as dark), and isNoColor that NO_COLOR is set, so
@@ -171,7 +176,7 @@ type model struct {
 	detailOffset int
 	// sel is the drag selection over the shown issue's or Note's rendered lines, its zero value
 	// when there is none: a left press on the detail pane's text anchors it, a drag extends it, and
-	// a key, a press elsewhere, another issue or Note, the dependency view, a tab switch or a
+	// a key other than ctrl+c and Cmd+C, which copy its text, a press elsewhere, another issue or Note, the dependency view, a tab switch or a
 	// re-render that rewrites a line it spans clears it.
 	sel detailSel
 
@@ -535,6 +540,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // update is Update before the worktree state file follows the message.
 func (m model) update(msg tea.Msg) (model, tea.Cmd) {
+	if disarmsQuit(msg) {
+		m.isQuitArmed = false
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		isBoardAtBottom := m.isBoardAtBottom()
@@ -607,7 +615,9 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	case tea.MouseReleaseMsg:
 		return m.mouseRelease(msg)
 	case tea.KeyPressMsg:
-		m.sel = detailSel{}
+		if key := msg.String(); key != keyInterrupt && key != keyCopyCommand {
+			m.sel = detailSel{}
+		}
 		m.isReportLeading = false
 		if m.prompt.isOpen {
 			return m.promptKey(msg)

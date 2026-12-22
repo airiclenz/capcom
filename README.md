@@ -102,6 +102,8 @@ leaving the terminal.
 - **Dependency view** (`d`): what an issue waits on and what it blocks.
 - **Mouse support:** click tabs, rows and links, drag the divider to resize, drag over text to
   copy it to the clipboard.
+- **Copy an id** with ctrl+c: the selected issue or note, ready to paste to an agent. Press it twice
+  to quit.
 - **Split or stacked layout:** side by side on a wide terminal, stacked on a narrow one; `v` or
   the layout button switches, `<` and `>` move the divider, and the choice is kept.
 - **Live refresh:** changes made by agents or other tools show up within a second.

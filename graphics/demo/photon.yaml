@@ -25,7 +25,7 @@ services:
     ready: {line: '^agent ready$'}
 
 end:
-  keys: [ctrl+c]
+  keys: [q]
   idle: 500ms
 
 areas:

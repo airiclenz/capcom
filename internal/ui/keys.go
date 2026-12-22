@@ -23,6 +23,9 @@ const (
 	keyDown      = "down"
 	keyUpVim     = "k"
 	keyDownVim   = "j"
+	// keyCopyCommand is Cmd+C, from a terminal that passes it on or from the page of a web session.
+	// It copies what the cursor is on, as keyInterrupt does, and never quits.
+	keyCopyCommand = "super+c"
 	// keyShrinkSidebar and keyGrowSidebar move the divider between the panes left and right, or up
 	// and down in the stacked layout.
 	keyShrinkSidebar = "<"
@@ -38,9 +41,11 @@ const (
 // claim, close, status change or Log line there, and R, which reopens it, is the tab's one write.
 var closedInertKeys = []string{keyClaim, keyClose, keyStatus, keyLog}
 
-// handleKey applies one key press. q and ctrl+c quit from anywhere, and ctrl+l clears the screen
+// handleKey applies one key press. q quits from anywhere, and ctrl+l clears the screen
 // and repaints the frame from anywhere, the help screen included. While the help screen is open
-// only ? and Esc, which close it, do anything else. Otherwise the keys switch tabs, open and leave
+// ctrl+c quits, and only ? and Esc, which close it, do anything else. On every tab ctrl+c copies
+// what the cursor is on and quits when pressed again (interruptKey), and Cmd+C copies it alone
+// (copyUnderCursor). Otherwise the keys switch tabs, open and leave
 // the one-pane layout's detail view, open the filter line, open the help screen, and scroll the
 // detail pane: the page keys from anywhere, the arrows and j k only where the detail pane fills a
 // narrow, short screen; in the stacked layout Enter keeps both panes, as in the split layout. Esc
@@ -57,7 +62,7 @@ var closedInertKeys = []string{keyClaim, keyClose, keyStatus, keyLog}
 // left and right arrows and h l collapse and expand it.
 func (m model) handleKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	key := msg.String()
-	if key == keyQuit || key == keyInterrupt {
+	if key == keyQuit || (key == keyInterrupt && m.isHelpOpen) {
 		return m, tea.Quit
 	}
 	if key == keyRepaint {
@@ -68,6 +73,12 @@ func (m model) handleKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 			m.isHelpOpen = false
 		}
 		return m, nil
+	}
+	switch key {
+	case keyInterrupt:
+		return m.interruptKey()
+	case keyCopyCommand:
+		return m.copyUnderCursor()
 	}
 	if tab, isTabKey := tabForKey(key); isTabKey {
 		return m.openTab(tab)

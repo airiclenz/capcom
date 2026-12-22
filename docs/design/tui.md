@@ -100,7 +100,8 @@ capcom ui [issues|ready|knowledge|closed|board] [id]
 - **Status bar**: the Tree lock (free, held by this worktree's other session with its purpose,
   or stale), the filter in effect, transient messages with the report of the last write, edit or
   post at their end, and key hints. That report goes ahead of the lock until the next key press, so
-  its start can be read on a narrow terminal; the copy notice goes ahead of both. The lock's text opens with
+  its start can be read on a narrow terminal; the copy notice goes ahead of both, and the notice of a
+  copy by key goes ahead of the lock for as long as it shows. The lock's text opens with
   ` lock `, the word padded with a space each side, then one plain space and the state (` lock  free`,
   ` lock  held by <holder>: <purpose> (heartbeat <age> ago)`, ` lock  stale: …`, ` lock  invalid`),
   no colon after the word. The padded word is a badge: filled with the `lock-held` colour while
@@ -238,8 +239,9 @@ changed in the meantime, the write is refused; the UI reloads the issue and asks
 then `body` and `log`, or `file` when nothing but the formatting changed. y re-runs the action on
 the new ETag, n cancels.
 
-**The Tree lock.** The status bar always shows it, with one short exception (ADR 0013): until the
-next key press the report of a write goes ahead of it, and a narrow terminal may cut the lock.
+**The Tree lock.** The status bar always shows it, with two short exceptions (ADR 0013): until the
+next key press the report of a write goes ahead of it, and for about two seconds the notice of a copy
+by key does, and a narrow terminal may cut the lock.
 When another session holds this worktree's lock, live or stale, each write first asks "locked by <purpose>, write anyway? (y/n)"; `$EDITOR`
 asks the same, and a lock record that cannot be read asks with its error in place of the purpose.
 A write that lands after y reports "under another session's lock: <report> (<purpose>)", the
@@ -258,12 +260,12 @@ tabs     Tab  1 Issues  2 Ready  3 Knowledge  4 Closed  5 Board
 open     Enter    back     Esc
 scroll   PgUp PgDn  ctrl+u ctrl+d
 resize   < >      drag the divider, double-click resets
-layout   v        copy     drag over the detail text
+layout   v        copy     ctrl+c or Cmd+C the id, drag the text
 filter   /        deps     d
 status   s        claim    a
 close    c        reopen   R
 log      L        editor   e
-help     ?        quit     q
+help     ?        quit     q, or ctrl+c twice
 repaint  ctrl+l   post     p
 ```
 
@@ -292,7 +294,7 @@ filter line or the status picker is open: that click toggles the layout and leav
 anchors a selection and a drag extends it, across lines; the selected cells are painted in the
 `selection` role over the rendered markdown. The selection is held in content coordinates
 (rendered line, column), so a wheel scroll keeps it; motion outside the detail pane does not
-extend it. Release copies the selected text right away, with no copy key: what is shown, each
+extend it. Release copies the selected text right away: what is shown, each
 line cut by display cell through `markdown.Measure`, ANSI codes stripped, trailing spaces
 trimmed, lines joined with `\n`. The copy goes out through OSC 52 (`tea.SetClipboard`), the native
 clipboard (best effort: `pbcopy`, `wl-copy`, `xclip`, `xsel`, `termux-clipboard-set` or
@@ -300,10 +302,20 @@ clipboard (best effort: `pbcopy`, `wl-copy`, `xclip`, `xsel`, `termux-clipboard-
 clipboard or tmux program that `PATH` resolves inside the working tree is refused and never runs.
 The status bar shows `copied N chars` for about two seconds, even when a native or tmux write
 fails. A bare click (press and release on one cell) selects nothing and copies nothing: it
-follows a link as before, and a drag over blank cells only copies nothing. A keypress, a press
-elsewhere, loading another Issue or Note, or a re-render that changes a line the selection spans
+follows a link as before, and a drag over blank cells only copies nothing. A keypress other than ctrl+c
+and Cmd+C, a press elsewhere, loading another Issue or Note, or a re-render that changes a line the selection spans
 clears it. Elsewhere on the screen (the sidebar, the dependency view, the help screen), terminal
 text selection still needs shift-drag (or the terminal's own modifier), as mouse reporting is on.
+
+**Copy keys**: ctrl+c, and Cmd+C (`super+c`) where a terminal passes it on, copies the highlighted
+text, or with none the id under the cursor: the dependency view's row while it is open, otherwise
+the sidebar's selection, on one line with control bytes escaped. It takes the routes above, and the
+notice is `copied <id>`, or `nothing to copy` with no id. ctrl+c also arms the quit: `ctrl+c again
+quits` takes the place of the key hints, which no long id cuts, and another ctrl+c while it shows quits; any other key, a click, the
+wheel or a newer notice disarms it. Cmd+C never quits. A confirmation, a text prompt, the status
+picker and the help screen quit on the first ctrl+c, and the filter line ignores it. In a web
+session xterm.js sends nothing for Cmd+C, so the page sends `CSI 99;9u`, unless text is selected in
+the page itself.
 
 ## Live refresh
 

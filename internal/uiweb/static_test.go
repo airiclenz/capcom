@@ -209,6 +209,11 @@ func TestPageScript_HoldsEndTextsResizeFrameAndClipboardHandler(t *testing.T) {
 		`terminal.parser.registerOscHandler(oscClipboard, function (payload) {`,
 		`navigator.clipboard.writeText(text).catch(`,
 		`encoded === "?"`,
+		`const commandCKey = "\x1b[99;9u";`,
+		`terminal.attachCustomKeyEventHandler(function (event) {`,
+		`event.type !== "keydown" || !isCommandC(event) || terminal.hasSelection()`,
+		`if (!event.repeat) {`,
+		`sendBytes(encoder.encode(commandCKey));`,
 		`macOptionClickForcesSelection: true,`,
 		`altClickMovesCursor: false,`,
 	} {

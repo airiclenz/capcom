@@ -332,12 +332,25 @@ func (m model) releaseSelection(x, y int) (model, tea.Cmd) {
 // copySelection copies the text the detail selection covers, as copyText does, keeping the
 // selection; a selection whose text is blank copies nothing and is cleared.
 func (m model) copySelection() (model, tea.Cmd) {
-	text := m.sel.text(m.markdownTheme.Measure, m.detail, m.detailWidth())
-	if strings.TrimSpace(text) == "" {
+	text := m.selectedText()
+	if text == "" {
 		m.sel = detailSel{}
 		return m, nil
 	}
 	return m.copyText(text)
+}
+
+// selectedText returns the text the detail selection covers, "" when there is no selection, it
+// spans no cell, or its text is blank.
+func (m model) selectedText() string {
+	if !m.sel.isActive || m.sel.isCollapsed() {
+		return ""
+	}
+	text := m.sel.text(m.markdownTheme.Measure, m.detail, m.detailWidth())
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	return text
 }
 
 // followLink selects the issue or Note a detail link names: an issue in the Issues tab, a Note in

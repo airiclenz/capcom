@@ -1,8 +1,8 @@
 // app.js runs capcom ui in the page: xterm.js full-window, wired to the websocket at /ws.
 // Binary frames carry keys to the server and output to the terminal; a text frame
 // {"cols":N,"rows":M} tells the server the terminal's size, after the socket opens and after
-// every fit. A copy arrives in the output as OSC 52 and goes to the browser's clipboard. When the
-// socket closes, one line saying why replaces the terminal.
+// every fit. A copy arrives in the output as OSC 52 and goes to the browser's clipboard. Cmd+C
+// goes to the server as a key. When the socket closes, one line saying why replaces the terminal.
 "use strict";
 
 (function () {
@@ -12,6 +12,8 @@
   const closeCodeTooManySessions = 1013;
   // oscClipboard is the OSC sequence a program sets the terminal's clipboard with.
   const oscClipboard = 52;
+  // commandCKey is Cmd+C as a terminal with the kitty keyboard protocol sends it.
+  const commandCKey = "\x1b[99;9u";
 
   const endedNormally = "session ended; reload to open a new one";
   const endedOverCap =
@@ -98,6 +100,24 @@
       navigator.clipboard.writeText(text).catch(function () {});
     }
     return true;
+  });
+
+  // xterm.js sends nothing for Cmd+C, so the page sends it, once per press. With text selected in
+  // the page itself the key is left to the browser, which copies that text.
+  function isCommandC(event) {
+    return event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
+      event.key.toLowerCase() === "c";
+  }
+
+  terminal.attachCustomKeyEventHandler(function (event) {
+    if (event.type !== "keydown" || !isCommandC(event) || terminal.hasSelection()) {
+      return true;
+    }
+    event.preventDefault();
+    if (!event.repeat) {
+      sendBytes(encoder.encode(commandCKey));
+    }
+    return false;
   });
 
   terminal.onData(function (data) {

@@ -122,7 +122,8 @@ func oneLine(text string) string {
 // not be selected and the report of the last write when there are any, the key hints, muted, and the layout button when it is drawn, at the row's
 // right edge with blanks between it and the hints. A new report of a
 // write goes ahead of the Tree lock until the next key press, with the copy notice ahead of it
-// (withReport). A row too long for the terminal is cut before the hints and the button, so they stay visible while there is room for them. Every notice shows a
+// (withReport), and the notice of a copy by key goes ahead of the lock while it shows
+// (isFlashLeading). A row too long for the terminal is cut before the hints and the button, so they stay visible while there is room for them. Every notice shows a
 // control byte as visible \xHH text.
 func (m model) statusBar() string {
 	if m.prompt.isOpen {
@@ -155,9 +156,12 @@ func (m model) statusBar() string {
 func (m model) statusSegments() string {
 	standing := []string{m.configNotice, m.stateNotice, m.worktreeStateNotice, m.storeNotice, m.refreshNotice, m.detailNotice, m.notice}
 	var leading, trailing []string
-	if m.isReportLeading {
+	switch {
+	case m.isReportLeading:
 		leading, trailing = []string{m.flash, m.writeNotice}, standing
-	} else {
+	case m.isFlashLeading:
+		leading, trailing = []string{m.flash}, append(standing, m.writeNotice)
+	default:
 		trailing = slices.Concat([]string{m.flash}, standing, []string{m.writeNotice})
 	}
 
@@ -215,9 +219,12 @@ func (m model) paintedLock() string {
 }
 
 // keyHints returns the hints for the keys that matter in the current view: p among them only
-// where it opens the post prompt (canPost).
+// where it opens the post prompt (canPost). While another ctrl+c quits they say that alone, since
+// the hints are the part of the row a long id or lock text never cuts.
 func (m model) keyHints() string {
 	switch {
+	case m.isQuitArmed:
+		return quitAgainText
 	case m.isHelpOpen:
 		return hintsHelp
 	case m.picker.isOpen:

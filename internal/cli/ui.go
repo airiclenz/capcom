@@ -40,7 +40,9 @@ const (
 		"over 100ms for the store, " +
 		"and per change of the detail pane it draws, each a UTC time, an event and key=value " +
 		"fields; a path it cannot open fails it before the screen opens.\n\n" +
-		"q or ctrl+c quits.\n\n" +
+		"ctrl+c copies the id of the selected Issue or Note, or the highlighted text of the detail " +
+		"pane; pressed again while the status bar says so, it quits, as q does at once. Cmd+C copies " +
+		"too where the terminal passes it on; many Mac terminals keep it for themselves.\n\n" +
 		"With --" + flagWeb + " it serves the UI to a browser instead, in the foreground, and needs no " +
 		"terminal. It listens on 127.0.0.1 on a free port and prints two lines: the URL to open, " +
 		"which carries the server's token, and the ssh -L form that reaches it from another machine.\n\n" +
