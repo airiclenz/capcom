@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2027-01-01
+
 - `capcom start` refuses an Issue that another worktree of the same clone has started: while a live Tree lock there has the Issue (its id or an alias) as its purpose, the start fails `locked` (exit 3), writes nothing and names that worktree and its holder. Two starts at the same moment in two worktrees no longer both succeed. A stale lock there, or a lock record that cannot be read, gives a warning instead. The claim ends when the lock is released, as `capcom finish` does, not when the branch is merged.
 - `capcom ready` and `capcom prime` mark such an Issue with `-- taken in <worktree> by <holder>`, and with `taken_by` in `--json`. **Changed:** `capcom next` and the `next:` line of `capcom finish` pass over it, so `next` is no longer always the first line of `ready`; `next` names each Issue it passed over in a warning, and exits 4 when every Ready Issue is taken.
 - The manual says how to make Cmd+C copy the selected id of `capcom ui` in the VS Code terminal on a Mac, with a keybinding that passes the key on, and that Terminal.app keeps the key, so ctrl+c copies there. The help screen and `capcom ui --help` point to it.
