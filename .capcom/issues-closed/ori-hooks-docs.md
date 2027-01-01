@@ -1,12 +1,14 @@
 ---
 title: The docs do not say that capcom's hooks work in agents started through OpenRouter's ori
-status: open
+status: done
 type: task
 priority: 3
 labels: [agents]
 deps: [pi-hooks]
 plan: 2027-01-01 - 00 - pi-hooks-plan
 created: 2027-01-01T14:07:12Z
+closed: 2027-01-01T16:11:19Z
+reason: "Resolved by 2027-01-01 - 00 - pi-hooks-plan (a7ec440): agent-setup.md says the hooks of the four agents work through ori, what Codex needs, and that Ori Code has no hook."
 ---
 
 OpenRouter's `ori` starts an existing coding agent on OpenRouter (`ori claude`, `ori codex`,

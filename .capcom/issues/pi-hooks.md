@@ -26,3 +26,7 @@ A prototype briefed pi 1.12.0 after every one of these and after compactions (20
   `would-add`. A file there that does not run `capcom prime` is refused, naming its path, and kept.
 - Checked live in pi: the model request after each event holds the Briefing.
 - The docs and the setup skill offer pi, and name the trust step. The CLI reference is regenerated.
+
+## Log
+
+- 2027-01-01 Airic Lenz: Landed with 2027-01-01 - 00 - pi-hooks-plan (a7ec440): --pi-hooks, docs and setup skill. Left open: the run's live pi check covers start, new, resume, fork, compact and reload, but not /tree, which Acceptance asks for.
