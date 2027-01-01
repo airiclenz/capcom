@@ -40,7 +40,11 @@ OpenRouter's `ori`.
 - 3: guards folded (every count of the agents becomes six; Acceptance covers `briefing.md` and `llms.txt`)
 - 4: guard folded (the Goal and Acceptance are checkable facts)
 
-## 1. The pi extension and its installer
+## 1. The pi extension and its installer — ✅ DONE (2027-01-01)
+
+NOTES (2027-01-01): `ompPrimeCall` and `ompForeignMessage` became `extensionPrimeCall` and `extensionForeignMessage`, since the shared `mergeExtension` uses them for both agents.
+NOTES (2027-01-01): `run-pi.mjs` (gitignored, not in FILES) gained the two `/reload` cases and one showing no second Briefing once briefed; RPC mode has no `/reload`, so the script adds a test command that calls `ctx.reload()`. The start case uses `new_session`, not the process start.
+NOTES (2027-01-01): by the Regression guard's rule, a `/reload` right after a resume, fork or tree move (before any prompt) gives no fresh Briefing when the context still holds an older one.
 
 **What:**
 **Goal:** `internal/hooks` exports `PiPath` (`.pi/extensions/capcom.ts`), `InstallPi`, `InspectPi` and `MergePi`. Blank content gives the embedded extension and `Added`; content that runs `capcom prime` comes back unchanged with `Present`; any other content fails as `*Error` naming `PiPath`. `InspectPi` writes nothing. One function holds the merge rule for both agents. Item 2's Goal and live check cover the briefing behaviour.

@@ -15,13 +15,13 @@ const OMPPath = ".omp/extensions/capcom.ts"
 //go:embed omp_extension.ts
 var ompExtension []byte
 
-// ompPrimeCall is the part of ompExtension that runs capcom prime. A file holding it briefs OMP,
-// whatever else its owner changed.
-const ompPrimeCall = `pi.exec("capcom", ["prime"]`
+// extensionPrimeCall is the part of ompExtension and piExtension that runs capcom prime. A file
+// holding it briefs its agent, whatever else its owner changed.
+const extensionPrimeCall = `pi.exec("capcom", ["prime"]`
 
-// ompForeignMessage refuses a file at OMPPath that does not run capcom prime: source code of
-// another origin cannot be merged into.
-const ompForeignMessage = "the file exists and does not run " + PrimeCommand + "; move it away and run init again"
+// extensionForeignMessage refuses a file at OMPPath or PiPath that does not run capcom prime: source
+// code of another origin cannot be merged into.
+const extensionForeignMessage = "the file exists and does not run " + PrimeCommand + "; move it away and run init again"
 
 // InstallOMP writes the capcom prime extension to OMPPath in the working tree at worktreeRoot,
 // creating the directory when missing, and reports whether it wrote the file. The file is read and
@@ -44,12 +44,19 @@ func InspectOMP(worktreeRoot string) (Status, error) {
 // has. Content that already runs capcom prime is returned unchanged with Present, so an edited
 // extension is kept. Any other content fails as *Error naming OMPPath.
 func MergeOMP(content []byte) (merged []byte, status Status, err error) {
+	return mergeExtension(OMPPath, ompExtension, content)
+}
+
+// mergeExtension is the merge rule of MergeOMP and MergePi for the extension file at path: blank
+// content gives a copy of extension and Added, content that runs capcom prime comes back unchanged
+// with Present, and any other content fails as *Error naming path.
+func mergeExtension(path string, extension, content []byte) (merged []byte, status Status, err error) {
 	switch {
 	case len(bytes.TrimSpace(content)) == 0:
-		return bytes.Clone(ompExtension), Added, nil
-	case bytes.Contains(content, []byte(ompPrimeCall)):
+		return bytes.Clone(extension), Added, nil
+	case bytes.Contains(content, []byte(extensionPrimeCall)):
 		return content, Present, nil
 	default:
-		return nil, "", &Error{Path: OMPPath, Message: ompForeignMessage}
+		return nil, "", &Error{Path: path, Message: extensionForeignMessage}
 	}
 }
