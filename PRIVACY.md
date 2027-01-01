@@ -48,8 +48,10 @@ writes to the repository or contacts a remote.
 - A random worktree id (linked worktrees only) and, if you use `capcom ui`, the last tab and
   selected issues.
 - While `capcom ui --web` or `capcom board open` runs, a record of that server: `ui-web.json` or
-  `board.json`. It holds the process id and start time, the address and the access token in clear.
-  It is removed when the server stops, or, after a crash, by the next capcom command that reads it.
+  `board.json`. It holds the process id and start time, the address and the access token in clear,
+  and names an empty lock file beside it. Both are removed when the server stops, or, after a
+  crash, by the next capcom command that reads the record. If you delete the record by hand and the
+  server then crashes, the empty lock file stays; you can delete it.
 - If a worktree joined a board, `board-join.json`: the board's address with its access token in
   clear, the names used there, for each how many messages were received and are unread and when
   that was last seen, and the process id, start time and a hash that identifies the computer that

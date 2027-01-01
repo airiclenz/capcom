@@ -28,6 +28,9 @@ func assertNoRecord(t *testing.T, path string) {
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("record at %s: Stat error = %v, want it gone", path, err)
 	}
+	if locks, err := filepath.Glob(path + ".*"); err != nil || len(locks) != 0 {
+		t.Errorf("server locks left beside %s: %v, %v", path, locks, err)
+	}
 }
 
 // writeInstance writes instance as the record at path.
@@ -115,7 +118,10 @@ func TestServe_Announce_RecordOfThisServer(t *testing.T) {
 	cancel()
 	result := <-done
 
-	want := Instance{PID: selfProcess.PID, Started: selfProcess.Started, Addr: testHost, Token: testToken}
+	if !isServerLockName(path, instance.Lock) {
+		t.Errorf("announced lock %q, want the name of a lock file beside %s", instance.Lock, path)
+	}
+	want := Instance{PID: selfProcess.PID, Started: selfProcess.Started, Addr: testHost, Token: testToken, Lock: instance.Lock}
 	if instance != want || listenAddress != defaultListen {
 		t.Errorf("announced %+v after listening on %q, want %+v on %q", instance, listenAddress, want, defaultListen)
 	}
@@ -168,6 +174,32 @@ func TestServe_RecordClaimedWhileBinding_AlreadyLiveAndListenerClosed(t *testing
 	}
 	if isAnnounced || !listener.isClosed() {
 		t.Errorf("announced %v, listener closed %v; want not announced and closed", isAnnounced, listener.isClosed())
+	}
+}
+
+// From inside a sandbox with its own process table the lookup finds no server, live or not.
+func TestServe_SecondServerInAnotherProcessTable_AlreadyLive(t *testing.T) {
+	first := startServer(t, Config{Auth: AuthBearer})
+	d := newTestDeps(newPipeListener(), newFakeClock())
+	d.lookup = processTable()
+
+	exit, err := serve(context.Background(), Config{RecordPath: first.config.RecordPath, Auth: AuthBearer, Idle: time.Minute}, d)
+
+	if err != nil || exit != (Exit{Reason: AlreadyLive, Instance: first.instance}) {
+		t.Errorf("serve = %+v, %v; want AlreadyLive with the first server", exit, err)
+	}
+}
+
+func TestServe_RecordDeletedByHand_SecondServerStarts(t *testing.T) {
+	first := startServer(t, Config{Auth: AuthBearer})
+	if err := os.Remove(first.config.RecordPath); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+
+	second := startServer(t, Config{RecordPath: first.config.RecordPath, Auth: AuthBearer})
+
+	if second.instance.Lock == first.instance.Lock {
+		t.Errorf("both servers hold %q, want a lock file each", first.instance.Lock)
 	}
 }
 

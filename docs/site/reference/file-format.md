@@ -992,7 +992,7 @@ written by `capcom ui --web`, not by you, with mode `0600`, readable by you alon
 the server's token in clear:
 
 ```json
-{"pid":48213,"started":"1734512345","addr":"127.0.0.1:41733","token":"<token>"}
+{"pid":48213,"started":"1734512345","addr":"127.0.0.1:41733","token":"<token>","lock":"ui-web.json.1834405621.lock"}
 ```
 
 - **pid**: the process that serves.
@@ -1001,17 +1001,24 @@ the server's token in clear:
 - **addr**: the address the server listens on, `127.0.0.1:<port>`.
 - **token**: the secret a browser authenticates with; the URL the server prints carries it as
   `?t=<token>`.
+- **lock**: the name of the server's lock file, an empty file beside the record that the server
+  keeps locked while it runs. The operating system frees the lock when the process ends, however
+  it ends. Left out by a capcom older than this field.
 
 The server writes the file once it listens, creating it only where none exists, and removes it
 when it stops, on idle, when the session it was started from ends, or on an interrupt; it never
 removes a record that holds another server's token. While the file names a live server, a second
 `capcom ui --web` in the worktree prints that server's URL and starts none.
 
-A record is stale when its process is gone, when its PID now belongs to a process with another
-start stamp, or when it is not JSON naming a PID above 0, an address and a token: a server killed
-before it could clean up leaves one. `capcom ui --web` and `capcom prime`, which names the URL of
-the live server, remove a stale record when they read it, unless it changed since. Deleting the
-file by hand while the server runs leaves the server running, but lets a second one start.
+A record is stale when nothing holds its lock file or that file is missing, or when it is not JSON
+naming a PID above 0, an address and a token: a server killed before it could clean up leaves one.
+The lock, unlike the PID, also tells a live server from inside a sandbox that hides the processes
+outside it. When the lock file cannot be checked, the record stays and the command reports the
+file. A record without **lock** is stale when its process is gone or its PID now belongs to a
+process with another start stamp; a sandbox can still take such a server for ended. `capcom ui --web` and `capcom prime`, which names the URL of
+the live server, remove a stale record and its lock file when they read it, unless the record changed since. Deleting the
+file by hand while the server runs leaves the server running, but lets a second one start. If that
+first server is then killed, its empty lock file stays behind and is safe to delete.
 
 ## The board records
 
@@ -1028,7 +1035,7 @@ It is the same record, with the same fields and the same rules for a stale one, 
 [the web UI record](#the-web-ui-record) `ui-web.json`:
 
 ```json
-{"pid":48213,"started":"1734512345","addr":"127.0.0.1:41733","token":"<token>"}
+{"pid":48213,"started":"1734512345","addr":"127.0.0.1:41733","token":"<token>","lock":"board.json.1834405621.lock"}
 ```
 
 While it names a live server, a second `capcom board open` in the worktree prints that Board's

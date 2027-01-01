@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `capcom init --omp-hooks` writes `.omp/extensions/capcom.ts`, an extension that briefs OMP (oh-my-pi) with `capcom prime` at session start, after a session switch, branch or `/clear`, and after a compaction. It starts no turn and does not brief subagents; `--json` reports it as `omp_hooks`. A file already there is left as it is when it runs `capcom prime`, and refused otherwise. OMP loads it only when started in the directory that holds `.omp/`.
 - `capcom init --pi-hooks` writes `.pi/extensions/capcom.ts`, an extension that briefs pi with `capcom prime` at session start, after a session switch, fork or tree move, and after a compaction. It starts no turn; `--json` reports it as `pi_hooks`. A file already there is left as it is when it runs `capcom prime`, and refused otherwise. pi loads it only when started in the directory that holds `.pi/`, once the user trusts the project.
+- A capcom command run in a sandbox that hides the processes outside it no longer deletes the record of a live `capcom board open` or `capcom ui --web`, so a second server no longer starts beside the first. The server now holds a lock file beside its record while it runs (`lock` in the record), and a record is stale only when nothing holds that lock. An earlier capcom on either side, the server or the command in the sandbox, still goes by the process id: upgrade both and restart the server once.
 
 ## [0.21.0] - 2027-01-01
 

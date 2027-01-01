@@ -19,7 +19,7 @@ One deep entry point, one record reader, and (built with agent-board) one client
 
 ```go
 // Serve runs the one server of config.RecordPath in the foreground.
-// Order: sweep a stale record -> bind -> claim the record (exclusive create, 0600) ->
+// Order: sweep a stale record -> bind -> take the server lock -> claim the record (exclusive create, 0600) ->
 // Announce(instance) once -> accept -> on exit: stop accepting, cancel handler contexts,
 // close sessions with 1001, drain briefly, remove the record if it is still ours.
 // A live server already owns RecordPath: Announce is not called; returns
@@ -54,11 +54,12 @@ func (c *Conn) Read() (payload []byte, isText bool, err error) // io.EOF on clos
 func (c *Conn) Write(payload []byte, isText bool) error        // safe alongside Read
 func (c *Conn) Close(code int, reason string) error
 
-type Instance struct{ PID int; Started, Addr, Token string } // the record; URL() renders the address
+type Instance struct{ PID int; Started, Addr, Token, Lock string } // the record; URL() renders the address
 type Exit     struct{ Reason Reason; Instance Instance }      // AlreadyLive | Idle | AnchorGone | Stopped
 
-// Live reads a record without the network. False, and the file removed, when the PID is gone
-// or its start stamp differs, or the file is corrupt.
+// Live reads a record without the network. False, and the file removed, when nothing holds the
+// lock file it names or the record is corrupt. A record that names none (older capcom) goes by
+// its PID and start stamp.
 func Live(recordPath string) (Instance, bool, error)
 
 // Call (agent-board plan) sends one request with Authorization: Bearer to an AuthBearer server's

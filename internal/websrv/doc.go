@@ -13,8 +13,9 @@
 // over them, with a keepalive.
 //
 // The server record (record.go) is the 0600 file naming the one live server of a path: Instance,
-// its exclusive claim and release, and Live, which tells a live record from a stale one through
-// proc.Lookup and sweeps the stale one.
+// its exclusive claim and release, and Live, which tells a live record from a stale one and sweeps
+// the stale one. The server lock (serverlock.go) is how it tells: a file beside the record that
+// the server keeps locked while it runs. Only a record without one goes by proc.Lookup.
 //
 // Serve (serve.go) binds, claims the record, announces it and serves one request per
 // connection until its ctx is cancelled; Config, Route, Auth and Exit (config.go) are what it

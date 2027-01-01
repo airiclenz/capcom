@@ -15,5 +15,8 @@ A PID means nothing in another process table. When another process recorded it, 
 as one that may still run. `Server.HasEnded` in `internal/boardlink` does this.
 
 The join record of a board was deleted while the board still ran until both rules held (ADR 0026
-amendment of 2026-12-22). `websrv.Live` still goes by a lookup alone (Issue
-`server-record-sandbox-sweep`).
+amendment of 2026-12-22). A server record
+(`websrv.Live`) uses no PID: its server holds a lock file, which the system frees when the process
+ends and which works across process tables (ADR 0026 amendment of 2027-01-01). Prefer such a lock
+where the process can hold one. Only a record of an older capcom, without a lock file, still goes by
+a lookup.

@@ -14,7 +14,8 @@ capcom ui's worktree state `<git-dir>/capcom/ui-state.yaml` (per worktree: the t
 selection, ADR 0015), while capcom ui --web serves the worktree its server record
 `<git-dir>/capcom/ui-web.json` (per worktree, mode 0600: pid, start stamp, address and the token
 in clear; one live server per worktree, removed when the server stops, a stale one swept by the
-next reader, `internal/websrv/record.go`), the board records beside it, both mode 0600 and holding
+next reader, `internal/websrv/record.go`; beside each server record the lock file it names,
+`<record>.<random>.lock`, held by the server while it runs, `internal/websrv/serverlock.go`), the board records beside it, both mode 0600 and holding
 the board's token (`internal/boardlink/record.go`): `<git-dir>/capcom/board.json`, the websrv
 server record of the live board `capcom board open` serves (written once it listens, removed when
 it stops), and `<git-dir>/capcom/board-join.json`, the join record (the board's address, its

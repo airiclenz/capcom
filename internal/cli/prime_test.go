@@ -668,10 +668,12 @@ func TestPrime_DirectoryAtTheWebUIRecord_ExitsZeroWithOneWarning(t *testing.T) {
 	}
 }
 
-// writeHostedBoardRecord writes instance as the hosted board record of the worktree at root, as
-// the board open process of that worktree would.
+// writeHostedBoardRecord writes instance as the hosted board record of the worktree at root. The
+// test board keeps its lock file beside its own record elsewhere, so the copy names none and goes
+// by the PID of the test process.
 func writeHostedBoardRecord(t *testing.T, root string, instance websrv.Instance) {
 	t.Helper()
+	instance.Lock = ""
 	content, err := json.Marshal(instance)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)

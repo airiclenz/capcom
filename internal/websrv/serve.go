@@ -56,7 +56,7 @@ type deps struct {
 
 // Serve runs the one server of config.RecordPath in the foreground until ctx is cancelled.
 //
-// Order: validate config -> sweep a stale record -> bind -> claim the record (exclusive create,
+// Order: validate config -> sweep a stale record -> bind -> take the server lock -> claim the record (exclusive create,
 // mode 0600) -> Announce the record once -> accept. Each connection carries one request,
 // answered in the guard order parse (400/431) -> Host (403, AuthCookie only) -> token (401) ->
 // route (404/405) -> Origin on Session routes (403, AuthCookie only) -> body cap (413) ->
@@ -70,11 +70,11 @@ type deps struct {
 // and starts afresh when the last one ends; a request refused at or before the token guard never
 // touches it, and neither does a request or session on a route with IsQuiet. On any stop it accepts nothing more, cancels the handlers' ctx, closes each session
 // with 1001, flushes the responses in flight and waits for the session handlers for up to 5
-// seconds, and removes the record while it is still its own; it then returns the Exit naming why.
+// seconds, and removes its lock file, and the record while it is still its own; it then returns the Exit naming why.
 //
 // When a live server already owns RecordPath, Announce is not called, nothing stays bound, and
 // Serve returns Exit{Reason: AlreadyLive, Instance: <the live one>} with no error. Errors come
-// only from an invalid config (naming the field), a record that cannot be read or written, this
+// only from an invalid config (naming the field), a record or lock file that cannot be read or written, this
 // process missing from the process table (naming the path), a bind failure or a listener that
 // dies (naming the address). No request can fail Serve.
 func Serve(ctx context.Context, config Config) (Exit, error) {
@@ -115,13 +115,18 @@ func serve(ctx context.Context, config Config, d deps) (Exit, error) {
 	if err != nil {
 		return Exit{}, fmt.Errorf("websrv: listen on %s: %w", address, err)
 	}
-	instance := Instance{PID: self.PID, Started: self.Started, Addr: listener.Addr().String(), Token: token}
+	lock, err := takeServerLock(config.RecordPath)
+	if err != nil {
+		_ = listener.Close() // nobody used it; the lock's failure is what to report
+		return Exit{}, fmt.Errorf("websrv: locking the server record: %w", err)
+	}
+	instance := Instance{PID: self.PID, Started: self.Started, Addr: listener.Addr().String(), Token: token, Lock: lock.name()}
 	exit, g, err := claimRecord(config, instance, d.lookup)
 	if err != nil || exit.Reason == AlreadyLive {
 		// The claim's outcome is what to report; closing a listener nobody used leaves nothing
 		// to act on.
 		_ = listener.Close()
-		return exit, err
+		return exit, errors.Join(err, lock.release())
 	}
 
 	g.work = newInFlight()
@@ -130,10 +135,9 @@ func serve(ctx context.Context, config Config, d deps) (Exit, error) {
 		config.Announce(instance)
 	}
 	reason, acceptErr := runUntilStopped(ctx, listener, g, watch, d)
-	if err := release(config.RecordPath, token); err != nil {
-		return Exit{Reason: reason, Instance: instance}, errors.Join(acceptErr, err)
-	}
-	return Exit{Reason: reason, Instance: instance}, acceptErr
+	// The lock file goes first: a record left without one still reads as stale.
+	releaseErr := errors.Join(lock.release(), release(config.RecordPath, token))
+	return Exit{Reason: reason, Instance: instance}, errors.Join(acceptErr, releaseErr)
 }
 
 // runUntilStopped serves listener through g until ctx is cancelled or watch ends the server of
