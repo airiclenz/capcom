@@ -1,11 +1,13 @@
 ---
 title: capcom init cannot wire capcom prime into pi
-status: open
+status: done
 type: feature
 priority: 2
 labels: [agents]
 plan: 2027-01-01 - 00 - pi-hooks-plan
 created: 2027-01-01T14:07:12Z
+closed: 2027-01-01T16:19:24Z
+reason: "Shipped in 7846a27, e80cd2c and 504e702. Live in pi 1.12.0 (RPC mode, mock model): after moving back in the session tree with ctx.navigateTree, the next request holds a new Briefing and the move itself starts no turn; with the session_tree handler removed no new Briefing appears. Start, new, resume, fork, compact and reload were checked live in the plan run. Not checked: the interactive /tree menu itself, and no automated test covers session_tree."
 ---
 
 `capcom init` wires `capcom prime` into Claude Code, Codex, apogee, GitHub Copilot and OMP. pi
