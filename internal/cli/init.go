@@ -31,6 +31,9 @@ type initData struct {
 	// CopilotHooks is what --copilot-hooks did to the GitHub Copilot hooks file: added or present,
 	// or on a dry run would-add or present.
 	CopilotHooks string `json:"copilot_hooks,omitempty"`
+	// OMPHooks is what --omp-hooks did to the OMP extension: added or present, or on a dry run
+	// would-add; absent without the flag.
+	OMPHooks string `json:"omp_hooks,omitempty"`
 	// MergeDriver is what --merge-driver did to .gitattributes: added or present, or on a dry run
 	// would-add or present.
 	MergeDriver string `json:"merge_driver,omitempty"`
@@ -43,13 +46,14 @@ type initData struct {
 
 // Flags of init: add the capcom prime hooks to the Claude Code settings or to the Codex hooks, add
 // the capcom prime reaction to the apogee project config, add the capcom prime sessionStart hook to
-// the GitHub Copilot hooks file, or hand issue files to the capcom-log merge driver in
-// .gitattributes.
+// the GitHub Copilot hooks file, write the OMP extension running capcom prime, or hand issue files
+// to the capcom-log merge driver in .gitattributes.
 const (
 	flagClaudeHooks  = "claude-hooks"
 	flagCodexHooks   = "codex-hooks"
 	flagApogeeHooks  = "apogee-hooks"
 	flagCopilotHooks = "copilot-hooks"
+	flagOMPHooks     = "omp-hooks"
 	flagMergeDriver  = "merge-driver"
 )
 
@@ -67,6 +71,10 @@ const (
 		"--copilot-hooks adds a sessionStart hook running capcom prime --additional-context to " +
 		".github/hooks/capcom.json, which GitHub Copilot CLI, VS Code and the Copilot cloud agent " +
 		"read; it needs GitHub Copilot CLI 1.0.22 or later.\n\n" +
+		"--omp-hooks writes .omp/extensions/capcom.ts, an extension that runs capcom prime at " +
+		"session start and after compaction in OMP (oh-my-pi). OMP loads it only when started in " +
+		"the directory that holds .omp/, and without asking. A file already there is kept: init " +
+		"fails when it does not run capcom prime.\n\n" +
 		"--merge-driver hands issue files to the capcom-log merge driver in .gitattributes and " +
 		"prints the two git config commands that define it.\n\n" +
 		"The flags are independent and can be combined.\n\n" +
@@ -78,6 +86,7 @@ const (
 		"  capcom init --codex-hooks    # ...and from Codex's, which needs [features] hooks = true\n" +
 		"  capcom init --apogee-hooks   # ...and from apogee's session-started and compaction-finished reaction\n" +
 		"  capcom init --copilot-hooks  # ...and from GitHub Copilot's sessionStart hook\n" +
+		"  capcom init --omp-hooks      # ...and from an OMP (oh-my-pi) extension\n" +
 		"  capcom init --merge-driver   # ...and merge issue Logs by entry (prints two git config lines)\n" +
 		"  capcom init --dry-run --claude-hooks  # print what init would do, and write nothing"
 )
@@ -98,7 +107,11 @@ const (
 // line: GitHub Copilot CLI fires sessionStart once per session from 1.0.22 on.
 const copilotVersionNote = "needs GitHub Copilot CLI 1.0.22 or later\n"
 
-// ClaudeHooks, CodexHooks, ApogeeHooks, CopilotHooks and MergeDriver values of initData:
+// ompStartNote is what init --omp-hooks prints in text mode after its added or present line: OMP
+// looks for project extensions only in the directory it starts in.
+const ompStartNote = "OMP loads it only when started in the root of the working tree\n"
+
+// ClaudeHooks, CodexHooks, ApogeeHooks, CopilotHooks, OMPHooks and MergeDriver values of initData:
 // claudeHooksWouldAdd stands in for claudeHooksAdded on a dry run.
 const (
 	claudeHooksAdded    = string(hooks.Added)
@@ -112,8 +125,9 @@ const (
 // --codex-hooks it merges the same hooks into .codex/hooks.json. With --apogee-hooks it adds the
 // reaction running capcom prime on session-started and compaction-finished to .apogee/config.yaml.
 // With --copilot-hooks it adds the sessionStart hook running capcom prime --additional-context to
-// .github/hooks/capcom.json. With --merge-driver it adds the capcom-log merge driver lines of both
-// issue roots to .gitattributes and prints the git config commands that define the driver. The five flags are
+// .github/hooks/capcom.json. With --omp-hooks it writes the extension running capcom prime to
+// .omp/extensions/capcom.ts. With --merge-driver it adds the capcom-log merge driver lines of both
+// issue roots to .gitattributes and prints the git config commands that define the driver. The six flags are
 // independent. With --dry-run it writes nothing and reports what init and each flag given would
 // do, without notes, snippet or git config commands.
 func (a *app) newInitCommand() *cobra.Command {
@@ -122,6 +136,7 @@ func (a *app) newInitCommand() *cobra.Command {
 	isCodexHooks := false
 	isApogeeHooks := false
 	isCopilotHooks := false
+	isOMPHooks := false
 	isMergeDriver := false
 	cmd := &cobra.Command{
 		Use:     "init",
@@ -190,6 +205,13 @@ func (a *app) newInitCommand() *cobra.Command {
 				}
 				text += line + notes(copilotVersionNote)
 			}
+			if isOMPHooks {
+				var line string
+				if data.OMPHooks, line, err = installOMPHooks(opened.WorktreeRoot, isDryRun); err != nil {
+					return err
+				}
+				text += line + notes(ompStartNote)
+			}
 			if isMergeDriver {
 				var line string
 				if data.MergeDriver, line, err = installMergeDriver(opened.WorktreeRoot, isDryRun); err != nil {
@@ -211,6 +233,8 @@ func (a *app) newInitCommand() *cobra.Command {
 		"also add a reaction running capcom prime at session start and after compaction to "+hooks.ApogeePath)
 	cmd.Flags().BoolVar(&isCopilotHooks, flagCopilotHooks, false,
 		"also add a sessionStart hook running "+hooks.CopilotPrimeCommand+" to "+hooks.CopilotPath)
+	cmd.Flags().BoolVar(&isOMPHooks, flagOMPHooks, false,
+		"also write an OMP extension running capcom prime at session start and after compaction to "+hooks.OMPPath)
 	cmd.Flags().BoolVar(&isMergeDriver, flagMergeDriver, false,
 		"also hand issue files to the capcom-log merge driver in "+hooks.GitattributesPath)
 	cmd.Flags().BoolVar(&isDryRun, flagDryRun, false,
@@ -256,6 +280,19 @@ func installCopilotHooks(worktreeRoot string, isDryRun bool) (status string, lin
 	installed, err := install(worktreeRoot)
 	return installOutcome(installed, err, isDryRun,
 		"the "+primeCommand+" hook to "+hooks.CopilotPath, hooks.CopilotPath+" already runs "+hooks.CopilotPrimeCommand)
+}
+
+// installOMPHooks writes the OMP extension running capcom prime, or on a dry run (isDryRun) only
+// inspects it, and returns the initData value and the text line saying what it did
+// (installOutcome). A file hooks refuses is invalid at its path (hooksFailure).
+func installOMPHooks(worktreeRoot string, isDryRun bool) (status string, line string, err error) {
+	install := hooks.InstallOMP
+	if isDryRun {
+		install = hooks.InspectOMP
+	}
+	installed, err := install(worktreeRoot)
+	return installOutcome(installed, err, isDryRun,
+		"the "+primeCommand+" extension to "+hooks.OMPPath, hooks.OMPPath+" already runs "+primeCommand)
 }
 
 // installOutcome turns what an installer, or on a dry run (isDryRun) its inspect variant, reported

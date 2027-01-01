@@ -52,9 +52,9 @@ To brief Claude Code at every session start and before compaction, add to .claud
 
 `.capcom/config.yaml` lists every setting with its default value and a comment. The snippet at
 the end is for Claude Code users: `capcom init --claude-hooks` writes it for you, and
-`capcom init --codex-hooks`, `capcom init --apogee-hooks` and `capcom init --copilot-hooks` do the
-same for Codex, apogee and GitHub Copilot. The [agent setup](../agents/agent-setup.md) page covers
-all four.
+`capcom init --codex-hooks`, `--apogee-hooks`, `--copilot-hooks` and `--omp-hooks` do the same for
+Codex, apogee, GitHub Copilot and OMP. The [agent setup](../agents/agent-setup.md) page covers all
+five.
 
 ## 2. Tell your agents
 
@@ -214,7 +214,7 @@ broken Note refs: 0
 check: no problems
 ```
 
-With the Claude Code, Codex, apogee or GitHub Copilot hooks installed, every session starts with
+With the Claude Code, Codex, apogee, GitHub Copilot or OMP hooks installed, every session starts with
 this output.
 
 ## 9. Commit

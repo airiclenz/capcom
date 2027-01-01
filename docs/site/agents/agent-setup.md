@@ -1,6 +1,6 @@
 ---
 title: "Agent setup"
-description: "Wire capcom into a coding agent: the Managed block in AGENTS.md, session hooks that run capcom prime for Claude Code, Codex, apogee and GitHub Copilot, and the Claude Code plugin."
+description: "Wire capcom into a coding agent: the Managed block in AGENTS.md, session hooks that run capcom prime for Claude Code, Codex, apogee, GitHub Copilot and OMP, and the Claude Code plugin."
 sidebar: { order: 1 }
 ---
 
@@ -172,8 +172,8 @@ hooks = true
 ```
 
 The hook flags are independent and combine with each other and with `--merge-driver`:
-`capcom init --claude-hooks --codex-hooks --apogee-hooks --copilot-hooks` sets up all four agents at
-once.
+`capcom init --claude-hooks --codex-hooks --apogee-hooks --copilot-hooks --omp-hooks` sets up all
+five agents at once.
 
 ## apogee hooks
 
@@ -288,6 +288,36 @@ jobs:
 ```
 
 Commit `.github/hooks/capcom.json` so every clone gets the hook.
+
+## OMP hooks
+
+`capcom init --omp-hooks` does the same for [OMP](https://github.com/can1357/oh-my-pi) (oh-my-pi).
+OMP has no hooks file that names a shell command, so capcom writes a small TypeScript extension,
+`.omp/extensions/capcom.ts`, that runs `capcom prime` and hands the Briefing to the model:
+
+```console
+$ capcom init --omp-hooks
+...
+added the capcom prime extension to .omp/extensions/capcom.ts
+OMP loads it only when started in the root of the working tree
+```
+
+**When it briefs.** With the first prompt of a session, and with the next prompt after a new,
+resumed, forked or cleared session, a branch or a compaction. After a compaction in the middle of a
+run, the Briefing follows the next tool result. It never starts a turn of its own, and subagents
+are not briefed. When `capcom prime` cannot run, OMP shows a warning and the session goes on.
+
+**Start OMP in the root of the working tree.** OMP looks for project extensions only in the
+directory it starts in, so a session started in a subdirectory gets no Briefing.
+
+**No trust prompt.** OMP runs a project's extensions without asking, so once the file is committed
+it runs for everyone who opens the repository in OMP.
+
+**The file is yours once written.** Run again, init leaves a file that runs `capcom prime` as it is,
+your edits included, and fails on one that does not. To take a newer capcom's version, delete the
+file and run `capcom init --omp-hooks` again.
+
+Checked with OMP 19.9.1. Commit `.omp/extensions/capcom.ts` so every clone gets the extension.
 
 ## Other agents
 

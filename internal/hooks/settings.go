@@ -9,9 +9,11 @@
 // it in a working tree. The GitHub Copilot hooks file, .github/hooks/capcom.json, gains a
 // sessionStart hook running capcom prime --additional-context: MergeCopilot is the JSON edit, which
 // adds a missing version member and keeps every other member as Merge does, and InstallCopilot
-// reads, merges and writes it in a working tree. Each installer has an inspect variant, Inspect,
-// InspectMergeAttribute, InspectApogee and InspectCopilot, which reads and merges as the installer
-// does and reports the same Status without writing anything.
+// reads, merges and writes it in a working tree. The OMP (oh-my-pi) extension,
+// .omp/extensions/capcom.ts, is a module of capcom's own that runs capcom prime: InstallOMP writes
+// it whole, and MergeOMP keeps a file that already runs it and refuses any other. Each installer has
+// an inspect variant, Inspect, InspectMergeAttribute, InspectApogee, InspectCopilot and InspectOMP,
+// which reads and merges as the installer does and reports the same Status without writing anything.
 package hooks
 
 import (
@@ -28,8 +30,8 @@ import (
 	"github.com/airiclenz/capcom/internal/nodefile"
 )
 
-// PrimeCommand is the command the Claude Code and Codex hooks and the apogee reaction run; the
-// GitHub Copilot hook runs it with --additional-context, as CopilotPrimeCommand.
+// PrimeCommand is the command the Claude Code and Codex hooks, the apogee reaction and the OMP
+// extension run; the GitHub Copilot hook runs it with --additional-context, as CopilotPrimeCommand.
 const PrimeCommand = "capcom prime"
 
 // Keys and layout of the settings files capcom writes.
@@ -40,26 +42,25 @@ const (
 	settingsSeparator = ","
 )
 
-// Status is what Install, InstallMergeAttribute, InstallApogee or InstallCopilot did to its file,
-// or what its inspect variant, Inspect, InspectMergeAttribute, InspectApogee or InspectCopilot,
-// finds the installer would do.
+// Status is what Install, InstallMergeAttribute, InstallApogee, InstallCopilot or InstallOMP did
+// to its file, or what its inspect variant finds the installer would do.
 type Status string
 
 // Status values of the installers.
 const (
 	// Added means the file was written, or from an inspect variant would be: at least one settings
 	// event gained the capcom prime group, or the .gitattributes line, the apogee reaction or the
-	// Copilot sessionStart hook was added.
+	// Copilot sessionStart hook was added, or the OMP extension was written.
 	Added Status = "added"
 	// Present means every settings event already ran capcom prime, or the .gitattributes line, the
-	// apogee reaction or the Copilot sessionStart hook was already there; the file was left as it is,
-	// and an inspect variant finds the installer would leave it so.
+	// apogee reaction, the Copilot sessionStart hook or an OMP extension running it was already
+	// there; the file was left as it is, and an inspect variant finds the installer would leave it so.
 	Present Status = "present"
 )
 
 // Error is a file that cannot be read, a .gitattributes that cannot be replaced, a settings file
-// that is not shaped as Claude Code and Codex read it, an apogee config MergeApogee cannot edit, or
-// a Copilot hooks file MergeCopilot refuses.
+// that is not shaped as Claude Code and Codex read it, an apogee config MergeApogee cannot edit,
+// a Copilot hooks file MergeCopilot refuses, or an OMP extension MergeOMP refuses.
 // Path is the file relative to the working tree root, slash-separated; Line is the 1-based line of
 // a JSON or YAML syntax error or of the YAML node at fault, or 0 when no single line is to blame.
 type Error struct {

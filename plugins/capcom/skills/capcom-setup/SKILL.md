@@ -1,6 +1,6 @@
 ---
 name: capcom-setup
-description: Set up capcom in a git repository step by step, asking the user each choice - the binary, the store, the agents in use and their session hooks, the agent guide, the merge driver, config.yaml, the base Knowledge and the commit. Use when the user asks to set up, install, configure or initialise capcom in a repository, to finish or check a capcom setup, or to add capcom for another agent (Claude Code, Codex, GitHub Copilot, apogee).
+description: Set up capcom in a git repository step by step, asking the user each choice - the binary, the store, the agents in use and their session hooks, the agent guide, the merge driver, config.yaml, the base Knowledge and the commit. Use when the user asks to set up, install, configure or initialise capcom in a repository, to finish or check a capcom setup, or to add capcom for another agent (Claude Code, Codex, GitHub Copilot, apogee, OMP).
 license: MIT
 ---
 
@@ -25,12 +25,13 @@ error and its hint, and ask before going on.
    changed. Outside a git repository, stop: capcom needs one.
 2. Run `capcom version`. When it is not found, start at Step 1 and come back here after it.
 3. When `capcom init --help` does not list `--dry-run`, the binary is too old to detect the
-   setup: offer to update it (Step 1), or ask the user which steps to run.
+   setup: offer to update it (Step 1), or ask the user which steps to run. When it lists no
+   `--omp-hooks`, leave that flag out below and do not offer OMP.
 4. Run `capcom init --dry-run --claude-hooks --codex-hooks --copilot-hooks --apogee-hooks
-   --merge-driver --json`. It writes nothing. Its data holds:
+   --omp-hooks --merge-driver --json`. It writes nothing. Its data holds:
    - `created`: the paths init would create; `.capcom` among them means there is no store yet.
-   - `claude_hooks`, `codex_hooks`, `copilot_hooks`, `apogee_hooks`, `merge_driver`: `present`
-     when the entry is already there, `would-add` when it is not.
+   - `claude_hooks`, `codex_hooks`, `copilot_hooks`, `apogee_hooks`, `omp_hooks`, `merge_driver`:
+     `present` when the entry is already there, `would-add` when it is not.
 5. When there is no store, count the agent guide and the Knowledge as missing and skip the next
    two probes: both fail `not_initialized` without `.capcom/`. Otherwise:
    - `capcom agents --check --json`: block `current` is done; block `absent`, or a failure with
@@ -72,8 +73,10 @@ only what its flags name and leaves the store as it is.
 
 One multi-select question: which agents work in this repository. Mark as Recommended each agent
 the repository already shows (`CLAUDE.md` or `.claude/` for Claude Code, `.codex/` for Codex,
-`.github/copilot-instructions.md` or `.github/hooks/` for GitHub Copilot, `.apogee/` for apogee);
-with none, Claude Code. Offer only the agents whose hooks are `would-add`.
+`.github/copilot-instructions.md` or `.github/hooks/` for GitHub Copilot, `.apogee/` for apogee,
+`.omp/` for OMP); with none, Claude Code. Offer only the agents whose hooks are `would-add`.
+With more than four to offer, show the recommended ones first and name the rest in the question,
+for the user to type.
 
 - **Claude Code.** Runs `capcom prime` at session start and before compaction.
 - **Codex.** `capcom init --codex-hooks` adds the hooks to `.codex/hooks.json`; Codex runs them
@@ -82,6 +85,8 @@ with none, Claude Code. Offer only the agents whose hooks are `would-add`.
   `.github/hooks/capcom.json`; it needs GitHub Copilot CLI 1.0.22 or later.
 - **apogee.** `capcom init --apogee-hooks` adds a reaction to `.apogee/config.yaml`, which apogee
   asks each user to adopt once; it needs apogee v0.28.0 or later.
+- **OMP (oh-my-pi).** `capcom init --omp-hooks` writes the extension `.omp/extensions/capcom.ts`,
+  which OMP runs without asking, and only when started in the directory that holds `.omp/`.
 
 For Claude Code, ask one more question:
 

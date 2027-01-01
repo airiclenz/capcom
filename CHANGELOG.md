@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `capcom init --omp-hooks` writes `.omp/extensions/capcom.ts`, an extension that briefs OMP (oh-my-pi) with `capcom prime` at session start, after a session switch, branch or `/clear`, and after a compaction. It starts no turn and does not brief subagents; `--json` reports it as `omp_hooks`. A file already there is left as it is when it runs `capcom prime`, and refused otherwise. OMP loads it only when started in the directory that holds `.omp/`.
+
 ## [0.21.0] - 2027-01-01
 
 - `capcom start` refuses an Issue that another worktree of the same clone has started: while a live Tree lock there has the Issue (its id or an alias) as its purpose, the start fails `locked` (exit 3), writes nothing and names that worktree and its holder. Two starts at the same moment in two worktrees no longer both succeed. A stale lock there, or a lock record that cannot be read, gives a warning instead. The claim ends when the lock is released, as `capcom finish` does, not when the branch is merged.

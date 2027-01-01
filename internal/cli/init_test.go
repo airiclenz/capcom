@@ -1159,14 +1159,83 @@ func TestInitMergeDriver_CRLFGitattributes_StayCRLFAndKeepTheirMode(t *testing.T
 	}
 }
 
-// initDryRunFlags are the five installer flags init --dry-run reports on.
-var initDryRunFlags = []string{"--claude-hooks", "--codex-hooks", "--apogee-hooks", "--copilot-hooks", "--merge-driver"}
+// wantOMPStart is the line init --omp-hooks prints after its added or present line, exactly as the
+// user reads it.
+const wantOMPStart = "OMP loads it only when started in the root of the working tree\n"
 
-// initDryRunKeys are the initData keys of the five installer flags.
-var initDryRunKeys = []string{"claude_hooks", "codex_hooks", "apogee_hooks", "copilot_hooks", "merge_driver"}
+func TestInitOMPHooks_NoExtension_WritesOnlyItAndIsIdempotent(t *testing.T) {
+	root := newGitRepo(t)
+	path := filepath.Join(root, ".omp", "extensions", "capcom.ts")
 
-// initDryRunFiles are the files the five installer flags write, relative to the working tree root.
-var initDryRunFiles = []string{".claude/settings.json", ".codex/hooks.json", ".apogee/config.yaml", ".github/hooks/capcom.json", ".gitattributes"}
+	first := mustRun(t, root, "init", "--omp-hooks")
+	written, err := os.ReadFile(path)
+	second := mustRun(t, root, "init", "--omp-hooks")
+	secondJSON := mustRun(t, root, "init", "--omp-hooks", "--json")
+	again, againErr := os.ReadFile(path)
+
+	if err != nil || !strings.Contains(string(written), `pi.exec("capcom", ["prime"]`) {
+		t.Fatalf("capcom.ts = %v\n%s\nwant the extension running capcom prime", err, written)
+	}
+	if againErr != nil || string(again) != string(written) {
+		t.Errorf("a second init --omp-hooks changed capcom.ts:\n%s", again)
+	}
+	if want := "added the capcom prime extension to .omp/extensions/capcom.ts\n" + wantOMPStart; !strings.Contains(first, want) {
+		t.Errorf("init --omp-hooks output = %q, want it to contain %q", first, want)
+	}
+	if want := ".omp/extensions/capcom.ts already runs capcom prime\n" + wantOMPStart; !strings.Contains(second, want) {
+		t.Errorf("re-run output = %q, want it to contain %q", second, want)
+	}
+	data := decodeEnvelope(t, secondJSON)["data"].(map[string]any)
+	if data["omp_hooks"] != claudeHooksPresent {
+		t.Errorf("re-run omp_hooks = %v, want %s", data["omp_hooks"], claudeHooksPresent)
+	}
+	for _, dir := range []string{".claude", ".codex", ".apogee", ".github"} {
+		if _, err := os.Stat(filepath.Join(root, dir)); !os.IsNotExist(err) {
+			t.Errorf("init --omp-hooks created %s: %v", dir, err)
+		}
+	}
+}
+
+func TestInitOMPHooks_ForeignExtension_FailsWithPathAndKeepsIt(t *testing.T) {
+	root := newGitRepo(t)
+	path := filepath.Join(root, ".omp", "extensions", "capcom.ts")
+	const foreign = "export default function other() {}\n"
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(foreign), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	_, stderr, exitCode := runCLI(t, root, "init", "--omp-hooks")
+
+	content, _ := os.ReadFile(path)
+	if exitCode != ExitError || !strings.HasPrefix(stderr, "capcom: .omp/extensions/capcom.ts: ") || string(content) != foreign {
+		t.Errorf("init --omp-hooks = %d, stderr %q, file %q; want 1, the path named and the file untouched", exitCode, stderr, content)
+	}
+}
+
+func TestInit_WithoutOMPHooks_NamesNothingOfOMP(t *testing.T) {
+	root := newGitRepo(t)
+
+	stdout := mustRun(t, root, "init", "--claude-hooks", "--codex-hooks", "--apogee-hooks", "--copilot-hooks", "--json")
+
+	if _, isOMP := decodeEnvelope(t, stdout)["data"].(map[string]any)["omp_hooks"]; isOMP {
+		t.Errorf("init without --omp-hooks carries omp_hooks: %s", stdout)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".omp")); !os.IsNotExist(err) {
+		t.Errorf("init without --omp-hooks created .omp: %v", err)
+	}
+}
+
+// initDryRunFlags are the six installer flags init --dry-run reports on.
+var initDryRunFlags = []string{"--claude-hooks", "--codex-hooks", "--apogee-hooks", "--copilot-hooks", "--omp-hooks", "--merge-driver"}
+
+// initDryRunKeys are the initData keys of the six installer flags.
+var initDryRunKeys = []string{"claude_hooks", "codex_hooks", "apogee_hooks", "copilot_hooks", "omp_hooks", "merge_driver"}
+
+// initDryRunFiles are the files the six installer flags write, relative to the working tree root.
+var initDryRunFiles = []string{".claude/settings.json", ".codex/hooks.json", ".apogee/config.yaml", ".github/hooks/capcom.json", ".omp/extensions/capcom.ts", ".gitattributes"}
 
 // assertTreeHoldsOnlyGit fails unless the working tree at root holds nothing but .git.
 func assertTreeHoldsOnlyGit(t *testing.T, root string) {
@@ -1259,6 +1328,7 @@ func TestInitDryRun_FreshRepository_PrintsOnlyTheWouldLines(t *testing.T) {
 		"would add the capcom prime hooks to .codex/hooks.json\n" +
 		"would add the capcom prime reaction to .apogee/config.yaml\n" +
 		"would add the capcom prime hook to .github/hooks/capcom.json\n" +
+		"would add the capcom prime extension to .omp/extensions/capcom.ts\n" +
 		"would add the capcom-log merge driver to .gitattributes\n"
 	if stdout != want {
 		t.Errorf("init --dry-run stdout:\n%s\nwant exactly:\n%s", stdout, want)
@@ -1277,6 +1347,7 @@ func TestInitDryRun_AfterInit_PrintsTheAlreadyLines(t *testing.T) {
 		".codex/hooks.json already runs capcom prime\n" +
 		".apogee/config.yaml already runs capcom prime\n" +
 		".github/hooks/capcom.json already runs capcom prime --additional-context\n" +
+		".omp/extensions/capcom.ts already runs capcom prime\n" +
 		".gitattributes already sets the capcom-log merge driver\n"
 	if stdout != want {
 		t.Errorf("init --dry-run stdout:\n%s\nwant exactly:\n%s", stdout, want)
