@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - `capcom init --omp-hooks` writes `.omp/extensions/capcom.ts`, an extension that briefs OMP (oh-my-pi) with `capcom prime` at session start, after a session switch, branch or `/clear`, and after a compaction. It starts no turn and does not brief subagents; `--json` reports it as `omp_hooks`. A file already there is left as it is when it runs `capcom prime`, and refused otherwise. OMP loads it only when started in the directory that holds `.omp/`.
+- `capcom init --pi-hooks` writes `.pi/extensions/capcom.ts`, an extension that briefs pi with `capcom prime` at session start, after a session switch, fork or tree move, and after a compaction. It starts no turn; `--json` reports it as `pi_hooks`. A file already there is left as it is when it runs `capcom prime`, and refused otherwise. pi loads it only when started in the directory that holds `.pi/`, once the user trusts the project.
 
 ## [0.21.0] - 2027-01-01
 
