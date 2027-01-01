@@ -126,7 +126,7 @@ Depends on item 2.
 
 **Commit:** `docs(agents): document the pi hooks`
 
-## 4. Document the hooks under OpenRouter's ori
+## 4. Document the hooks under OpenRouter's ori — ✅ DONE (2027-01-01)
 
 Depends on item 3.
 

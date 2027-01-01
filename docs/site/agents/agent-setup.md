@@ -351,6 +351,28 @@ file and run `capcom init --pi-hooks` again.
 
 Checked with pi 1.12.0. Commit `.pi/extensions/capcom.ts` so every clone gets the extension.
 
+## Agents started through OpenRouter's ori
+
+OpenRouter's [`ori` command](https://openrouter.ai/docs/guides/ori/harness) starts a coding agent you
+already use on OpenRouter's models. capcom's hooks work there without extra setup, because ori
+starts the real agent, which loads the hook its own `capcom init` flag wrote:
+
+| Started with | Briefed by the hook from |
+| --- | --- |
+| `ori claude` | `capcom init --claude-hooks` |
+| `ori codex` | `capcom init --codex-hooks` |
+| `ori omp` | `capcom init --omp-hooks` |
+| `ori pi` | `capcom init --pi-hooks` |
+
+**Each agent's own conditions still hold.** Codex runs the hook only once you trust both the project
+and the hook, and pi loads its extension only once you trust the project. The sections above have
+the rest, such as the directory to start in.
+
+**Ori Code has no hook.** Ori Code (`ori code`), OpenRouter's own agent, documents no session-start
+hook, so follow [Other agents](#other-agents) for it.
+
+Checked with ori 0.20.5. Other agents that ori can start were not checked.
+
 ## Other agents
 
 An agent without session hooks still reads `AGENTS.md`, and the Managed block tells it which
