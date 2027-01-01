@@ -73,7 +73,7 @@ Add both cases to `run-pi.mjs`: start, `/reload`, prompt; and compact, `/reload`
 
 **Commit:** `feat(hooks): add the pi extension that runs capcom prime`
 
-## 2. capcom init --pi-hooks
+## 2. capcom init --pi-hooks — ✅ DONE (2027-01-01)
 
 Depends on item 1.
 

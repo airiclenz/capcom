@@ -34,6 +34,9 @@ type initData struct {
 	// OMPHooks is what --omp-hooks did to the OMP extension: added or present, or on a dry run
 	// would-add; absent without the flag.
 	OMPHooks string `json:"omp_hooks,omitempty"`
+	// PiHooks is what --pi-hooks did to the pi extension: added or present, or on a dry run would-add
+	// or present; absent without the flag.
+	PiHooks string `json:"pi_hooks,omitempty"`
 	// MergeDriver is what --merge-driver did to .gitattributes: added or present, or on a dry run
 	// would-add or present.
 	MergeDriver string `json:"merge_driver,omitempty"`
@@ -46,14 +49,15 @@ type initData struct {
 
 // Flags of init: add the capcom prime hooks to the Claude Code settings or to the Codex hooks, add
 // the capcom prime reaction to the apogee project config, add the capcom prime sessionStart hook to
-// the GitHub Copilot hooks file, write the OMP extension running capcom prime, or hand issue files
-// to the capcom-log merge driver in .gitattributes.
+// the GitHub Copilot hooks file, write the OMP or the pi extension running capcom prime, or hand
+// issue files to the capcom-log merge driver in .gitattributes.
 const (
 	flagClaudeHooks  = "claude-hooks"
 	flagCodexHooks   = "codex-hooks"
 	flagApogeeHooks  = "apogee-hooks"
 	flagCopilotHooks = "copilot-hooks"
 	flagOMPHooks     = "omp-hooks"
+	flagPiHooks      = "pi-hooks"
 	flagMergeDriver  = "merge-driver"
 )
 
@@ -75,6 +79,9 @@ const (
 		"session start and after compaction in OMP (oh-my-pi). OMP loads it only when started in " +
 		"the directory that holds .omp/, and without asking. A file already there is kept: init " +
 		"fails when it does not run capcom prime.\n\n" +
+		"--pi-hooks writes .pi/extensions/capcom.ts, which does the same in pi. pi loads it only when " +
+		"started in the directory that holds .pi/, once you trust the project. A file already there " +
+		"is kept: init fails when it does not run capcom prime.\n\n" +
 		"--merge-driver hands issue files to the capcom-log merge driver in .gitattributes and " +
 		"prints the two git config commands that define it.\n\n" +
 		"The flags are independent and can be combined.\n\n" +
@@ -87,6 +94,7 @@ const (
 		"  capcom init --apogee-hooks   # ...and from apogee's session-started and compaction-finished reaction\n" +
 		"  capcom init --copilot-hooks  # ...and from GitHub Copilot's sessionStart hook\n" +
 		"  capcom init --omp-hooks      # ...and from an OMP (oh-my-pi) extension\n" +
+		"  capcom init --pi-hooks       # ...and from a pi extension\n" +
 		"  capcom init --merge-driver   # ...and merge issue Logs by entry (prints two git config lines)\n" +
 		"  capcom init --dry-run --claude-hooks  # print what init would do, and write nothing"
 )
@@ -111,8 +119,12 @@ const copilotVersionNote = "needs GitHub Copilot CLI 1.0.22 or later\n"
 // looks for project extensions only in the directory it starts in.
 const ompStartNote = "OMP loads it only when started in the root of the working tree\n"
 
-// ClaudeHooks, CodexHooks, ApogeeHooks, CopilotHooks, OMPHooks and MergeDriver values of initData:
-// claudeHooksWouldAdd stands in for claudeHooksAdded on a dry run.
+// piStartNote is what init --pi-hooks prints in text mode after its added or present line: pi looks
+// for project extensions only in the directory it starts in, and loads them only in a trusted project.
+const piStartNote = "pi loads it only when started in the root of the working tree, once you trust the project\n"
+
+// ClaudeHooks, CodexHooks, ApogeeHooks, CopilotHooks, OMPHooks, PiHooks and MergeDriver values of
+// initData: claudeHooksWouldAdd stands in for claudeHooksAdded on a dry run.
 const (
 	claudeHooksAdded    = string(hooks.Added)
 	claudeHooksPresent  = string(hooks.Present)
@@ -126,10 +138,11 @@ const (
 // reaction running capcom prime on session-started and compaction-finished to .apogee/config.yaml.
 // With --copilot-hooks it adds the sessionStart hook running capcom prime --additional-context to
 // .github/hooks/capcom.json. With --omp-hooks it writes the extension running capcom prime to
-// .omp/extensions/capcom.ts. With --merge-driver it adds the capcom-log merge driver lines of both
-// issue roots to .gitattributes and prints the git config commands that define the driver. The six flags are
-// independent. With --dry-run it writes nothing and reports what init and each flag given would
-// do, without notes, snippet or git config commands.
+// .omp/extensions/capcom.ts, and with --pi-hooks the one for pi to .pi/extensions/capcom.ts. With
+// --merge-driver it adds the capcom-log merge driver lines of both issue roots to .gitattributes and
+// prints the git config commands that define the driver. The seven flags are independent. With
+// --dry-run it writes nothing and reports what init and each flag given would do, without notes,
+// snippet or git config commands.
 func (a *app) newInitCommand() *cobra.Command {
 	isDryRun := false
 	isClaudeHooks := false
@@ -137,6 +150,7 @@ func (a *app) newInitCommand() *cobra.Command {
 	isApogeeHooks := false
 	isCopilotHooks := false
 	isOMPHooks := false
+	isPiHooks := false
 	isMergeDriver := false
 	cmd := &cobra.Command{
 		Use:     "init",
@@ -212,6 +226,13 @@ func (a *app) newInitCommand() *cobra.Command {
 				}
 				text += line + notes(ompStartNote)
 			}
+			if isPiHooks {
+				var line string
+				if data.PiHooks, line, err = installPiHooks(opened.WorktreeRoot, isDryRun); err != nil {
+					return err
+				}
+				text += line + notes(piStartNote)
+			}
 			if isMergeDriver {
 				var line string
 				if data.MergeDriver, line, err = installMergeDriver(opened.WorktreeRoot, isDryRun); err != nil {
@@ -235,6 +256,8 @@ func (a *app) newInitCommand() *cobra.Command {
 		"also add a sessionStart hook running "+hooks.CopilotPrimeCommand+" to "+hooks.CopilotPath)
 	cmd.Flags().BoolVar(&isOMPHooks, flagOMPHooks, false,
 		"also write an OMP extension running capcom prime at session start and after compaction to "+hooks.OMPPath)
+	cmd.Flags().BoolVar(&isPiHooks, flagPiHooks, false,
+		"also write a pi extension running capcom prime at session start and after compaction to "+hooks.PiPath)
 	cmd.Flags().BoolVar(&isMergeDriver, flagMergeDriver, false,
 		"also hand issue files to the capcom-log merge driver in "+hooks.GitattributesPath)
 	cmd.Flags().BoolVar(&isDryRun, flagDryRun, false,
@@ -293,6 +316,19 @@ func installOMPHooks(worktreeRoot string, isDryRun bool) (status string, line st
 	installed, err := install(worktreeRoot)
 	return installOutcome(installed, err, isDryRun,
 		"the "+primeCommand+" extension to "+hooks.OMPPath, hooks.OMPPath+" already runs "+primeCommand)
+}
+
+// installPiHooks writes the pi extension running capcom prime, or on a dry run (isDryRun) only
+// inspects it, and returns the initData value and the text line saying what it did
+// (installOutcome). A file hooks refuses is invalid at its path (hooksFailure).
+func installPiHooks(worktreeRoot string, isDryRun bool) (status string, line string, err error) {
+	install := hooks.InstallPi
+	if isDryRun {
+		install = hooks.InspectPi
+	}
+	installed, err := install(worktreeRoot)
+	return installOutcome(installed, err, isDryRun,
+		"the "+primeCommand+" extension to "+hooks.PiPath, hooks.PiPath+" already runs "+primeCommand)
 }
 
 // installOutcome turns what an installer, or on a dry run (isDryRun) its inspect variant, reported

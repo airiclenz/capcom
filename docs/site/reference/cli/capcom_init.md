@@ -23,6 +23,8 @@ Without --claude-hooks it prints the Claude Code hooks that run capcom prime at 
 
 --omp-hooks writes .omp/extensions/capcom.ts, an extension that runs capcom prime at session start and after compaction in OMP (oh-my-pi). OMP loads it only when started in the directory that holds .omp/, and without asking. A file already there is kept: init fails when it does not run capcom prime.
 
+--pi-hooks writes .pi/extensions/capcom.ts, which does the same in pi. pi loads it only when started in the directory that holds .pi/, once you trust the project. A file already there is kept: init fails when it does not run capcom prime.
+
 --merge-driver hands issue files to the capcom-log merge driver in .gitattributes and prints the two git config commands that define it.
 
 The flags are independent and can be combined.
@@ -42,6 +44,7 @@ capcom init [flags]
   capcom init --apogee-hooks   # ...and from apogee's session-started and compaction-finished reaction
   capcom init --copilot-hooks  # ...and from GitHub Copilot's sessionStart hook
   capcom init --omp-hooks      # ...and from an OMP (oh-my-pi) extension
+  capcom init --pi-hooks       # ...and from a pi extension
   capcom init --merge-driver   # ...and merge issue Logs by entry (prints two git config lines)
   capcom init --dry-run --claude-hooks  # print what init would do, and write nothing
 ```
@@ -57,6 +60,7 @@ capcom init [flags]
   -h, --help            help for init
       --merge-driver    also hand issue files to the capcom-log merge driver in .gitattributes
       --omp-hooks       also write an OMP extension running capcom prime at session start and after compaction to .omp/extensions/capcom.ts
+      --pi-hooks        also write a pi extension running capcom prime at session start and after compaction to .pi/extensions/capcom.ts
 ```
 
 ### Options inherited from parent commands

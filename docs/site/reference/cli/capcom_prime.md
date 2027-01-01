@@ -21,7 +21,7 @@ While this worktree hosts a capcom board, a line names its address; while it kee
 
 It never fails: a part that cannot be read becomes a warning line, and the command exits 0.
 
-init --claude-hooks and init --codex-hooks run it at session start and before compaction; init --apogee-hooks and init --omp-hooks run it at session start and after compaction.
+init --claude-hooks and init --codex-hooks run it at session start and before compaction; init --apogee-hooks, init --omp-hooks and init --pi-hooks run it at session start and after compaction.
 
 With --additional-context it prints the same text as the additionalContext string of one JSON object, which a GitHub Copilot sessionStart hook reads; init --copilot-hooks runs it that way at session start.
 
