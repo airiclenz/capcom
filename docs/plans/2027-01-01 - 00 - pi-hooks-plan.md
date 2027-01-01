@@ -96,7 +96,7 @@ Depends on item 1.
 
 **Commit:** `feat(init): brief pi sessions with --pi-hooks`
 
-## 3. Document --pi-hooks
+## 3. Document --pi-hooks — ✅ DONE (2027-01-01)
 
 Depends on item 2.
 

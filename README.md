@@ -10,7 +10,7 @@
 **Mission control for your repository and the AI coding agents working in it.**
 
 capcom is a command-line issue tracker, task manager and project knowledge base for AI coding
-agents such as Claude Code, apogee, OpenAI Codex, Cursor, Gemini CLI, Aider, GitHub Copilot and OMP, and for
+agents such as Claude Code, apogee, OpenAI Codex, Cursor, Gemini CLI, Aider, GitHub Copilot, OMP and pi, and for
 the people working beside them. Issues and notes are plain markdown files in your git repository.
 No server to run, no account, no database to sync. One binary for Linux, macOS and Windows, written in
 Go, with a command line for agents and a terminal UI for people. The name comes from spaceflight,
@@ -127,9 +127,9 @@ capcom is a plain CLI, so any agent that can run a shell command can use it.
   skill that sets up a repository step by step, and runs `capcom prime` at session start and
   before compaction in any repository with a `.capcom/`
   ([Agent setup](docs/site/agents/agent-setup.md#claude-code-plugin)).
-- **Claude Code, Codex, apogee, GitHub Copilot and OMP hooks.** `capcom init --claude-hooks`,
-  `--codex-hooks`, `--apogee-hooks`, `--copilot-hooks` or `--omp-hooks` runs `capcom prime` at
-  session start, so every session begins with a briefing.
+- **Claude Code, Codex, apogee, GitHub Copilot, OMP and pi hooks.** `capcom init --claude-hooks`,
+  `--codex-hooks`, `--apogee-hooks`, `--copilot-hooks`, `--omp-hooks` or `--pi-hooks` runs
+  `capcom prime` at session start, so every session begins with a briefing.
 - **Stable output.** `--json` and `--kv` are easy to parse; `capcom check` errors are easy to fix
   in a loop. What stays stable from release to release is in
   [Compatibility](docs/site/reference/compatibility.md).
@@ -257,9 +257,9 @@ More answers are in the manual's [FAQ](docs/site/getting-started/faq.md).
 
 **Which coding agents does capcom work with?**
 Any agent that can run a shell command: Claude Code, OpenAI Codex, apogee, Cursor, Gemini CLI,
-Aider, GitHub Copilot, OMP and others. `capcom agents` writes the how-to block into `AGENTS.md`, and
-`capcom init --claude-hooks`, `--codex-hooks`, `--apogee-hooks`, `--copilot-hooks` or
-`--omp-hooks` briefs every new session ([agent setup](docs/site/agents/agent-setup.md)).
+Aider, GitHub Copilot, OMP, pi and others. `capcom agents` writes the how-to block into `AGENTS.md`,
+and `capcom init --claude-hooks`, `--codex-hooks`, `--apogee-hooks`, `--copilot-hooks`,
+`--omp-hooks` or `--pi-hooks` briefs every new session ([agent setup](docs/site/agents/agent-setup.md)).
 
 **How do I give a coding agent project knowledge that lasts across sessions?**
 Write it as Knowledge Notes under `.capcom/knowledge/`, committed with the code. An agent opens

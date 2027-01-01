@@ -1,6 +1,6 @@
 ---
 title: "Agent setup"
-description: "Wire capcom into a coding agent: the Managed block in AGENTS.md, session hooks that run capcom prime for Claude Code, Codex, apogee, GitHub Copilot and OMP, and the Claude Code plugin."
+description: "Wire capcom into a coding agent: the Managed block in AGENTS.md, session hooks that run capcom prime for Claude Code, Codex, apogee, GitHub Copilot, OMP and pi, and the Claude Code plugin."
 sidebar: { order: 1 }
 ---
 
@@ -172,8 +172,8 @@ hooks = true
 ```
 
 The hook flags are independent and combine with each other and with `--merge-driver`:
-`capcom init --claude-hooks --codex-hooks --apogee-hooks --copilot-hooks --omp-hooks` sets up all
-five agents at once.
+`capcom init --claude-hooks --codex-hooks --apogee-hooks --copilot-hooks --omp-hooks --pi-hooks`
+sets up all six agents at once.
 
 ## apogee hooks
 
@@ -318,6 +318,38 @@ your edits included, and fails on one that does not. To take a newer capcom's ve
 file and run `capcom init --omp-hooks` again.
 
 Checked with OMP 19.9.1. Commit `.omp/extensions/capcom.ts` so every clone gets the extension.
+
+## pi hooks
+
+`capcom init --pi-hooks` does the same for [pi](https://github.com/earendil-works/pi). As for OMP,
+capcom writes a small TypeScript extension, `.pi/extensions/capcom.ts`, that runs `capcom prime` and
+hands the Briefing to the model:
+
+```console
+$ capcom init --pi-hooks
+...
+added the capcom prime extension to .pi/extensions/capcom.ts
+pi loads it only when started in the root of the working tree, once you trust the project
+```
+
+**When it briefs.** With the first prompt of a session, and with the next prompt after a new,
+resumed or forked session, a move in the session tree or a compaction. After a compaction in the
+middle of a run, the Briefing follows the next tool result. It never starts a turn of its own, and
+`/reload` does not repeat a Briefing the model already has. When `capcom prime` cannot run, pi
+shows a warning and the session goes on.
+
+**Start pi in the root of the working tree.** pi looks for project extensions only in the directory
+it starts in, so a session started in a subdirectory gets no Briefing.
+
+**Trust the project once.** Unlike OMP, pi asks each user to trust the project before it loads the
+extension. Print, JSON and RPC modes cannot ask: there the extension loads only with a saved trust
+decision, with `--approve`, or with `defaultProjectTrust: "always"` in the user's own pi settings.
+
+**The file is yours once written.** Run again, init leaves a file that runs `capcom prime` as it is,
+your edits included, and fails on one that does not. To take a newer capcom's version, delete the
+file and run `capcom init --pi-hooks` again.
+
+Checked with pi 1.12.0. Commit `.pi/extensions/capcom.ts` so every clone gets the extension.
 
 ## Other agents
 
