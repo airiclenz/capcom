@@ -43,7 +43,9 @@ How the scan works:
 - It compares each branch with the current one from their merge base, so it reports only commits
   the current branch lacks.
 - It reads local branches (including branches checked out in other worktrees) and remote-tracking
-  branches such as `origin/fix-login`. Uncommitted changes in other worktrees are not seen.
+  branches such as `origin/fix-login`. Uncommitted changes in other worktrees are not seen,
+  but an Issue started there is marked as
+  [taken](tree-locks.md#one-issue-one-worktree) while its Tree lock is live.
 - It never fetches. A remote-tracking branch is as fresh as your last `git fetch`.
 - It skips branches whose tip is older than `elsewhere.days` in `.capcom/config.yaml` (30 by
   default); `0` turns the scan off. See [Config](../reference/file-format.md#config).

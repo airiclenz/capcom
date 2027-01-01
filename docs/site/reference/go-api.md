@@ -89,7 +89,7 @@ The reads return what the `capcom` commands show, as typed values:
 | `Resolve` | The id an Issue name resolves to. | |
 | `IDTaken` | Whether an Issue or a Note already has an id or alias. | |
 | `Tree` | The Issue tree. | [`capcom list --tree`](cli/capcom_list.md) |
-| `Ready`, `Next` | The Ready Issues, and the one to work on next. | [`capcom ready`](cli/capcom_ready.md), [`capcom next`](cli/capcom_next.md) |
+| `Ready`, `Next` | The Ready Issues, and the first of them. `Next` does not pass over an Issue another worktree has taken, as `capcom next` does. | [`capcom ready`](cli/capcom_ready.md), [`capcom next`](cli/capcom_next.md) |
 | `Deps`, `Dependents` | The dependencies and dependents of an Issue. | [`capcom dep list`](cli/capcom_dep_list.md) |
 | `Search` | Issues and Notes matching words, with excerpts. | [`capcom search`](cli/capcom_search.md) |
 | `KnowledgeTree` | The Knowledge tree. | [`capcom know tree`](cli/capcom_know_tree.md) |

@@ -13,6 +13,8 @@ Print the session Briefing: ready work, locks, other branches and store health
 
 Print the Briefing an agent session starts with: the Ready Issues, split into those with a plan and those without, each list capped at 15; the Issues in progress; the Tree locks held in every worktree; changes to Issues on other branches that are not merged yet; Note refs that no longer resolve, and those a clone lacks; and the number of problems capcom check finds.
 
+A Ready Issue another worktree of the clone has started is marked `-- taken in <worktree> by <holder>`, as capcom ready marks it.
+
 While capcom ui --web serves this worktree, a line after the Tree locks names its URL.
 
 While this worktree hosts a capcom board, a line names its address; while it keeps the record of a board it joined, a line names the name it joined as and the unread count it last saw. prime reads both from disk and never connects to the board.

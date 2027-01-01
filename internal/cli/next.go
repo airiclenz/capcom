@@ -10,18 +10,17 @@ import (
 // nothingReadyMessage is what next prints when no Issue is Ready.
 const nothingReadyMessage = "nothing is ready to work on"
 
-// nextLimit is how many Issues of the Ready list next takes: the first.
-const nextLimit = 1
-
 // The help text of capcom next.
 const (
-	nextLong = "Print the Issue on the first line of capcom ready in full, as capcom show prints it: the " +
-		"most urgent Ready Issue, the one that unblocks more Issues first among equals.\n\n" +
+	nextLong = "Print the first Issue of capcom ready that no other worktree has taken in full, as capcom show " +
+		"prints it: the most urgent Ready Issue, the one that unblocks more Issues first among equals. " +
+		"A warning names each taken Issue it passes over.\n\n" +
 		"--label, --no-label, --planned, --unplanned and --show-hidden select as they do for ready.\n\n" +
 		"--json gives show's envelope for that Issue.\n\n" +
 		"With nothing Ready it prints \"" + nothingReadyMessage + "\" and exits 4, a code used for " +
 		"nothing else; --json then gives kind next with data null. When ready.hide alone hides every " +
-		"Ready Issue, a warning says how many and by which labels.\n\n" +
+		"Ready Issue, a warning says how many and by which labels; when every Ready Issue is taken, the " +
+		"warnings name them.\n\n" +
 		"Changes on other branches are reported as Elsewhere unless --no-elsewhere is given."
 	nextExample = "  capcom next                    # the Issue to work on now, in full\n" +
 		"  capcom next --label auth       # the top Ready Issue labelled auth\n" +
@@ -29,11 +28,11 @@ const (
 		"  capcom next --json             # show's JSON envelope for it"
 )
 
-// newNextCommand prints the Issue on the first line of ready, given the same filters, as show
-// prints it, from the verdicts its Ready list was judged from, so the tree is judged once. With
-// nothing Ready it prints so and exits with output.ExitNothingReady.
+// newNextCommand prints the first Issue of ready that no other worktree has claimed, given the same
+// filters, as show prints it, from the verdicts its Ready list was judged from, so the tree is
+// judged once. With nothing Ready it prints so and exits with output.ExitNothingReady.
 func (a *app) newNextCommand() *cobra.Command {
-	options := &readyOptions{limit: nextLimit}
+	options := &readyOptions{}
 	cmd := &cobra.Command{
 		Use:         "next",
 		Short:       "Show the top Ready Issue in full",
@@ -47,15 +46,18 @@ func (a *app) newNextCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if len(listed) == 0 {
+			overview, warnings := a.lockOverview()
+			next, isFound, passedOver := firstFree(listed, overview)
+			warnings = append(warnings, passedOver...)
+			if !isFound {
 				hiddenWarnings, err := a.allHiddenWarnings(listed, listOptions)
 				if err != nil {
 					return err
 				}
-				return a.emitNothingReady(cmd, options.isElsewhereSkipped, hiddenWarnings)
+				return a.emitNothingReady(cmd, options.isElsewhereSkipped, append(warnings, hiddenWarnings...))
 			}
 			graph := newShowGraph(judgement.Verdicts, judgement.Deps)
-			return a.emitShown(cmd, []string{listed[0].Entry.ID}, options.isElsewhereSkipped, bodyView{}, graph)
+			return a.emitShown(cmd, []string{next.ID}, options.isElsewhereSkipped, bodyView{}, graph, warnings)
 		}),
 	}
 	flags := cmd.Flags()

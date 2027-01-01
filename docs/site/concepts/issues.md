@@ -215,8 +215,8 @@ _main: acquired by claude@devbox since 2026-10-22T09:45:59Z (heartbeat 2026-10-2
 token 670fa2ee31064cc626fff5a087e22d95
 ```
 
-It refuses, writing nothing, an Issue that is Closed, standing or not Ready, and a lock another
-session holds. `capcom update db-schema --status active` moves the Issue alone and leaves the lock
+It refuses, writing nothing, an Issue that is Closed, standing or not Ready, one that
+[another worktree has taken](tree-locks.md#one-issue-one-worktree), and a lock another session holds. `capcom update db-schema --status active` moves the Issue alone and leaves the lock
 untouched. Running `capcom start db-schema` again, after a restart or a compaction, resumes the
 lock and prints the token again.
 

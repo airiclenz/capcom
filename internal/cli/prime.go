@@ -116,8 +116,15 @@ type primeBoardJoined struct {
 
 // primeListData is one capped Ready list: how many issues there are, and the first primeListCap.
 type primeListData struct {
-	Count  int         `json:"count"`
-	Issues []issueData `json:"issues"`
+	Count  int              `json:"count"`
+	Issues []primeReadyData `json:"issues"`
+}
+
+// primeReadyData is one Ready Issue of the Briefing, with the other worktree that has claimed it,
+// if any.
+type primeReadyData struct {
+	issueData
+	TakenBy *takenData `json:"taken_by,omitempty"`
 }
 
 // The help text of capcom prime.
@@ -127,6 +134,8 @@ const (
 		"in every worktree; changes to Issues on other branches that are not merged yet; Note refs " +
 		"that no longer resolve, and those a clone lacks; and the number of problems capcom check " +
 		"finds.\n\n" +
+		"A Ready Issue another worktree of the clone has started is marked `-- taken in <worktree> by " +
+		"<holder>`, as capcom ready marks it.\n\n" +
 		"While capcom ui --web serves this worktree, a line after the Tree locks names its URL.\n\n" +
 		"While this worktree hosts a capcom board, a line names its address; while it keeps the " +
 		"record of a board it joined, a line names the name it joined as and the unread count it " +
@@ -240,8 +249,12 @@ func renderBriefing(
 	var data primeData
 	var text strings.Builder
 	if work := composed.Work; work != nil {
-		data.ReadyPlanned = addCappedList(&text, "ready, planned", work.ReadyPlanned)
-		data.ReadyUnplanned = addCappedList(&text, "ready, unplanned", work.ReadyUnplanned)
+		var overview lock.Overview // without the lock section no Issue counts as taken
+		if composed.LockOverview != nil {
+			overview = *composed.LockOverview
+		}
+		data.ReadyPlanned = addCappedList(&text, "ready, planned", work.ReadyPlanned, overview)
+		data.ReadyUnplanned = addCappedList(&text, "ready, unplanned", work.ReadyUnplanned, overview)
 		data.Doing = issueListData(work.Doing)
 		fmt.Fprintf(&text, "doing: %d\n", len(work.Doing))
 		text.WriteString(indentLines(issueLines(work.Doing, nil)))
@@ -311,15 +324,23 @@ func primeWarnings(failures []briefing.Failure) []string {
 	return warnings
 }
 
-// addCappedList writes the heading and the first primeListCap issues of one Ready list.
-func addCappedList(text *strings.Builder, heading string, entries []index.Entry) *primeListData {
+// addCappedList writes the heading and the first primeListCap issues of one Ready list, each marked
+// when another worktree in overview has claimed it.
+func addCappedList(text *strings.Builder, heading string, entries []index.Entry, overview lock.Overview) *primeListData {
 	shown := entries[:min(len(entries), primeListCap)]
 	fmt.Fprintf(text, "%s: %d", heading, len(entries))
 	if len(shown) < len(entries) {
 		fmt.Fprintf(text, ", first %d shown", len(shown))
 	}
-	text.WriteString("\n" + indentLines(issueLines(shown, nil)))
-	return &primeListData{Count: len(entries), Issues: issueListData(shown)}
+	text.WriteString("\n")
+	issues := make([]primeReadyData, 0, len(shown))
+	for _, entry := range shown {
+		taken := takenBy(overview, entry)
+		line := strings.TrimSuffix(issueLines([]index.Entry{entry}, nil), "\n")
+		text.WriteString(indentLines(line + takenSuffix(taken) + "\n"))
+		issues = append(issues, primeReadyData{issueData: newIssueData(entry), TakenBy: taken})
+	}
+	return &primeListData{Count: len(entries), Issues: issues}
 }
 
 // addLocks writes the Tree lock of every worktree that has one, with its age and stale flag, then

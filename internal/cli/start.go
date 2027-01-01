@@ -32,6 +32,10 @@ const (
 		"It refuses, writing nothing, an Issue that is Closed, standing, not Ready or already in doing " +
 		"without your lock, and a lock another session holds (locked, exit code 3); each refusal names " +
 		"the command that resolves it.\n\n" +
+		"It refuses the same way (locked, exit code 3) an Issue taken in another worktree of the clone: " +
+		"one whose live Tree lock has the Issue as its purpose. A stale lock there gives a warning " +
+		"instead. The claim ends when that lock is released, as finish does, not when the branch is " +
+		"merged.\n\n" +
 		"A lock this session holds under another purpose, as finish --keep-lock leaves it, is " +
 		"resumed for the Issue with --token, and the kept token moves to the Issue.\n\n" +
 		"--kv adds LOCK= and TOKEN= to show's record, and --json adds a lock object to show's data."
@@ -71,9 +75,10 @@ func (a *app) newStartCommand() *cobra.Command {
 	return a.withKV(cmd)
 }
 
-// start resolves arg, refuses an Issue start cannot claim or a lock another session holds, then
-// acquires the lock, or resumes it with token or the Lock token kept for the Issue id, claims the
-// Issue unless it is already in doing, and prints both.
+// start resolves arg, refuses an Issue start cannot claim, a lock another session holds or an Issue
+// another worktree's live lock has claimed, then acquires the lock, or resumes it with token or the
+// Lock token kept for the Issue id, claims the Issue unless it is already in doing, and prints
+// both.
 func (a *app) start(cmd *cobra.Command, arg string, token string) error {
 	entry, err := a.resolveIssue(arg)
 	if err != nil {
@@ -92,6 +97,12 @@ func (a *app) start(cmd *cobra.Command, arg string, token string) error {
 		return err
 	}
 	checked, err := target.lock.Check(token)
+	names := issueNames(entry)
+	if isDoing && err == nil && !checked.IsHeld {
+		if err := target.lock.CheckTaken(names); err != nil {
+			return startLockFailure(target.lock.RecordPath(), entry.ID, err)
+		}
+	}
 	if err := a.refuseLock(target.lock.RecordPath(), entry, isDoing, checked, err); err != nil {
 		return err
 	}
@@ -101,21 +112,23 @@ func (a *app) start(cmd *cobra.Command, arg string, token string) error {
 		return err
 	}
 	claim.Process = a.holderProcess()
-	acquired, isResumed, err := target.lock.Acquire(claim, token, false)
+	acquired, err := target.lock.AcquireIssue(claim, names, token)
 	if err != nil {
 		return startLockFailure(target.lock.RecordPath(), entry.ID, err)
 	}
 	state := lockAcquired
-	if isResumed {
+	if acquired.IsResumed {
 		state = lockResumed
 	}
 
 	if !isDoing {
-		if err := a.claimForStart(target.lock, entry, acquired.Token, isResumed); err != nil {
+		if err := a.claimForStart(target.lock, entry, acquired.Status.Token, acquired.IsResumed); err != nil {
 			return err
 		}
 	}
-	return a.emitStarted(cmd, entry.ID, newLockData(state, acquired, acquired.Token))
+	return a.emitStarted(
+		cmd, entry.ID, newLockData(state, acquired.Status, acquired.Status.Token), claimWarnings(entry.ID, acquired),
+	)
 }
 
 // refuseUnstartable refuses an Issue that is not in doing and cannot be claimed: Closed, standing,
@@ -243,10 +256,13 @@ func (a *app) refuseLock(recordPath string, entry index.Entry, isDoing bool, che
 	return nil
 }
 
-// startLockFailure types a lock another session holds as locked, its hint as startHeldHint gives it;
-// a record at recordPath that holds no valid lock is typed as corruptLockFailure does, and any other
-// failure passes through.
+// startLockFailure types a lock another session holds as locked, its hint as startHeldHint gives
+// it, and an Issue taken in another worktree as takenFailure does; a record at recordPath that
+// holds no valid lock is typed as corruptLockFailure does, and any other failure passes through.
 func startLockFailure(recordPath string, id string, err error) error {
+	if taken, isTaken := takenFailure(id, err); isTaken {
+		return taken
+	}
 	if errors.Is(err, lock.ErrCorruptRecord) {
 		return corruptLockFailure(recordPath, err)
 	}
@@ -298,8 +314,9 @@ func (a *app) claimForStart(worktree lock.Worktree, entry index.Entry, token str
 }
 
 // emitStarted renders the started Issue with id as show prints it, read after the claim, then the
-// lock in held. The index is refreshed first, since the claim wrote the file through ops.
-func (a *app) emitStarted(cmd *cobra.Command, id string, held lockData) error {
+// lock in held, with warnings. The index is refreshed first, since the claim wrote the file through
+// ops.
+func (a *app) emitStarted(cmd *cobra.Command, id string, held lockData, warnings []string) error {
 	if _, err := a.issueIndex.Refresh(); err != nil {
 		return err
 	}
@@ -317,9 +334,10 @@ func (a *app) emitStarted(cmd *cobra.Command, id string, held lockData) error {
 		output.KVPair{Key: kvKeyToken, Value: held.Token},
 	)
 	return a.emit(cmd, output.Result{
-		Kind: kindStart,
-		Data: startData{showData: shown.Data.([]showData)[0], Lock: held},
-		Text: shown.Text + "\n" + lockText(held),
-		KV:   []output.KVRecord{record},
+		Kind:     kindStart,
+		Data:     startData{showData: shown.Data.([]showData)[0], Lock: held},
+		Text:     shown.Text + "\n" + lockText(held),
+		KV:       []output.KVRecord{record},
+		Warnings: warnings,
 	})
 }

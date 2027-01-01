@@ -114,11 +114,13 @@ func (a *app) finish(cmd *cobra.Command, arg string, reason string, token string
 
 	held := finishLock(a.openLockTarget().lock, outcome.ID, token, isKeepLock)
 
-	next, err := a.nextAfterFinish()
+	next, warnings, err := a.nextAfterFinish()
 	if err != nil {
 		return err
 	}
-	return a.emit(cmd, finishResult(closed.Text, outcome, held, next))
+	result := finishResult(closed.Text, outcome, held, next)
+	result.Warnings = append(result.Warnings, warnings...)
+	return a.emit(cmd, result)
 }
 
 // finishLock releases worktree's lock for token, or for the Lock token kept for the Issue id when
@@ -209,20 +211,23 @@ func unreadableFinishLock(worktree lock.Worktree, err error) finishLockOutcome {
 }
 
 // nextAfterFinish refreshes the index the close changed and returns the top Ready Issue as capcom
-// next chooses it, or nil when nothing is Ready.
-func (a *app) nextAfterFinish() (*finishNextData, error) {
+// next chooses it, or nil when nothing is Ready or other worktrees have claimed all that is,
+// with one warning per Issue so claimed.
+func (a *app) nextAfterFinish() (*finishNextData, []string, error) {
 	if _, err := a.issueIndex.Refresh(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	options := &readyOptions{limit: nextLimit}
+	options := &readyOptions{}
 	listed, err := briefing.ReadyList(a.issueIndex, a.store.Config, options.listOptions(a.store.WorktreeRoot))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if len(listed) == 0 {
-		return nil, nil
+	overview, _ := a.lockOverview() // without it no Issue counts as taken; start checks again
+	next, isFound, passedOver := firstFree(listed, overview)
+	if !isFound {
+		return nil, passedOver, nil
 	}
-	return &finishNextData{ID: listed[0].Entry.ID, Title: listed[0].Entry.Title}, nil
+	return &finishNextData{ID: next.ID, Title: next.Title}, nil, nil
 }
 
 // finishResult renders finish: closeText as close prints it, the lock line with its note, the token

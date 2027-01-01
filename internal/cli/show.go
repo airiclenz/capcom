@@ -63,7 +63,7 @@ func (a *app) newShowCommand() *cobra.Command {
 		ValidArgsFunction: completeIssueIDs(everyArgument),
 		Annotations:       map[string]string{annotationIndex: indexRefresh},
 		RunE: runE(func(cmd *cobra.Command, args []string) error {
-			return a.emitShown(cmd, args, isElsewhereSkipped, view, nil)
+			return a.emitShown(cmd, args, isElsewhereSkipped, view, nil, nil)
 		}),
 	}
 	flags := cmd.Flags()
@@ -99,14 +99,15 @@ func (v bodyView) body(full string) (string, bool, error) {
 // emitShown prints the issues args name as show does, each body as view has it, with the Elsewhere
 // report of their files unless isElsewhereSkipped. show and next both end here; next passes the
 // zero view and prints each issue in full, and the graph its Ready list was judged from, where
-// show passes nil (see showResult).
+// show passes nil (see showResult). warnings are added to the result's own.
 func (a *app) emitShown(
-	cmd *cobra.Command, args []string, isElsewhereSkipped bool, view bodyView, graph *showGraph,
+	cmd *cobra.Command, args []string, isElsewhereSkipped bool, view bodyView, graph *showGraph, warnings []string,
 ) error {
 	result, shownPaths, err := a.showResult(cmd, args, view, graph)
 	if err != nil {
 		return err
 	}
+	result.Warnings = append(result.Warnings, warnings...)
 	return a.emit(cmd, a.addElsewhere(result, isElsewhereSkipped, shownPaths))
 }
 

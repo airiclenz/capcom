@@ -299,7 +299,8 @@ merge cleanly. Run `capcom check` after a merge
 
 **Can two agents work in the same repository at once?**
 Yes. The Tree lock shows each session whether another one is editing, and each git worktree has
-its own lock, so agents can work side by side in separate worktrees.
+its own lock, so agents can work side by side in separate worktrees. `capcom start` refuses an issue
+that another worktree of the clone has already started.
 
 **What if two branches add log entries to the same issue?**
 `capcom init --merge-driver` sets up a git merge driver that merges the `## Log` by entry, so

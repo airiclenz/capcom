@@ -16,6 +16,11 @@ resumes the lock after a restart or compaction and prints the token again.
 `prime` lists the doing issues, so the next session sees who works on what. There is no assignee
 key.
 
+`start` refuses an issue that another worktree of the clone has started, while that worktree's Tree
+lock is live (ADR 0005 amendment of 2027-01-01); `ready` and `prime` mark it `taken` and `next`
+passes over it. The claim ends at `finish`, not at the merge: until the other branch is merged, read
+the `elsewhere:` lines before you start.
+
 **The lock is signalled, not enforced.** A capcom write while the Tree lock is held is never refused
 (ADR 0017 and its amendment of 2026-11-22). The lock record names the holder process, the nearest
 ancestor of the `start` or `acquire` that took it that is not a shell or a capcom shim: every write

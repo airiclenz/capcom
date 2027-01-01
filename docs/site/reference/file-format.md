@@ -1100,6 +1100,7 @@ dir, shared by every worktree of the clone and never committed:
   _main.lck          the guard file of the record next to it
   _main.<hash>.token the Lock token kept for one purpose of the primary worktree
   wt-<name>.json     the lock of the linked worktree named <name>
+  _claims.lck        the guard file capcom start holds while it looks at every worktree's lock
 ```
 
 A worktree's key is `_main` for the primary worktree and `wt-` plus the linked worktree's name

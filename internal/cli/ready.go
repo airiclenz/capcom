@@ -11,6 +11,7 @@ import (
 	"github.com/airiclenz/capcom/internal/cli/output"
 	"github.com/airiclenz/capcom/internal/index"
 	"github.com/airiclenz/capcom/internal/issue"
+	"github.com/airiclenz/capcom/internal/lock"
 )
 
 // flagShowHidden lists the issues a ready.hide label leaves out.
@@ -35,8 +36,8 @@ type blockerData struct {
 }
 
 // readyData is one issue in the --json data of ready: its fields, whether it is Ready, the issues
-// it unblocks when it is, and, for a todo issue --all lists although it is not Ready, what keeps it
-// back.
+// it unblocks when it is, the other worktree that has claimed it, if any, and, for a todo issue
+// --all lists although it is not Ready, what keeps it back.
 type readyData struct {
 	issueData
 	Ready        bool          `json:"ready"`
@@ -44,6 +45,7 @@ type readyData struct {
 	Blocking     []blockerData `json:"blocking,omitempty"`
 	OpenChildren []string      `json:"open_children,omitempty"`
 	HeldBy       string        `json:"held_by,omitempty"`
+	TakenBy      *takenData    `json:"taken_by,omitempty"`
 }
 
 // standingReason is the not-ready reason of an issue that carries the standing mark.
@@ -54,7 +56,8 @@ const (
 	readyLong = "List the Ready Issues, most urgent first: Issues in the todo category whose dependencies are " +
 		"all closed, with no open children and no waiting or dropped ancestor.\n\n" +
 		"Each line gives the id, status, priority and title, and how many Issues closing it would make " +
-		"Ready.\n\n" +
+		"Ready. An Issue another worktree of the clone has started, as its live Tree lock says, ends with " +
+		"`-- taken in <worktree> by <holder>`; capcom start refuses it and capcom next passes over it.\n\n" +
 		"--all also lists the todo Issues that are not Ready, with what holds each one back; a " +
 		"standing Issue, which only groups its children, is never Ready and is held back by " +
 		"\"standing: holds children\".\n\n" +
@@ -99,11 +102,12 @@ func (a *app) newReadyCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			overview, lockWarnings := a.lockOverview()
 			result := output.Result{
 				Kind:     "ready",
-				Data:     readyListData(listed),
-				Text:     readyLines(listed),
-				Warnings: append(droppedDepWarnings(listed), hiddenWarnings...),
+				Data:     readyListData(listed, overview),
+				Text:     readyLines(listed, overview),
+				Warnings: slices.Concat(droppedDepWarnings(listed), hiddenWarnings, lockWarnings),
 			}
 			if len(listed) == 0 && len(hiddenWarnings) == 0 {
 				result.Notice = nothingReadyMessage
@@ -145,8 +149,9 @@ func (o *readyOptions) listOptions(root string) briefing.ReadyOptions {
 	}
 }
 
-// readyListData converts the listed issues to their --json form, an empty list when there are none.
-func readyListData(listed []briefing.ReadyItem) []readyData {
+// readyListData converts the listed issues to their --json form, marked taken by overview, an empty
+// list when there are none.
+func readyListData(listed []briefing.ReadyItem, overview lock.Overview) []readyData {
 	data := make([]readyData, 0, len(listed))
 	for _, current := range listed {
 		item := readyData{
@@ -155,6 +160,7 @@ func readyListData(listed []briefing.ReadyItem) []readyData {
 			Unblocks:     current.Unblocks,
 			OpenChildren: current.Readiness.OpenChildren,
 			HeldBy:       current.Readiness.HeldBy,
+			TakenBy:      takenBy(overview, current.Entry),
 		}
 		for _, blocker := range current.Readiness.Blocking {
 			item.Blocking = append(item.Blocking, blockerData{Dep: blocker.Dep, Reason: blocker.Reason})
@@ -165,9 +171,10 @@ func readyListData(listed []briefing.ReadyItem) []readyData {
 }
 
 // readyLines renders one issue line per listed issue, as list does but without indentation; a
-// Ready issue that unblocks others ends with how many, and an issue that is not Ready ends with
+// Ready issue that unblocks others ends with how many, one another worktree in overview has claimed
+// with that worktree and holder, and an issue that is not Ready ends with
 // what keeps it back.
-func readyLines(listed []briefing.ReadyItem) string {
+func readyLines(listed []briefing.ReadyItem, overview lock.Overview) string {
 	var text strings.Builder
 	for _, current := range listed {
 		line := strings.TrimSuffix(issueLines([]index.Entry{current.Entry}, nil), "\n")
@@ -175,6 +182,7 @@ func readyLines(listed []briefing.ReadyItem) string {
 		if len(current.Unblocks) > 0 {
 			fmt.Fprintf(&text, "  -- unblocks %d", len(current.Unblocks))
 		}
+		text.WriteString(takenSuffix(takenBy(overview, current.Entry)))
 		if !current.Readiness.IsReady {
 			text.WriteString("  -- not ready: " + notReadyReasons(current.Readiness))
 		}

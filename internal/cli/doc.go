@@ -43,7 +43,7 @@
 //   - `log.go` — capcom log: appends an entry to an issue's Log
 //   - `merge_driver.go` — capcom merge-driver: the git merge driver for issue files, Log by entry
 //   - `mv.go` — the destination, per-kind move, warnings and flags of mv and know mv, which node_verbs.go builds
-//   - `next.go` — capcom next: the Issue on the first line of ready, in full as show prints it
+//   - `next.go` — capcom next: the first Issue of ready no other worktree has taken, in full as show prints it
 //   - `node_edit.go` — editIssue, editNode and written, the CLI side of the internal/ops writes every issue and Note edit verb goes through, and their shared helpers
 //   - `node_verbs.go` — nodeVerbs, the descriptor of a Tree kind, and the mv and rm commands built from it for both kinds
 //   - `outline.go` — indented outline rows and their text, with the hint where --depth cut; internal/outline computes the rows
@@ -62,6 +62,7 @@
 //   - `suggest.go` — the closest flag named for an unknown flag and the closest ids for an unknown id, beside the command suggestions root.go makes
 //   - `ui.go` — capcom ui: checks for a terminal and hands the opened store and index to internal/ui, or with --web to uiweb.go
 //   - `uiweb.go` — capcom ui --web: its flags, the server it runs through internal/websrv with internal/uiweb's routes, what it prints, and tunnelLine, the ssh -L line capcom board open prints too
+//   - `taken.go` — Issues another worktree of the clone has claimed: the mark, the one next passes over and start's refusal
 //   - `update.go` — capcom update: changes an issue's fields or body
 //   - `upgrade.go` — capcom upgrade: raises config.yaml's store format, on request
 package cli

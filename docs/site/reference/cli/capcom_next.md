@@ -11,13 +11,13 @@ Show the top Ready Issue in full
 
 ### Synopsis
 
-Print the Issue on the first line of capcom ready in full, as capcom show prints it: the most urgent Ready Issue, the one that unblocks more Issues first among equals.
+Print the first Issue of capcom ready that no other worktree has taken in full, as capcom show prints it: the most urgent Ready Issue, the one that unblocks more Issues first among equals. A warning names each taken Issue it passes over.
 
 --label, --no-label, --planned, --unplanned and --show-hidden select as they do for ready.
 
 --json gives show's envelope for that Issue.
 
-With nothing Ready it prints "nothing is ready to work on" and exits 4, a code used for nothing else; --json then gives kind next with data null. When ready.hide alone hides every Ready Issue, a warning says how many and by which labels.
+With nothing Ready it prints "nothing is ready to work on" and exits 4, a code used for nothing else; --json then gives kind next with data null. When ready.hide alone hides every Ready Issue, a warning says how many and by which labels; when every Ready Issue is taken, the warnings name them.
 
 Changes on other branches are reported as Elsewhere unless --no-elsewhere is given.
 

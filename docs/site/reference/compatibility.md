@@ -84,7 +84,7 @@ The meanings are listed under [Errors](json-output.md#errors) and
 | 1 | An error. |
 | 2 | A usage error. |
 | 3 | Not found, or locked. |
-| 4 | Nothing is Ready (`capcom next` only). |
+| 4 | Nothing is Ready, or other worktrees have taken all that is (`capcom next` only). |
 
 The error codes are `not_found`, `exists`, `invalid`, `conflict`, `locked` and `not_initialized`.
 

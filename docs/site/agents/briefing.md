@@ -134,7 +134,7 @@ with kind `prime`. Its `data` holds:
 
 | Key | Value |
 | --- | --- |
-| `ready_planned`, `ready_unplanned` | `{"count": N, "issues": [...]}`, the issues as `capcom show --json` describes them, capped at 15 |
+| `ready_planned`, `ready_unplanned` | `{"count": N, "issues": [...]}`, the issues as `capcom show --json` describes them, capped at 15; one another worktree has [taken](../concepts/tree-locks.md#one-issue-one-worktree) carries `taken_by` |
 | `doing` | the Issues in the `doing` category |
 | `locks` | one object per held lock: `lock`, `worktree`, `holder`, `purpose`, `host`, `user`, `branch`, `since`, `heartbeat`, `stale`; then one per orphaned record, `lock` `free` with `"orphaned": true` |
 | `worktree` | this worktree's Tree lock: `{"key": ..., "state": ..., "advice": ...}`, its key, its state (`free`, `held`, `stale`, `invalid` or `unreadable`) and `advice`, the `this worktree:` line of the text; left out when the lock section failed |

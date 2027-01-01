@@ -30,7 +30,7 @@ $ capcom show session-refresh --json
 | `schema` | yes | The envelope's version, currently `1`. |
 | `kind` | yes | What `data` holds: `issue`, `issue-list`, `issue-write`, `issue-remove`, `close`, `apply`, `ready`, `next`, `start`, `finish`, `lock`, `context`, `deps`, `dep-graph`, `search`, `prime`, `recap`, `check`, `fmt`, `merge`, `reindex`, `export`, `init`, `agents`, `upgrade`, `version`, `note`, `note-write`, `note-remove`, `know-tree`, `know-search`, `know-verify`, `know-seed`, `know-seed-show`, `ui-web`, `board`, or `error`. |
 | `match` | no | Only on kinds `search` and `know-search`: `all` when every hit holds every word searched for, `any` when no item held them all and the hits hold some of them. |
-| `data` | no | The command's result. Left out when a command fails before it has one. `null` when `capcom next` finds nothing Ready (kind `next`, exit code 4). |
+| `data` | no | The command's result. Left out when a command fails before it has one. `null` when `capcom next` finds nothing Ready that is not taken (kind `next`, exit code 4). |
 | `error` | no | Present only when the command failed; see Errors below. |
 | `elsewhere` | yes | [Issue changes on other branches](../concepts/branches-and-merging.md#elsewhere), `[]` when there are none or the command does not scan. |
 | `warnings` | yes | Warning messages, `[]` when there are none. |
@@ -110,6 +110,14 @@ and `body` (the markdown after the frontmatter, the blank line that follows the 
 included). An id the base set does not hold fails with `not_found`.
 
 `--json` is a global flag, so it may stand before or after the command name.
+
+### ready
+
+An Issue that another worktree of the clone has
+[taken](../concepts/tree-locks.md#one-issue-one-worktree) carries `taken_by` in the data of `ready`
+and in the two Ready lists of `prime`: an object with `worktree` (its lock key), `holder`, `branch`
+(left out on a detached HEAD) and `heartbeat`. It is left out when no other worktree has taken the
+Issue. `ready` stays `true`. No other command gives it, so its absence elsewhere says nothing.
 
 ### prime
 
@@ -303,7 +311,7 @@ git repository` is followed by `hint: run capcom from inside the repository`.
 | 1 | An error. |
 | 2 | A usage error: an unknown command or flag, a flag that holds one value given more than once, or a wrong number of arguments. |
 | 3 | Not found, or locked. |
-| 4 | Nothing is Ready: `capcom next` found no Issue to print. Used for nothing else. |
+| 4 | Nothing is Ready, or other worktrees have taken all that is: `capcom next` found no Issue to print. Used for nothing else. |
 
 `capcom check` and `capcom fmt --check` exit 1 when they find something to report, and
 `capcom prime` always exits 0.

@@ -13,8 +13,9 @@ every person, can see who, why and since when.
 
 A **Tree lock** is the advisory claim one agent session holds on one working tree (one checkout
 or one git worktree) while it changes it. It names the holder, the purpose and the time it was
-taken. Each worktree of a clone has its own Tree lock, so sessions in separate worktrees never
-block each other, and the locks of all worktrees can be seen together.
+taken. Each worktree of a clone has its own Tree lock, so sessions in separate worktrees
+edit side by side; only the start of an Issue another worktree has already started is refused (see
+[One Issue, one worktree](#one-issue-one-worktree)). The locks of all worktrees can be seen together.
 
 The lock is **advisory**: capcom installs no git hooks and stops no edits. It binds only the
 sessions that check it, which is why the [Managed block](../agents/managed-block.md) and the
@@ -248,6 +249,36 @@ token 670fa2ee31064cc626fff5a087e22d95
 capcom keeps the token for the Issue id, so running `capcom start <id>` again after a restart
 resumes your lock and prints the token again, as a repeated `acquire` does. A lock another session
 holds refuses the start with exit code 3, and the Issue is not claimed.
+
+### One Issue, one worktree
+
+A start also looks at the locks of the other worktrees of the clone. While a live one has the Issue
+as its purpose, the Issue is **taken** there, and the start is refused with exit code 3, naming that
+worktree and its holder. Of two starts at the same moment, one wins. `capcom ready` and
+`capcom prime` mark the Issue, and `capcom next` and `capcom finish` pass over it:
+
+```console
+$ capcom ready
+db-schema  open  P2  Add the sessions table  -- unblocks 1  -- taken in wt-login by claude@devbox
+login-copy  open  P2  Reword the login errors
+```
+
+What a claim does not cover:
+
+- It lasts as long as the lock. Once `capcom finish` or `capcom lock release` frees the lock, this
+  worktree can start the Issue again until the other branch is merged. A committed change shows as
+  [Elsewhere](branches-and-merging.md#elsewhere) until then, so look at those lines first.
+- A stale lock does not refuse the start; it gives a warning that names the other worktree.
+- An Issue the other worktree renamed before starting it is not recognised here until the rename is
+  merged.
+- It reaches the worktrees of one clone, not another clone or machine.
+- Only `capcom start` looks. `capcom update <id> --status active` and `capcom lock acquire` do not.
+
+When two worktrees hold live locks for one Issue anyway, as after a plain `lock acquire`, a start is
+refused in both until one of them releases its lock.
+
+A session that moves to another worktree is refused by its own claim: run `capcom finish` or
+`capcom lock release` in the first worktree.
 
 `capcom finish <id> --reason <text>` closes the Issue and releases the lock through the token kept
 for it, deleting that kept token, then names the Ready Issue to work on next:

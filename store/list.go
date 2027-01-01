@@ -91,9 +91,10 @@ func (s *Store) Ready(ctx context.Context, options ReadyOptions) ([]ReadyItem, e
 	return items, err
 }
 
-// Next returns the Issue capcom next shows for the same options, read in full from its file: the
-// first Ready Issue Ready lists. options.Limit and options.IsNotReadyIncluded are ignored. When no
-// Issue is Ready it returns false and no error.
+// Next returns the first Ready Issue Ready lists for the same options, read in full from its file:
+// the one capcom next shows, except that capcom next passes over an Issue another worktree of the
+// clone has claimed through its Tree lock, which Next does not look at. options.Limit and
+// options.IsNotReadyIncluded are ignored. When no Issue is Ready it returns false and no error.
 func (s *Store) Next(ctx context.Context, options ReadyOptions) (Issue, bool, error) {
 	var next Issue
 	isFound := false
